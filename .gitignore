@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -218,3 +218,49 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Dental segmentation project ---
+# Local datasets and generated data (never commit patient images or derived masks)
+/base2/
+/data/
+/AlphaDent.zip
+# Annotator: real projects hold patient-derived masks, backups and the cookie-signing .secret
+annotator/projects/
+annotator/dev-projects/
+# Training outputs
+/runs/
+/results/
+
+# Safety net: dataset images, masks, databases and model weights are never committed,
+# wherever they end up. The only images allowed are the expert guide's screenshots and
+# the app icons, which are synthetic and made by us.
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.dcm
+!annotator/docs/img/*.png
+!annotator/web/icons/*.png
+*.zip
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.state
+
+# AI-assisted workflow files: the build record and the specs/plans stay local
+.superpowers/
+docs/superpowers/
+
+# Local tool settings
+.claude/settings.local.json
+
+# OS / tooling noise
+.DS_Store
+node_modules/
