@@ -227,6 +227,11 @@ __marimo__/
 # Annotator: real projects hold patient-derived masks, backups and the cookie-signing .secret
 annotator/projects/
 annotator/dev-projects/
+# Annotator (Docker): what the stack writes next to compose.yaml. The COCO exports and the
+# database backups hold patient-derived masks. (.env, with the passcodes, is ignored further up.)
+/exports/
+/backups/
+*.dump
 # Training outputs
 /runs/
 /results/

@@ -17,6 +17,19 @@ The fixtures, and what they create inside ``tmp_path``::
     unreadable      a function that takes every permission away from a file or folder, for one
                     test (the permissions come back when it ends)
 
+The tests of the PostgreSQL code use four more fixtures, defined at the end of this file. They
+need a PostgreSQL server for tests (``docker compose --profile test up -d test-db``) whose address
+is in ``ANNOTATOR_TEST_DATABASE_URL``::
+
+    database_url        a database made for the whole test run, migrated, dropped at the end
+    engine              an engine on that database
+    db                  the same engine with every table emptied first (the secret is kept)
+    empty_database_url  a database with no tables, made for one test and dropped after it
+
+A test that uses any of them is marked ``postgres``. Without the server such a test fails (it is
+not skipped: a skipped test looks like a passing run), unless it is left out with
+``pytest -m "not postgres"``.
+
 ``tiny_project`` and ``plain_project`` deliberately share one ``projects/`` root. Later tests
 use both in a single test and check that what happens in one project (labels, annotations)
 is invisible from the other, which is only a meaningful check if both sit side by side.
@@ -25,17 +38,22 @@ The data comes from ``annotator.devdata.make_dev_files``: the same tiny dataset 
 to try the app in a browser, so the tests and the manual checks look at the same images.
 """
 
+import functools
 import io
 import os
+import secrets
 import sqlite3
 import stat
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
+from sqlalchemy import URL, Engine, text
+from sqlalchemy.engine import make_url
 
 from annotator.db import open_db
 from annotator.devdata import make_dev_files
@@ -170,3 +188,142 @@ def unreadable() -> Iterator[Callable[[Path], None]]:
     # Outer folders first: a path inside a folder with no permissions cannot be reached to change.
     for path, mode in sorted(changed, key=lambda item: len(item[0].parts)):
         path.chmod(mode)
+
+
+# --------------------------------------------------------------------------- PostgreSQL
+#
+# One server is shared by the whole run, but each fixture below works in a database of its own
+# on it (``annotator_test_<random>``), so the tests never touch the data of the real stack, and
+# a test run that is killed halfway leaves behind, at worst, a few empty scratch databases.
+
+TEST_DATABASE_ENV = "ANNOTATOR_TEST_DATABASE_URL"
+
+# A test that uses one of these fixtures needs the server. The marker is what lets
+# ``pytest -m "not postgres"`` leave those tests out.
+POSTGRES_FIXTURES = frozenset({"database_url", "engine", "db", "empty_database_url"})
+
+NO_TEST_DATABASE = (
+    f"{TEST_DATABASE_ENV} is not set, so the tests that need PostgreSQL cannot run.\n"
+    "  Start the test database:  docker compose --profile test up -d test-db\n"
+    "  then point the tests at it:\n"
+    f"      export {TEST_DATABASE_ENV}=postgresql+psycopg://test:test@127.0.0.1:55432/postgres\n"
+    '  or leave those tests out:  pytest -m "not postgres"')
+
+
+def pytest_collection_modifyitems(items) -> None:
+    """Mark as ``postgres`` every test that uses a PostgreSQL fixture, directly or through another.
+
+    ``item.fixturenames`` lists the fixtures a test needs *including* the ones that its fixtures
+    need in turn, so a test that asks for a fixture built on ``db`` is marked too.
+    """
+    for item in items:
+        if POSTGRES_FIXTURES & set(item.fixturenames):
+            item.add_marker(pytest.mark.postgres)
+
+
+def server_url() -> URL:
+    """The address of the test server, or a failing test whose message says how to start one."""
+    given = os.environ.get(TEST_DATABASE_ENV, "").strip()
+    if not given:
+        pytest.fail(NO_TEST_DATABASE, pytrace=False)
+    return make_url(given)
+
+
+@functools.cache
+def server_problem(server: str) -> str | None:
+    """Wait for the test server, once per run: what is wrong with it, or ``None`` if it answers.
+
+    The server may have said "healthy" a moment before it really accepts connections, so this
+    waits up to 10 seconds. Doing it once per run (``functools.cache``) matters when the server
+    is not there at all: every test would otherwise wait those 10 seconds before failing.
+    """
+    # (imported here, not at the top: see `draw` above)
+    from annotator.infrastructure.database import DatabaseUnavailable, make_engine, wait_for_database
+
+    probe = make_engine(server)
+    try:
+        wait_for_database(probe, timeout=10)
+    except DatabaseUnavailable as error:
+        return f"{error}\n  Is the test database running?  docker compose --profile test up -d test-db"
+    finally:
+        probe.dispose()
+    return None
+
+
+@contextmanager
+def scratch_database() -> Iterator[str]:
+    """Make an empty database on the test server, give its URL, and drop it afterwards.
+
+    The URL is a string with the password in it, which is what ``create_engine`` and ``make_url``
+    take (``str(url)`` of a SQLAlchemy URL would hide the password as ``***``). CREATE and DROP
+    DATABASE cannot run inside a transaction, hence AUTOCOMMIT; ``WITH (FORCE)`` also drops the
+    database if a test left a connection to it open.
+    """
+    from annotator.infrastructure.database import make_engine  # see `draw` above
+
+    server = server_url()
+    problem = server_problem(server.render_as_string(hide_password=False))
+    if problem:
+        pytest.fail(problem, pytrace=False)
+
+    name = f"annotator_test_{secrets.token_hex(4)}"
+    admin = make_engine(server).execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{name}"'))
+        try:
+            yield server.set(database=name).render_as_string(hide_password=False)
+        finally:
+            with admin.connect() as connection:
+                connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def database_url() -> Iterator[str]:
+    """The URL of a database made for this test run: migrated, and dropped when the run ends."""
+    from annotator.infrastructure.database import make_engine  # imported here, not at the top: see `draw`
+    from annotator.infrastructure.migrate import upgrade
+
+    with scratch_database() as url:
+        engine = make_engine(url)
+        upgrade(engine)
+        engine.dispose()
+        yield url
+
+
+@pytest.fixture(scope="session")
+def engine(database_url: str) -> Iterator[Engine]:
+    """An engine on that database; every test of the run shares it."""
+    from annotator.infrastructure.database import make_engine
+
+    engine = make_engine(database_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def db(engine: Engine) -> Engine:
+    """The engine, after every table of the data has been emptied.
+
+    So each test starts from nothing, whatever the tests before it left. ``app_secrets`` is not
+    emptied: it holds the session secret that the migration put there, and nothing else makes
+    one. ``RESTART IDENTITY`` numbers the rows from 1 again, which makes the ids a test sees the
+    same however many tests ran before it, and ``CASCADE`` lets the tables be emptied together.
+    The lock timeout turns a test that left a transaction open (and so would make this wait
+    forever) into an error that says so.
+    """
+    from annotator.infrastructure.orm import DATA_TABLES
+
+    with engine.begin() as connection:
+        connection.execute(text("SET LOCAL lock_timeout = '10s'"))
+        connection.execute(text(f"TRUNCATE {', '.join(DATA_TABLES)} RESTART IDENTITY CASCADE"))
+    return engine
+
+
+@pytest.fixture
+def empty_database_url() -> Iterator[str]:
+    """The URL of a database with no tables at all, for a test that runs the migration itself."""
+    with scratch_database() as url:
+        yield url

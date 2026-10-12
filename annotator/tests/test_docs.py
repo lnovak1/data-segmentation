@@ -22,7 +22,6 @@ import pytest
 from annotator.__main__ import build_parser
 
 ANNOTATOR = Path(__file__).resolve().parent.parent
-REPO = ANNOTATOR.parent
 DOCUMENTS = [
     ANNOTATOR / "README.md",
     ANNOTATOR / "docs" / "ipad_checklist.md",
@@ -106,7 +105,10 @@ def test_the_scripts_the_documents_name_exist():
 
     assert {"annotator/scripts/make_dev_project.py", "annotator/scripts/make_icons.py"} <= named
     for path in named:
-        assert (REPO / path).is_file(), path
+        # The documents write the path as it is seen from the repository root ("annotator/scripts/x.py").
+        # It is looked for inside the annotator folder itself, with that first part dropped, because
+        # where the tests run in the Docker image the annotator folder is /app and has nothing above it.
+        assert (ANNOTATOR / path.removeprefix("annotator/")).is_file(), path
 
 
 def test_every_file_a_document_links_to_or_shows_exists():

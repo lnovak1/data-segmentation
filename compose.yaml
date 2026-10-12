@@ -1,0 +1,69 @@
+# The annotator's stack. Start it from this folder with:  docker compose up -d
+#
+#   db       PostgreSQL 18. Keeps every project, label, annotation and mask, in the volume `pgdata`.
+#   test-db  a throw-away PostgreSQL for the tests (profile `test`): its data lives in memory.
+#   tests    the whole test suite, run inside the image's `test` stage (profile `test`).
+#
+# The settings come from the file `.env` (copy `.env.example` to make it). Compose reads the
+# whole file before it starts anything, so POSTGRES_PASSWORD must be set for every command,
+# including the ones that only use the `test` profile.
+#
+# The server itself (a service called `annotator`) joins this file when the application runs on
+# PostgreSQL.
+
+services:
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: annotator
+      POSTGRES_USER: annotator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (copy .env.example)}
+    volumes:
+      # The Postgres 18 images keep their data under /var/lib/postgresql (older ones used
+      # /var/lib/postgresql/data), so the volume is mounted there.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U annotator -d annotator"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    # Not published to the network. To look inside from the Mac (psql, a database client), uncomment:
+    # ports: ["127.0.0.1:5432:5432"]
+
+  test-db:
+    profiles: [test]
+    image: postgres:18
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: postgres
+    # In memory: every start is a clean server, and nothing of the tests stays on the disk.
+    tmpfs:
+      - /var/lib/postgresql
+    ports:
+      # For tests run from the Mac: ANNOTATOR_TEST_DATABASE_URL=postgresql+psycopg://test:test@127.0.0.1:55432/postgres
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      # -d names the database to ask about; without it pg_isready looks for one called like the
+      # user ("test"), which does not exist, and the server logs a FATAL line at every check.
+      test: ["CMD-SHELL", "pg_isready -U test -d postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  tests:
+    profiles: [test]
+    build:
+      context: ./annotator
+      target: test
+    depends_on:
+      test-db:
+        condition: service_healthy
+    environment:
+      ANNOTATOR_TEST_DATABASE_URL: postgresql+psycopg://test:test@test-db:5432/postgres
+
+volumes:
+  pgdata: {}
+  cache: {}
