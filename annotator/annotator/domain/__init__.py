@@ -2,9 +2,10 @@
 
 The program is built in layers, and this is the innermost one. It holds what the annotator *is*,
 whatever is used to store it or to show it: what a project is, what makes a label name
-acceptable, where a drawing lands on an X-ray, which image comes next in the queue. If every web
-page, every table and every file of the program were thrown away, these rules would still be
-the same, and they are what is left to read when one wants to know what the annotator promises.
+acceptable, where a drawing lands on an X-ray, which image comes next in the queue, when an image
+may be called done. If every web page, every table and every file of the program were thrown
+away, these rules would still be the same, and they are what is left to read when one wants to
+know what the annotator promises.
 
 The dependency rule
 -------------------
@@ -43,14 +44,17 @@ How the objects here are meant to be used
 -----------------------------------------
 
 * **Aggregates.** Some objects must stay consistent as a group: a project's labels must never
-  share a number, a project's queue order must never name a group twice. Such a group has one
-  *root*, the only object that callers talk to, and the root's methods are the only way to change
-  what is inside it. ``Project`` and ``LabelCatalog`` are roots. A use case loads one, calls its
+  share a number, a project's queue order must never name a group twice, an image must not be
+  finished while one of its boxes is unresolved. Such a group has one *root*, the only object that
+  callers talk to, and the root's methods are the only way to change what is inside it.
+  ``Project``, ``LabelCatalog`` and ``ImageTask`` are roots. A use case loads one, calls its
   methods and saves it; because the rules are in the methods, no caller can break one by
-  forgetting to check.
-* **Value objects.** ``BBox``, ``Mask``, ``QueuePosition`` and ``QueueEntry`` stand for a value
-  and are told apart by what they hold, not by an identity. They do not change once made (a
-  ``Mask`` is the one exception, because it holds a numpy array; see ``masks.py``).
+  forgetting to check. ``ImageTask`` (``images.py``) is the largest, and its docstring explains
+  the idea at length.
+* **Value objects.** ``BBox``, ``Mask``, ``QueuePosition``, ``QueueEntry``, ``ReferenceBox``,
+  ``BoxDecision`` and ``AnnotationVersion`` stand for a value and are told apart by what they
+  hold, not by an identity. They do not change once made (a ``Mask`` is the one exception, because
+  it holds a numpy array; see ``masks.py``).
 * **Errors.** A broken rule raises a ``DomainError`` named after the rule (``errors.py``), with a
   message written for a person. The layers above decide what to do with it.
 * **Time.** The domain never reads the clock. A method that needs "now" is given it as an
@@ -65,4 +69,8 @@ What is here so far::
     labels.py     LabelCatalog, a project's labels, with the rules for names, colours and numbers
     projects.py   Project, with the rules for its name, its data paths and its queue order
     queue.py      the queue rules: where each image stands, and which one to work on next
+    boxes.py      ReferenceBox, BoxDecision and auto_link: the boxes to review, the verdicts on
+                  them, and the rule that links a drawing to a box
+    images.py     ImageTask, the work on one image: its status, its boxes and verdicts, and its
+                  annotations with their versions (the aggregate that guards all of it)
 """
