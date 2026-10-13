@@ -13,7 +13,8 @@
  *
  * **Rectangles** are `{x0, y0, x1, y1}` in pixels, with `x1` and `y1` *not* included: the box
  * holds the columns x0 ... x1 - 1 and the rows y0 ... y1 - 1, so it is `x1 - x0` pixels wide. The
- * server writes its boxes the same way (the `X-Bbox` of a mask, annotator/masks.py).
+ * server writes its boxes the same way (the `X-Bbox` of a mask; see `BBox` in
+ * annotator/annotator/domain/geometry.py).
  *
  * **Drawn** means an alpha of 128 or more, half way up the 0-255 scale. The server reads the
  * uploaded masks with the same rule, so a stroke the iPad calls empty is empty for the server too.
@@ -146,7 +147,8 @@ export function maskBBox(alpha, w, h, threshold = DRAWN) {
  *
  *  - its own (drawing.js, and the drafts made from it): coloured where drawn, transparent elsewhere,
  *    with partly transparent edges where the brush was smoothed;
- *  - the server's mask files (annotator/masks.py): opaque, white where drawn, black elsewhere.
+ *  - the server's masks (annotator/annotator/infrastructure/png_codec.py): opaque, white where
+ *    drawn, black elsewhere.
  *
  * @param {Uint8ClampedArray} rgba red, green, blue and alpha of each pixel (an `ImageData.data`)
  * @param {[number, number, number]} color red, green, blue (0-255) for the drawn pixels

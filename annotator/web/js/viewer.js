@@ -2,8 +2,9 @@
  * viewer.js: the canvas that shows the picture, and what hands do to it.
  *
  * A `Viewer` owns one <canvas>. It draws the picture (the *display image* that the server made
- * for the iPad, see annotator/images.py) with a **view** (geometry.js: where the picture is and
- * how large), the boxes of the project on top of it, and whatever a later step asks it to draw
+ * for the iPad, see annotator/annotator/infrastructure/display_images.py) with a **view**
+ * (geometry.js: where the picture is and how large), the boxes of the project on top of it, and
+ * whatever a later step asks it to draw
  * (the strokes being made, the saved annotations). It reads the hands:
  *
  *  - **Fingers move the picture.** One finger pans. Two fingers pinch to zoom and pan at once. A

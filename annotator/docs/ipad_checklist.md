@@ -19,7 +19,10 @@ What a program cannot tell us: how the annotator behaves on the real iPad, with 
 1. **On the Mac**, start the stack, `docker compose up -d` (see "Start" in the README), and keep the Mac awake. Then work on:
    - the real project, CariesXrays, best for the items about bright enamel and fillings (it is made on the admin screen);
    - or the practice projects, made with
-     `annotator/.venv/bin/python annotator/scripts/make_dev_project.py`
+     `annotator/.venv/bin/python annotator/scripts/make_dev_project.py`. That adds `dev` and
+     `dev-plain` to the database of the stack that is running, which is the expert's: archive them
+     on the admin screen when the checklist is done. ("Development" in the README shows a side
+     stack, with a database of its own, that has no such effect.)
 2. **On the iPad**, on the same Wi-Fi (or over Tailscale): point the camera at the QR code of the banner (`docker compose logs annotator` shows it), or type the address, and sign in with the name and the passcode. (Item 18 is exactly this; do it first.)
 3. Go through the items below in order. For each one, write `pass` or `fail` and, in Notes, what you saw (a failure that is only annoying still gets a note). Fill in the iPadOS and Safari columns once and copy them down. Safari comes with iPadOS and has the same version number (iPadOS 18.2 has Safari 18.2).
 4. Items marked **H1** or **H2** have a first suspect; see "Hints from development" below the table.

@@ -3,8 +3,8 @@
  *
  * Every new drawing gets a client id at "Draw" (uuid.js), and the server keeps **the first upload**
  * with that id that reaches it: any later upload with the same id is answered with that annotation
- * *as it is*, whatever the later one carried (annotator/annotations.py `create_annotation`). That
- * is what makes a Save tapped twice one annotation instead of two.
+ * *as it is*, whatever the later one carried (annotator/annotator/application/annotating.py,
+ * `Annotating.create`). That is what makes a Save tapped twice one annotation instead of two.
  *
  * It has one trap. An upload can reach the server and be kept without the iPad hearing so: the
  * Wi-Fi drops the answer, the iPad locks halfway, the screen is left during the upload. The iPad

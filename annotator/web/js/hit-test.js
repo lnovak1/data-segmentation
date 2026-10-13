@@ -7,9 +7,9 @@
  *  1. **an annotation** (`annotationAt`): one whose mask has the tapped pixel painted. Not its
  *     rectangle: the hole in the middle of a ring-shaped annotation is not the annotation. Where
  *     several overlap, the **smallest** wins, and for the same area the **lower number** (the older
- *     one). That is the rule the export uses to give each pixel to one annotation
- *     (annotator/export.py), so the annotation a tap selects is the one the exported picture shows
- *     there;
+ *     one). That is the rule the training study applies to the exported masks to give each
+ *     overlapping pixel to one annotation (annotator/README.md, "Exporting a training set"), so the
+ *     annotation a tap selects is the one the training label shows there;
  *  2. otherwise **a box** (`boxAt`): one whose rectangle holds the point, or whose outline is
  *     within `slop` of it, since a thin dashed line is hard to hit exactly. Where boxes overlap, the
  *     smallest wins too (a box drawn inside another one can still be picked), and for the same size

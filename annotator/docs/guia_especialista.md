@@ -10,9 +10,13 @@ Este guia mostra como desenhar e etiquetar lesões no iPad com a Apple Pencil. O
 
 ### 1. Entrar
 
+Quem cuida do computador deixa o aplicativo ligado nele. Você só abre o endereço no iPad: não há nada para instalar nem para ligar.
+
 1. Abra o aplicativo: toque no ícone **Anotador** na tela inicial do iPad (ou abra, no Safari, o endereço que lhe foi dado).
-2. Digite o seu nome (o aplicativo se lembra dele) e o **Código de acesso**, que quem cuida do computador lhe passa (ele aparece na tela do computador). Toque em **Entrar**.
+2. Digite o seu nome (o aplicativo se lembra dele) e o **Código de acesso**, que quem cuida do computador lhe passa. Toque em **Entrar**.
 3. Na tela **Projetos**, toque no projeto (por exemplo, **CariesXrays**) e depois em **Continuar**. Abre a próxima imagem da fila.
+
+Se o endereço não abrir, o computador pode estar desligado ou dormindo, ou o aplicativo pode não estar ligado nele. Avise quem cuida do computador: é essa pessoa que o liga.
 
 <img src="img/login.png" width="300" alt="Tela Entrar, com os campos Seu nome e Código de acesso">
 <img src="img/projects.png" width="520" alt="Tela Projetos, com um cartão por projeto e o botão Etiquetas">
@@ -136,9 +140,13 @@ This guide shows how to draw and label lesions on the iPad with the Apple Pencil
 
 ### 1. Sign in
 
+Whoever looks after the computer keeps the app running on it. You only open the address on the iPad: there is nothing to install and nothing to start.
+
 1. Open the app: tap the **Anotador** icon on the iPad's Home Screen (or open the address you were given, in Safari).
-2. Enter your name (the app remembers it) and the **Passcode**, which whoever looks after the computer gives you (it is shown on the computer). Tap **Sign in**.
+2. Enter your name (the app remembers it) and the **Passcode**, which whoever looks after the computer gives you. Tap **Sign in**.
 3. On **Projects**, tap the project (for example **CariesXrays**), then **Continue**. It opens the next image in the queue.
+
+If the address does not open, the computer may be off or asleep, or the app may not be running on it. Tell whoever looks after the computer: that person starts it.
 
 ### 2. Annotate a lesion
 

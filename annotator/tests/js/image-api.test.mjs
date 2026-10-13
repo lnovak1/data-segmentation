@@ -1,8 +1,9 @@
 /**
  * Tests for web/js/image-api.js: the requests the image screen sends, exactly as the server reads them.
  *
- * The server is strict (annotator/server.py): the `meta` of an upload is JSON text inside a
- * multipart form whose whole numbers must be whole numbers and whose flags must be true or false,
+ * The server is strict (annotator/annotator/interfaces/web/expert_api.py): the `meta` of an upload is
+ * JSON text inside a multipart form whose whole numbers must be whole numbers and whose flags must
+ * be true or false,
  * an update says which version it was based on, a deletion says it in the address. A field with
  * the wrong name or type is a 422, so the shape of each request is what these tests pin down, with
  * a fake `fetch` that writes the requests down (helpers.mjs). Run them with

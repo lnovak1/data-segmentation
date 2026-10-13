@@ -6,7 +6,8 @@
  * the nonzero winding rule (whatever the outline goes around is filled, even where it overshoots
  * its start or goes round twice), and in the
  * coordinates of the region it was asked for; a pixel counts as drawn from alpha 128 up, the same
- * rule as the server's (annotator/masks.py), so what the iPad calls empty the server calls empty.
+ * rule as the server's (`THRESHOLD` in annotator/annotator/infrastructure/png_codec.py), so what
+ * the iPad calls empty the server calls empty.
  * Run them with `node --test annotator/tests/js/`.
  */
 import test from "node:test";

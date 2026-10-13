@@ -2,8 +2,9 @@
  * saved-layer.js: the saved annotations of an image, drawn over the picture in their labels' colours.
  *
  * The server keeps each annotation's mask as a small black-and-white PNG, cut to the annotation's
- * tight box (`bbox`) and in the pixels of the **original** file (annotator/masks.py). It sends it
- * at `GET .../annotations/{a}/mask.png`. A `SavedLayer` fetches the mask of each annotation of the
+ * tight box (`bbox`) and in the pixels of the **original** file (annotator/annotator/domain/masks.py;
+ * the PNG itself is made by annotator/annotator/infrastructure/png_codec.py). It sends it at
+ * `GET .../annotations/{a}/mask.png`. A `SavedLayer` fetches the mask of each annotation of the
  * image once, and makes it into a small picture ready to draw:
  *
  *  1. it is scaled to the **display image** (geometry.js `bboxToDisplay`: `bbox × display_scale`;

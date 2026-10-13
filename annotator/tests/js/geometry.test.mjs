@@ -201,8 +201,9 @@ test("bboxToDisplay is the bbox itself on a picture that is not shrunk", () => {
 });
 
 test("bboxToDisplay covers the display pixels the server puts the original pixels in", () => {
-  // annotator/masks.py: the original pixel X is in the display pixel floor((X + 0.5) * scale). At
-  // 0.5, the original pixels 3..8 (x0 3, x1 9) fall in the display pixels 1..4.
+  // annotator/annotator/domain/masks.py (Mask.place): the original pixel X is in the display pixel
+  // floor((X + 0.5) * scale). At 0.5, the original pixels 3..8 (x0 3, x1 9) fall in the display
+  // pixels 1..4.
   assert.deepEqual(bboxToDisplay([3, 3, 9, 9], 0.5), { x0: 1, y0: 1, x1: 5, y1: 5 });
   // at 0.75, three display pixels for every four original ones
   assert.deepEqual(bboxToDisplay([0, 0, 4, 8], 0.75), { x0: 0, y0: 0, x1: 3, y1: 6 });

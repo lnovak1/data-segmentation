@@ -1,8 +1,8 @@
 /**
  * errors.js: what the person reads when something goes wrong.
  *
- * The server's errors are JSON with a short code in `error` (annotator/api_errors.py lists them)
- * and an English `message` meant for whoever looks after the program. The person on the iPad gets
+ * The server's errors are JSON with a short code in `error` (annotator/annotator/interfaces/web/errors.py
+ * lists them) and an English `message` meant for whoever looks after the program. The person on the iPad gets
  * a sentence in his own language instead. The sentence for a code is the text `error.<code>` in
  * i18n.js, so to teach the page a new error, add that text in both languages.
  *

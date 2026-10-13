@@ -5,9 +5,10 @@
  * (tests/js/ordering.test.mjs):
  *
  *  - the annotations of an image are numbered **#1, #2, ...** in the order they were made (their
- *    `annotation_id`), deleted ones left out. That is exactly how the export numbers the instances
- *    of an image (annotator/export.py: "1 to N in annotation_id order"), so "#2" in the panel is
- *    instance 2 of the exported picture;
+ *    `annotation_id`), deleted ones left out. That is also the order of the image's annotations in
+ *    the COCO export (annotator/annotator/infrastructure/coco.py sorts them by `id`, which is the
+ *    `annotation_id`), so "#2" in the panel is the second annotation of the image in the file. The
+ *    export gives each annotation its `id`, not this number: the number is only for the person;
  *  - a label that was just made, or chosen from the near-match question, goes to the **front** of
  *    the label picker's list, where the expert sees it chosen (the server's list puts unused labels
  *    last);

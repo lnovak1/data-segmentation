@@ -1,10 +1,10 @@
 /**
  * api.js: how the page talks to the server. Everything goes through `api()`.
  *
- * The server answers in JSON (see annotator/api_errors.py for the errors). `api()` hides the
- * repetitive parts of `fetch`: it sends the JSON the way the server wants it, turns an answer
- * that is not a success into an exception, and tells the rest of the page when the session is
- * over. The screens only say what they want:
+ * The server answers in JSON (see annotator/annotator/interfaces/web/errors.py for the errors).
+ * `api()` hides the repetitive parts of `fetch`: it sends the JSON the way the server wants it,
+ * turns an answer that is not a success into an exception, and tells the rest of the page when
+ * the session is over. The screens only say what they want:
  *
  *     const projects = await api(apiPath("projects"));
  *     await api(apiPath("projects", "dev", "images", "img_a", "done"), {method: "POST"});

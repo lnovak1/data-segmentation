@@ -1,8 +1,8 @@
 /**
  * Tests for web/js/errors.js: what the person reads when a request to the server fails.
  *
- * The server's errors are JSON with a short `error` code (see annotator/api_errors.py). The page
- * has its own sentence for the codes it knows, in the language of the person, and a plain one for
+ * The server's errors are JSON with a short `error` code (see annotator/annotator/interfaces/web/errors.py).
+ * The page has its own sentence for the codes it knows, in the language of the person, and a plain one for
  * the rest. Run them with `node --test annotator/tests/js/`.
  */
 import test from "node:test";

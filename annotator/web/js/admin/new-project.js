@@ -38,7 +38,7 @@ import { sentenceList } from "./actions.js";
 import { adminErrorText, adminHashFor, canCreate, projectBody } from "./logic.js";
 import { orderEditor } from "./project.js";
 
-/** The longest project name the server takes (annotator/domain/projects.py). */
+/** The longest project name the server takes (annotator/annotator/domain/projects.py). */
 const MAX_NAME_LENGTH = 64;
 
 /**

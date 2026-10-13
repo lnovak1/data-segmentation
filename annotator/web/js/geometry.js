@@ -9,8 +9,8 @@
  * `scale` is how many screen pixels one picture pixel takes (0.4: the picture is shown smaller,
  * 4: each of its pixels is a 4 x 4 square), and (tx, ty) is where the picture's top-left corner
  * lands. "Screen" means the CSS pixels of the viewport, measured from its top-left corner; the
- * "picture" is the display image (see annotator/images.py), whose pixels are the unit of every
- * coordinate here.
+ * "picture" is the display image (see annotator/annotator/infrastructure/display_images.py), whose
+ * pixels are the unit of every coordinate here.
  *
  * Everything in this file is a plain function of numbers: it gives a new view and never changes
  * the one it is given, and it needs no browser, so Node tests it (tests/js/geometry.test.mjs).
@@ -214,9 +214,9 @@ export function boxToRect(box, scale = 1) {
  * The server gives an annotation's `bbox` as `[x0, y0, x1, y1]` in the pixels of the original file
  * (`x1` and `y1` not included), and keeps its mask at that size. On the display image, which is
  * `scale` times as large, the mask covers the display pixels that the server puts those original
- * pixels in. annotator/masks.py says which: the original pixel X is in the display pixel
- * `floor((X + 0.5) * scale)`, the one that holds its centre. So the first column is that of `x0`,
- * and the last that of `x1 - 1`:
+ * pixels in. `Mask.place` (annotator/annotator/domain/masks.py) says which: the original pixel X
+ * is in the display pixel `floor((X + 0.5) * scale)`, the one that holds its centre. So the first
+ * column is that of `x0`, and the last that of `x1 - 1`:
  *
  *     x0' = floor((x0 + 0.5) * scale)          x1' = floor((x1 - 0.5) * scale) + 1
  *

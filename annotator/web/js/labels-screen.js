@@ -29,7 +29,7 @@ import { t } from "./i18n.js";
 import { hashFor } from "./routes.js";
 import { el, pageHeader, showSheet, swatch } from "./ui.js";
 
-/** The longest label name the server takes (annotator/labels.py MAX_NAME_LENGTH). */
+/** The longest label name the server takes (annotator/annotator/domain/labels.py MAX_NAME_LENGTH). */
 const MAX_NAME_LENGTH = 40;
 
 /** @param {import("./main.js").ScreenContext} context */

@@ -43,7 +43,8 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
    ```
 
    - `POSTGRES_PASSWORD`: the password of the database user. Any text; nobody types it. Set it
-     before the first start: the database is made with it, and keeps it.
+     before the first start: the database is made with it, and keeps it, so changing it later
+     gives "password authentication failed".
    - `ANNOTATOR_PASSCODE`: the expert's passcode, typed on the iPad. Six digits or more, so that
      guessing it takes days.
    - `ANNOTATOR_ADMIN_PASSCODE`: the admin's passcode, for the admin screen. At least 8
@@ -51,6 +52,10 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
    - `ANNOTATOR_PUBLIC_URL`: the address the iPad uses, such as `http://192.168.0.10:8765` (the
      Mac's address on the Wi-Fi, in System Settings > Wi-Fi > Details, with `:8765`), or the
      Tailscale one (see "Open it on the iPad"). Optional, but without it the banner has no QR code.
+   - Optional, and rarely needed: `ANNOTATOR_DATA_HOST_DIR`, `ANNOTATOR_EXPORTS_HOST_DIR` and
+     `ANNOTATOR_BACKUPS_HOST_DIR` (the folders of the Mac that the server sees: `./data`, `./exports`
+     and `./backups` unless you say otherwise) and `ANNOTATOR_HOST_PORT` (`8765`). `.env.example`
+     lists them. They are what lets a second stack run beside this one ("Development").
 
    A value with blanks, `#` or `$` in it goes in single quotes: `ANNOTATOR_PASSCODE='my passcode'`.
    `.env` is never committed. Compose refuses to start without the first three, and names the one
@@ -89,10 +94,15 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
      Projects:
          CariesXrays   3000 images (812 done), 4120 boxes (1203 resolved)
 
+     último backup: 2026-10-20 08:00 UTC
+
      To stop it: docker compose stop
    ```
 
-   (Docker puts `annotator-1  |` in front of every line.) The passcodes are never printed.
+   (Docker puts `annotator-1  |` in front of every line.) The passcodes are never printed. The
+   very first time, before the real project exists (step 4), the banner has "No projects yet" in
+   place of the list and says `último backup: nenhum`, and the line above it says that the
+   automatic backup was skipped: that is right, there is nothing to back up yet.
 
 4. **Create the real project**, once: open `http://localhost:8765/admin/` on the Mac, log in with
    the admin passcode, and make a new project with these settings:
@@ -140,11 +150,36 @@ Good to know:
   **Backups** card has the button **Back up now** and the list of the backups ("Backups and restore").
   The sentences of the problems and warnings of a check or a refresh come from the server, in English.
 - **New pictures in a project's folder** are seen after **Refresh**, on the admin screen.
-- **Keep the Mac awake** and plugged in while the expert works: if it sleeps, saves fail with "Sem
-  conexão com o servidor". `caffeinate -i`, left running in a Terminal window, keeps it awake
-  until Ctrl+C.
 - **To stop the annotator:** `docker compose stop`; `docker compose up -d` starts it again. Never
   add `-v` to `docker compose down`: it deletes the database (see "Backups and restore").
+- **Keeping it running** (Docker Desktop at login, the Mac awake, the backups on another disk) is
+  the next section.
+
+## Keeping it running
+
+The expert works for hours, and the stack runs on a Mac. These are the ways it can stop, or lose
+work, and what to do about each, once:
+
+- **Docker Desktop must be running.** Without it nothing works. Make it start at login: Docker
+  Desktop > Settings (the gear) > General > **Start Docker Desktop when you sign in to your
+  computer**. The stack comes back with it by itself (`restart: unless-stopped` in `compose.yaml`),
+  unless it was stopped on purpose with `docker compose stop`. Docker Desktop starts when someone
+  logs in to the Mac, not when the Mac starts: after a restart of the Mac, log in.
+- **The Mac must stay awake while the expert works.** If it sleeps, the iPad cannot reach it and a
+  save fails with "Sem conexão com o servidor" (the drawing stays on the iPad, and saving again
+  works once the Mac is awake). Keep it plugged in, and keep it awake with `caffeinate -i`, left
+  running in a Terminal window until Ctrl+C.
+- **Copy `./backups` to another disk, regularly.** The folder is on the same disk as Docker's data,
+  and a disk that fails takes both. For example, after each working day:
+
+  ```bash
+  rsync -a backups/ "/Volumes/<another disk>/annotator-backups/"
+  ```
+
+  ("Backups and restore" says more, including how to make the server write to another disk by
+  itself.)
+- **Never run `docker compose down -v`.** It deletes the database. "Backups and restore" says what
+  to do if it happens anyway.
 
 ## Before the expert starts
 
@@ -339,6 +374,23 @@ annotation = coco.dataset["annotations"][0]
 mask = coco.annToMask(annotation)      # 0 and 1, one row for each row of the image
 ```
 
+**How the training study reads it.** This is the contract between the annotator and the study (the
+training spec has it in full). The old `expert/` folder of the first version is gone: this one file
+replaces it.
+
+- The training config names the export file. Only the images that are `done` are used, which is the
+  default scope.
+- The splits come only from `data/cariesxrays/splits.json`, checked to be patient-disjoint.
+  `queue_group` is informational: it is never used to split.
+- `expert_label_map` maps the category **names** to `decay`, `background` or `ignore`. A category it
+  does not know is an error.
+- The pixel labels are rebuilt from the masks, with the first version's rules: where annotations
+  overlap, the smallest one decides the pixel (for equal areas, the one with the lower `id`); an
+  unsure annotation never beats a certain one; and pixels covered only by unsure annotations are
+  `ignore`.
+- The expert's corrections of the boxes are the `reference_boxes` with `wrong_box: true`. The
+  lesions the boxes missed are the annotations with `attributes.source == "expert_added"`.
+
 If an export fails with `Permission denied` on Linux, the `exports` folder belongs to root (Docker
 makes a folder that does not exist, as root): `mkdir exports` and `sudo chown 1000 exports`, and
 export again. On a Mac with Docker Desktop this does not happen.
@@ -392,8 +444,9 @@ hidden temporary name and given its own name when it is complete.
 
 ### Restoring a backup
 
-A restore puts a backup back **in place of everything in the database**. The server must be stopped,
-so the command runs in a fresh container of the service:
+A restore puts a backup back **in place of everything in the database**. **Always stop the server
+first** (`docker compose stop annotator`): the command then runs in a fresh container of the
+service, with no server beside it:
 
 ```bash
 docker compose stop annotator
@@ -401,11 +454,17 @@ docker compose run --rm annotator restore backups/manual-20261012-181500Z.dump
 docker compose start annotator
 ```
 
+The command does check that no server is running, but that check is a safety net, not a guarantee.
+The server holds its lock on a connection to the database. If PostgreSQL restarts under a running
+server (Docker restarting it, say), the server goes on serving but has lost the lock, and the check
+no longer sees it. A restore under a server that is running would pull the database from under it,
+so do not rely on the check: stop the server yourself.
+
 `FILE` is a file of the `backups/` folder, named as above (`backups/<file>`, or just `<file>`). The
 command does these things, in this order, and stops at the first that fails:
 
 1. It checks that **no server is running** (the server holds a lock on the database; if it is
-   held, the command says to stop the server first).
+   held, the command says to stop the server first). This is the safety net described above.
 2. It checks that the **file is a backup in `backups/`**, not some other file.
 3. It asks you to **type `RESTORE`**. Anything else, an empty line or Ctrl+C stops it with nothing
    changed. `--yes` skips the question (for a script).
@@ -437,45 +496,148 @@ and after ten starts they would replace the good ones. If in doubt, copy `backup
 
 ## Run the tests
 
+There are three ways, from the quickest to the most complete. All of them use made-up pictures only
+(`annotator/annotator/devdata.py`), never real X-rays.
+
+### On the Mac, against a test database
+
+The tests that need PostgreSQL use a throwaway database that Compose runs for them (`test-db`: its
+data lives in memory, and it listens on `127.0.0.1:55432` only). These are the four commands:
+
 ```bash
+docker compose --profile test up -d test-db
+export ANNOTATOR_TEST_DATABASE_URL=postgresql+psycopg://test:test@127.0.0.1:55432/postgres
 annotator/.venv/bin/pytest annotator/tests -q
 node --test annotator/tests/js/
 ```
 
-The first checks the server, the commands and the icons; the second the page's plain JavaScript
-(coordinate maths, lasso fill, the drawing-mode state machine, the texts) with no browser. The tests
-of the backups run `pg_dump` and `pg_restore`: on a Mac without the PostgreSQL 18 client tools they
-fail, saying so, until you leave them out with `pytest -m "not pg_tools"` (the Docker image of the
-tests has the tools). The second command needs Node.js 22.7 or later (20.19 or later also works).
-What only the iPad can answer is in the manual [checklist](docs/ipad_checklist.md).
+Where there is a `.env` (the real one, "Start"), the first command is as written. Where there is
+none, Compose still insists on the three settings, because it reads the whole of `compose.yaml` even
+to start only the test services. Give it throwaway values on the command line (the test services
+never use them), and do not make a `.env` for this:
+
+```bash
+POSTGRES_PASSWORD=test-only ANNOTATOR_PASSCODE=test-only ANNOTATOR_ADMIN_PASSCODE=test-only-admin \
+    docker compose --profile test up -d test-db
+```
+
+If the shell does not find `docker`, Docker Desktop keeps it in `~/.docker/bin`:
+`export PATH="$HOME/.docker/bin:$PATH"`. The test database is left running for the next run; when
+you are done, `docker compose --profile test stop test-db` stops it.
+
+`pytest` checks the server, the commands, the documents and the icons; `node --test` checks the
+page's plain JavaScript (coordinate maths, lasso fill, the drawing-mode state machine, the texts)
+with no browser. A few things to know:
+
+- **PostgreSQL is not optional.** A test that needs the database fails, rather than skipping, when
+  `ANNOTATOR_TEST_DATABASE_URL` is not set. Leave those out on purpose with `pytest -m "not postgres"`.
+- **The tests of the backups** run `pg_dump` and `pg_restore`. On a Mac without the PostgreSQL 18
+  client tools they fail, saying so, until you leave them out with `pytest -m "not pg_tools"` (the
+  Docker image of the tests has the tools).
+- `node --test` needs Node.js 22.7 or later (20.19 or later also works).
+- What only the iPad can answer is in the manual [checklist](docs/ipad_checklist.md).
+
+### The whole suite in Docker, in one command
+
+```bash
+docker compose --profile test run --rm --build tests
+```
+
+(Without a `.env`, put the three throwaway settings in front, as above.) It builds the `test` stage
+of the image (Python, Node.js 22 and the PostgreSQL 18 client tools), starts its own test database,
+and runs `pytest -q` and then `node --test tests/js/`, all of them. Nothing but Docker is needed,
+and the result is the same on every machine, which makes this the run that counts. It ends with the
+status of the tests, so it can be left to a script.
+
+### The smoke test: a whole stack, from nothing
+
+The tests above prove the parts. The smoke test proves that they work together once Docker has put
+them together, the way a person starts them:
+
+```bash
+sh annotator/scripts/smoke_test.sh
+```
+
+(If `docker` is not on the PATH: `DOCKER=~/.docker/bin/docker sh annotator/scripts/smoke_test.sh`.)
+It builds and starts a throwaway stack from scratch. As the admin it makes the project `dev` from the
+practice pictures; as the expert it saves a mask and marks the image done; it exports the project and
+loads the file with `pycocotools`; it backs up and reads the backup with `pg_restore`; and it takes
+the stack down. It exits with status 0 only if every step passed. The first run takes a few minutes,
+because the image is built.
+
+It can run beside the real stack, and it cannot touch it. Its Compose project is called
+`annotator-smoke`, so its containers and volumes have names of their own. Its settings are in a
+temporary folder (your `.env` is neither read nor written), and so are its data, exports and backups
+folders. It answers on port 18765, not 8765. A trap takes it down however it ends, with
+`docker compose -p annotator-smoke down -v`: the `-v` removes the volumes of that project, which are
+its throwaway database, and nothing else. Afterwards `docker volume ls` shows no volume of
+`annotator-smoke`. The script's opening comment explains each of these safety steps.
 
 ## Development (no iPad, no real data)
 
-With the stack running ("Start"), make the two practice projects:
+**Careful: the stack you start from this folder is the expert's.** The script that makes the practice
+projects, `annotator/scripts/make_dev_project.py`, talks to `http://localhost:8765` unless told
+otherwise, and that is the real server. So "with the stack running" it adds the projects `dev` and
+`dev-plain` to the database whose list the expert's iPad shows. And `docker compose up -d --build`
+replaces the running server with whatever this folder holds now, work in progress included. Do
+either on the real stack only when you mean it and the expert is not working. If `dev` and
+`dev-plain` were made there by mistake, archive them on the admin screen (**Archive**): the expert no
+longer sees an archived project, and nothing is lost. (They can be deleted only while they have no
+annotation.)
+
+The safe way is a **side stack**: a second copy of the stack, beside the real one, with a database,
+folders and port of its own. It takes a Compose project name of its own (`-p`, so that its
+containers and volumes never meet the real ones) and an env file of its own, with the three
+settings, a port and the three folders:
 
 ```bash
-annotator/.venv/bin/python annotator/scripts/make_dev_project.py
+mkdir -p /tmp/annotator-dev/data /tmp/annotator-dev/exports /tmp/annotator-dev/backups
+cat > /tmp/annotator-dev/.env <<'EOF'
+POSTGRES_PASSWORD=dev-database
+ANNOTATOR_PASSCODE=dev-expert
+ANNOTATOR_ADMIN_PASSCODE=dev-admin-passcode
+ANNOTATOR_HOST_PORT=18766
+ANNOTATOR_DATA_HOST_DIR=/tmp/annotator-dev/data
+ANNOTATOR_EXPORTS_HOST_DIR=/tmp/annotator-dev/exports
+ANNOTATOR_BACKUPS_HOST_DIR=/tmp/annotator-dev/backups
+EOF
+docker compose -p annotator-dev --env-file /tmp/annotator-dev/.env up -d --build
+```
+
+Then make the practice projects in it. The script is told where the side stack is (`--url`) and where
+its data folder is (`--data`), and takes the admin passcode from the environment, which wins over
+the real `.env`:
+
+```bash
+ANNOTATOR_ADMIN_PASSCODE=dev-admin-passcode annotator/.venv/bin/python annotator/scripts/make_dev_project.py \
+    --url http://localhost:18766 --data /tmp/annotator-dev/data
 ```
 
 It writes a tiny made-up dataset (`annotator/annotator/devdata.py`) into `data/dev/` (pictures,
-boxes and a queue file) and `data/dev-plain/` (pictures only), and then asks the server to make
-the projects `dev` and `dev-plain` from them, through the admin API, as the admin screen does. It
-logs in with `ANNOTATOR_ADMIN_PASSCODE` from `.env`. A project that exists is left as it is, so it
-is safe to run again. `--data-only` writes the files and stops, with no server needed; `--data DIR`
-and `--url URL` point it elsewhere.
+boxes and a queue file) and `data/dev-plain/` (pictures only) of that folder, and then asks the
+server to make the projects `dev` and `dev-plain` from them, through the admin API, as the admin
+screen does. A project that exists is left as it is, so it is safe to run again. `--data-only`
+writes the files and stops, with no server needed. (Without `--url` and `--data` it uses the real
+server and the real `./data`: see "Careful" above.)
 
-Then open `http://localhost:8765/?desktop=1` and log in with the expert's passcode.
+Then open `http://localhost:18766/?desktop=1` and log in with the side stack's expert passcode
+(`dev-expert`).
 
 `?desktop=1` is for development only, never for the iPad: the left mouse button then acts as the
 Pencil, the wheel (or a trackpad pinch) zooms and a drag with the right button pans. The figures of
 the expert guide were captured this way, at 1024 x 1366 (an iPad held upright).
 
 The server runs what its image holds, so after a change to the code (`annotator/annotator/`) or to
-the page (`annotator/web/`), build the image again and restart the server with it:
+the page (`annotator/web/`), build the image again and restart the side stack with it: run the
+`up -d --build` line above again. To stop the side stack:
 
 ```bash
-docker compose up -d --build
+docker compose -p annotator-dev --env-file /tmp/annotator-dev/.env down
 ```
+
+That removes its containers and keeps its database for next time. (To throw the database away too:
+`docker volume rm annotator-dev_pgdata annotator-dev_cache`.) `annotator/scripts/smoke_test.sh` is a
+worked example of a side stack, with its safety steps explained.
 
 `annotator/scripts/make_icons.py` draws the Home Screen icons in `annotator/web/icons/`; the
 committed files are the result, so it only needs running after changing the drawing:

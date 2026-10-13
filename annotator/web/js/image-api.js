@@ -2,8 +2,9 @@
  * image-api.js: every request of the image screen, written once, in the shape the server wants.
  *
  * The image screen decides *what* to do; this module knows *how to ask*. The server is strict
- * (annotator/server.py): a drawing is uploaded as a multipart form with the PNG as `mask` and a
- * JSON text as `meta`; a change to an annotation says which version it was based on
+ * (annotator/annotator/interfaces/web/expert_api.py): a drawing is uploaded as a multipart form
+ * with the PNG as `mask` and a JSON text as `meta`; a change to an annotation says which version
+ * it was based on
  * (`base_version`), so that a change made elsewhere in the meantime is not overwritten (409
  * `version_conflict`); whole numbers must be whole numbers and flags true or false. Every request
  * of one screen is listed here, so that the shapes can be checked in Node (tests/js/image-api.test.mjs):
