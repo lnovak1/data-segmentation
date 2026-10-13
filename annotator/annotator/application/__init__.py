@@ -40,8 +40,7 @@ too. Here both depend on the port instead, and the port belongs to the high-leve
 infrastructure imports ``application.ports`` to learn what it must implement, and the application
 never imports infrastructure. The arrow of the dependency points the other way from the arrow of
 the call, hence "inversion". ``tests/test_architecture.py`` checks that it stays so, and the one place
-that decides which adapter goes into which use case is the composition root (``bootstrap.py``, in a
-later step).
+that decides which adapter goes into which use case is the composition root, ``bootstrap.py``.
 
 A port is a ``typing.Protocol``: a class that lists methods and that nobody inherits from. An object
 counts as a ``LabelCatalogRepository`` if it has those methods with those parameters, whatever its

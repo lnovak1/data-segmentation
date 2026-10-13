@@ -1,0 +1,97 @@
+"""The composition root: the one place that knows every layer, and plugs the real adapters into the use cases.
+
+The program is built in layers (``domain``, ``application``, ``infrastructure``, ``interfaces``), and a layer may
+only know the layers inside it. A use case asks for what it needs in its own words, through *ports*: "a unit of
+work", "the read queries", "the data folder", "a clock" (``application/ports.py``). It never says which ones. A
+route asks for the use cases, through ``Services``, and never says how they were made. So somebody has to choose,
+once, the real objects: PostgreSQL for the units of work and the queries, the folder of the datasets for the data,
+the computer's clock for the time. That somebody is this module, and it is the only one::
+
+    settings ─┬─ LocalDataFolder(data_root) ──────────────┐
+              └─ CachedDisplayImages(data_root, cache) ───┤
+    engine ───┬─ unit_of_work_factory(engine) ────────────┤
+              └─ SqlQueries(engine) ──────────────────────┼─► ProjectSetup, LabelService, ImageWork, Annotating
+                 PngMaskCodec(), SystemClock() ───────────┘                        │
+                                                                                   ▼
+                       Services(..., is_healthy) ─► create_app(services, ..., routers=[expert_api.router])
+
+This is *dependency injection by hand*: no framework and no registry, only constructors called in order, each
+handed the objects the one before made. ``build_services`` makes the adapters and the use cases over them, and
+``build_app`` makes the web app over the use cases.
+
+**Why one place, and why only here.** If a route made its own database connection, that route could only ever
+run against PostgreSQL, and every route would have to agree with every other on how. Here the choice is made
+once, in plain sight, and everything else stays ignorant of it: the use cases are tested over in-memory fakes
+(``tests/fakes.py``), and a route can be tested over those fakes as well as over the real database, because a
+test builds its own ``Services`` and hands it to ``create_app``. The price is that this module imports every layer,
+which no other module may do; ``tests/test_architecture.py`` checks the four layer folders and leaves this file
+(and ``__main__.py``, which runs it) out on purpose.
+
+**One adapter of each kind, shared.** The four use cases share the adapters, and every request uses them at once,
+from the threads that FastAPI runs the routes in. That is safe because no adapter keeps anything of a request: the
+data folder and the display images hold only folder paths (and write each display picture atomically), the units
+of work and the queries borrow a connection from the engine's pool for each piece of work (the pool is made for
+threads), and the codec and the clock hold nothing. Making the objects connects to nothing either: the engine
+opens its first connection when a use case first asks for one.
+
+**How it is used.** Whatever starts the server first makes the engine and gets the database ready (it waits for
+PostgreSQL and runs the migration), and then builds everything in two lines; the tests do the same over the test
+database (``tests/conftest.py``)::
+
+    services = build_services(settings, engine)
+    app = build_app(settings, services, read_secret(engine))     # the secret that signs the session cookies
+"""
+
+from fastapi import FastAPI
+from sqlalchemy import Engine
+
+from annotator.application.annotating import Annotating
+from annotator.application.labels import LabelService
+from annotator.application.projects import ProjectSetup
+from annotator.application.services import Services
+from annotator.application.work import ImageWork
+from annotator.infrastructure.clock import SystemClock
+from annotator.infrastructure.data_folder import LocalDataFolder
+from annotator.infrastructure.database import database_answers
+from annotator.infrastructure.display_images import CachedDisplayImages
+from annotator.infrastructure.png_codec import PngMaskCodec
+from annotator.infrastructure.queries import SqlQueries
+from annotator.infrastructure.unit_of_work import unit_of_work_factory
+from annotator.interfaces.web import expert_api
+from annotator.interfaces.web.app import create_app
+from annotator.settings import Settings
+
+
+def build_services(settings: Settings, engine: Engine) -> Services:
+    """The use cases of the program, over PostgreSQL (``engine``) and the folders that ``settings`` names.
+
+    Each use case is given what its constructor asks for, and nothing more: the admin's ``ProjectSetup`` does not
+    need the display images, and only ``Annotating`` decodes masks. ``is_healthy`` is the question the health
+    check asks (``GET /api/health``): whether the database answers right now. It is a function of the engine and
+    not the engine itself, so that the web layer, which asks it, never learns that there is a database.
+    """
+    units = unit_of_work_factory(engine)         # a new unit of work, one transaction, at each call
+    queries = SqlQueries(engine)
+    data = LocalDataFolder(settings.data_root)
+    display = CachedDisplayImages(settings.data_root, settings.cache_dir)
+    codec = PngMaskCodec()
+    clock = SystemClock()
+    return Services(
+        projects=ProjectSetup(units, queries, data, clock),
+        labels=LabelService(units, queries, data, clock),
+        work=ImageWork(units, queries, data, display, clock),
+        annotating=Annotating(units, queries, data, codec, clock),
+        is_healthy=lambda: database_answers(engine),
+    )
+
+
+def build_app(settings: Settings, services: Services, secret: bytes) -> FastAPI:
+    """The web app over ``services``: the expert's routes, the logins, the health check and the page's files.
+
+    The passcodes come from ``settings`` (the expert's and the admin's). ``secret`` signs the session cookies; it is
+    kept in the database (``annotator.infrastructure.secrets.read_secret`` reads it), so that a restart of the
+    server logs nobody out. The routers are the expert's API (``interfaces/web/expert_api.py``); the admin's
+    joins it when it exists.
+    """
+    return create_app(services, passcode=settings.passcode, admin_passcode=settings.admin_passcode,
+                      secret=secret, routers=[expert_api.router])

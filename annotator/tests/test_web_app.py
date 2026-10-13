@@ -858,6 +858,31 @@ def test_an_annotator_name_that_would_not_fit_the_cookie_is_422(client):
     assert response.status_code == 422 and response.json()["error"] == "invalid_annotator"
 
 
+@pytest.mark.parametrize("name", ["pa\u0000i", "\u0000", "Dr. Jo\u0000ão"])
+def test_a_name_with_a_nul_is_422_so_that_no_cookie_ever_carries_one(client, name):
+    # The name goes into the cookie, and from there into every row of the expert's work, and PostgreSQL
+    # keeps no text with the character NUL (code 0) in it: every change of such a session would fail.
+    response = client.post("/api/login", json={"passcode": PASSCODE, "annotator": name})
+
+    assert response.status_code == 422 and response.json()["error"] == "invalid_annotator"
+    assert "set-cookie" not in response.headers
+    assert client.get("/api/whoami").status_code == 401             # and nobody was logged in
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/api/login", {"passcode": PASSCODE + "\u0000", "annotator": "pai"}),
+    ("/api/admin/login", {"passcode": ADMIN_PASSCODE + "\u0000"}),
+], ids=["expert", "admin"])
+def test_a_passcode_with_a_nul_is_only_a_wrong_passcode(client, path, body):
+    # A passcode is compared and kept nowhere, so a NUL makes it a wrong passcode like any other: 401,
+    # after the same pause. The login's own rule holds too: the passcode comes first, and a stranger is
+    # told nothing about the form of his request.
+    response = client.post(path, json=body)
+
+    assert response.status_code == 401 and response.json()["error"] == "wrong_passcode"
+    assert "set-cookie" not in response.headers
+
+
 @pytest.mark.parametrize("body", [
     {},
     {"passcode": PASSCODE},

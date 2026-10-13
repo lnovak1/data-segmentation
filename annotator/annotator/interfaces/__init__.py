@@ -15,5 +15,6 @@ database. ``tests/test_architecture.py`` reads the imports to make sure it stays
 
 What is here so far::
 
-    web/    the web application: the error table, the sessions, the logins and the app itself
+    web/    the web application: the error table, the sessions, the logins, the app itself, and the
+            expert's routes (the API that the iPad calls)
 """

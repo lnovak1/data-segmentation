@@ -86,6 +86,7 @@ from annotator.interfaces.web.sessions import (
     needs_renewal,
     read_token,
 )
+from annotator.interfaces.web.text import has_nul
 
 # The web page's files: annotator/web/ (next to the package, not inside it: the page is not Python).
 WEB_DIR = Path(__file__).resolve().parents[3] / "web"
@@ -357,7 +358,12 @@ class WebFiles(StaticFiles):
 class LoginBody(BaseModel):
     """What the expert's login says. Both fields are text: a passcode that arrives as the number 1234 is a
     mistake of the client (422), not a passcode. Extra keys are ignored on purpose: the client may send a
-    field that the route has no use for, and that is no reason to refuse the request."""
+    field that the route has no use for, and that is no reason to refuse the request.
+
+    The two login bodies are not built on ``RequestBody`` (``text.py``), whose models refuse the character NUL
+    in any of their text before a route runs. Here the route decides: the passcode comes first, and a stranger
+    is told nothing about the form of his request; a NUL in the passcode only makes it a wrong one (it is kept
+    nowhere), and a NUL in the name is refused after a right passcode, as ``invalid_annotator``."""
 
     passcode: str
     annotator: str
@@ -378,8 +384,9 @@ async def expert_login(body: LoginBody, request: Request) -> JSONResponse:
 
     The attempt waits for its turn and the passcode is checked (``login.check_passcode``; with nobody
     in line there is no wait): with a wrong one the answer is 401, after one more delay. Then the name:
-    it is tidied (white space collapsed) and must be 1 to ``MAX_ANNOTATOR_LENGTH`` characters (else 422).
-    The cookie holds it, and it is the annotator that the expert's work is recorded for.
+    it is tidied (white space collapsed) and must be 1 to ``MAX_ANNOTATOR_LENGTH`` characters, none of
+    them the character NUL (else 422). The cookie holds it, and it is the annotator that the expert's work
+    is recorded for, in rows of PostgreSQL, which keeps no NUL (``text.py``).
     """
     state = request.app.state
     await login.check_passcode(state, body.passcode, state.passcode)
@@ -387,6 +394,8 @@ async def expert_login(body: LoginBody, request: Request) -> JSONResponse:
     if not annotator or len(annotator) > MAX_ANNOTATOR_LENGTH:
         raise ApiError(422, "invalid_annotator",
                        f"the name must have 1 to {MAX_ANNOTATOR_LENGTH} characters")
+    if has_nul(annotator):
+        raise ApiError(422, "invalid_annotator", "the name must not contain the character NUL (code 0)")
 
     response = JSONResponse({"annotator": annotator})
     _set_session_cookie(response, EXPERT, annotator, state.secret, time.time())

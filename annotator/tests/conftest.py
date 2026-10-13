@@ -30,6 +30,22 @@ A test that uses any of them is marked ``postgres``. Without the server such a t
 not skipped: a skipped test looks like a passing run), unless it is left out with
 ``pytest -m "not postgres"``.
 
+The tests of the web app run the whole program over that database: the real use cases and the
+real adapters, wired by the composition root (``annotator.bootstrap``) exactly as the program
+wires them. The last fixtures of this file build that stack, again inside ``tmp_path``::
+
+    data_root       data/tiny/   images/  boxes.json  splits.json     the folder that projects
+                    data/plain/  images/                              are made from (./data)
+    test_settings   the settings: passcode "1234", admin passcode "admin-pass", and the four
+                    folders under tmp_path
+    services        the use cases over the test database (``db``) and that data folder
+    tiny, plain     the projects "tiny" and "plain", made as the admin makes them: their names
+    app             the whole app, with the session secret of the test database
+    client          a browser stand-in for the app, logged in as the expert "pai", with both
+                    projects made
+
+They all stand on ``db``, so a test that uses one of them is marked ``postgres`` as well.
+
 ``tiny_project`` and ``plain_project`` deliberately share one ``projects/`` root. Later tests
 use both in a single test and check that what happens in one project (labels, annotations)
 is invisible from the other, which is only a meaningful check if both sit side by side.
@@ -45,19 +61,36 @@ import secrets
 import sqlite3
 import stat
 import uuid
+import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from fastapi import FastAPI
 from PIL import Image
 from sqlalchemy import URL, Engine, text
 from sqlalchemy.engine import make_url
 
+with warnings.catch_warnings():
+    # Starlette 1.x would like its TestClient to run on the `httpx2` package and says so when it
+    # finds `httpx`, the package that pyproject.toml lists for the tests. The warning is about
+    # which package is installed, not about this code. Delete this block when the test
+    # dependency is changed to httpx2.
+    warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
+    from fastapi.testclient import TestClient
+
 from annotator.db import open_db
 from annotator.devdata import make_dev_files
 from annotator.project import ProjectConfig, create_project
+from annotator.settings import Settings, load_settings
+
+if TYPE_CHECKING:
+    # Only for the type hints of the fixtures below. The fixtures import the program's modules
+    # when they run, not when this file is loaded (see `draw`).
+    from annotator.application.services import Services
 
 # The order in which the real CariesXrays project is queued. The splits file made by
 # make_dev_files has no "val" group on purpose: code must cope with a group that is named
@@ -327,3 +360,111 @@ def empty_database_url() -> Iterator[str]:
     """The URL of a database with no tables at all, for a test that runs the migration itself."""
     with scratch_database() as url:
         yield url
+
+
+# --------------------------------------------------------------------------- the app, over PostgreSQL
+#
+# The program as it runs, made small: a data folder in tmp_path, the test database, and the use
+# cases and the app built over them by the composition root (annotator.bootstrap), the code the
+# program itself builds them with. A test that asks for `client` gets an iPad that is logged in,
+# in front of a server with two projects.
+
+# The passcodes of the test's app. The admin's has to be 8 characters or more, and differ from the
+# expert's: the settings refuse anything else, as they do when the program starts.
+TEST_PASSCODE = "1234"
+TEST_ADMIN_PASSCODE = "admin-pass"
+
+
+@pytest.fixture
+def data_root(tmp_path: Path) -> Path:
+    """The data folder of the test, ``tmp_path/data``, with the tiny dataset in it twice::
+
+        data/tiny/    images/ (img_a.png, img_b.png, img_c.jpg), boxes.json, splits.json
+        data/plain/   images/ (the same three pictures), and nothing else
+
+    It stands in for ``./data``, the folder that projects are made from. Nothing in it is a
+    project yet: ``tiny`` and ``plain`` make them.
+    """
+    root = tmp_path / "data"
+    make_dev_files(root / "tiny")
+    make_dev_files(root / "plain", with_boxes=False)
+    return root
+
+
+@pytest.fixture
+def test_settings(tmp_path: Path, data_root: Path) -> Settings:
+    """The settings of the test's app, read by ``load_settings`` from a made-up environment.
+
+    The expert's passcode is ``1234`` and the admin's ``admin-pass``. The four folders are inside
+    ``tmp_path``: ``data/`` (``data_root``) and ``exports/``, ``backups/`` and ``cache/``, which do
+    not exist yet (the program makes them when it first writes there). The settings of the database
+    keep their defaults and are never used to connect: the tests hand the engine of the test
+    database to the program themselves (``services``).
+    """
+    return load_settings({
+        "ANNOTATOR_PASSCODE": TEST_PASSCODE,
+        "ANNOTATOR_ADMIN_PASSCODE": TEST_ADMIN_PASSCODE,
+        "POSTGRES_PASSWORD": "not used by the tests",
+        "ANNOTATOR_DATA_ROOT": str(data_root),
+        "ANNOTATOR_EXPORTS_DIR": str(tmp_path / "exports"),
+        "ANNOTATOR_BACKUPS_DIR": str(tmp_path / "backups"),
+        "ANNOTATOR_CACHE_DIR": str(tmp_path / "cache"),
+    })
+
+
+@pytest.fixture
+def services(db: Engine, test_settings: Settings) -> "Services":
+    """The use cases over the test database and the test's data folder, wired as the program wires
+    them (``bootstrap.build_services``). ``db`` has emptied the tables: there is no project yet."""
+    from annotator.bootstrap import build_services  # imported here, not at the top: see `draw`
+
+    return build_services(test_settings, db)
+
+
+@pytest.fixture
+def tiny(services: "Services") -> str:
+    """The project ``tiny``, made from ``data/tiny`` as the admin makes it. Returns its name.
+
+    Images ``img_a`` and ``img_b`` are 300x200 grey PNGs and ``img_c`` a 300x200 colour JPEG.
+    Boxes (xmin, ymin, xmax, ymax): ``img_a_b00`` (50, 50, 100, 100) and ``img_a_b01``
+    (150, 50, 200, 100) on img_a, none on img_b, ``img_c_b00`` (10, 10, 40, 40) on img_c. The
+    queue of ``splits.json``, in ``TINY_QUEUE_ORDER``, puts img_c first, then img_a, then img_b.
+    """
+    from annotator.application.projects import ProjectRequest
+
+    services.projects.create(ProjectRequest("tiny", "tiny/images", "tiny/boxes.json", "tiny/splits.json",
+                                            TINY_QUEUE_ORDER))
+    return "tiny"
+
+
+@pytest.fixture
+def plain(services: "Services") -> str:
+    """The project ``plain``, made from ``data/plain``: the same three images, no boxes and no
+    queue file. Returns its name."""
+    from annotator.application.projects import ProjectRequest
+
+    services.projects.create(ProjectRequest("plain", "plain/images"))
+    return "plain"
+
+
+@pytest.fixture
+def app(test_settings: Settings, services: "Services", db: Engine) -> FastAPI:
+    """The whole app over ``services``, made as the program makes it (``bootstrap.build_app``), with
+    the secret that signs the session cookies read from the test database, where the migration put
+    it. No project is made: a test that wants them asks for ``tiny`` or ``plain`` too."""
+    from annotator.bootstrap import build_app
+    from annotator.infrastructure.secrets import read_secret
+
+    return build_app(test_settings, services, read_secret(db))
+
+
+@pytest.fixture
+def client(app: FastAPI, tiny: str, plain: str) -> Iterator[TestClient]:
+    """A browser stand-in for ``app``, logged in as the expert ``pai``, with both projects made.
+
+    It keeps its cookies as a browser does; ``client.cookies.clear()`` makes it a stranger again.
+    """
+    with TestClient(app) as test_client:
+        response = test_client.post("/api/login", json={"passcode": TEST_PASSCODE, "annotator": "pai"})
+        assert response.status_code == 200, response.text
+        yield test_client
