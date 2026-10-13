@@ -19,6 +19,12 @@ The data is made the way the program's tests always make it: ``annotator.devdata
 writes the tiny dataset (three 300 x 200 pictures, ``boxes.json`` and ``splits.json``) in a folder of
 ``tmp_path``. The data root of each test is ``tmp_path / "data"``.
 
+The module also holds the pieces that the display images share with this adapter (``resolve_inside``,
+``more_than_8_bits``, ``picture_problem``, ``why``): they are written once, here, because this is where the
+fence and the rules of the scan are, and ``display_images.py`` imports them so that the two cannot say
+different things. Their tests are in the group before the last test, and one thing is pinned all along: no
+message that leaves the adapter shows the absolute path of this computer.
+
 The last test drives the project use cases (``ProjectSetup``) over this adapter and real files, with
 the fake store: the use cases are tested against a fake data folder everywhere else, and this is where
 the fake and the real folder are shown to agree on what the use cases can tell.
@@ -28,14 +34,21 @@ import json
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from annotator.application.errors import ProjectProblems
 from annotator.application.ports import DataFolder, FolderScan, ImageFile
 from annotator.application.projects import ProjectRequest, ProjectSetup
 from annotator.devdata import make_dev_files
 from annotator.domain.errors import InvalidPath
-from annotator.infrastructure.data_folder import LocalDataFolder
+from annotator.infrastructure.data_folder import (
+    PICTURE_ERRORS,
+    LocalDataFolder,
+    more_than_8_bits,
+    picture_problem,
+    resolve_inside,
+    why,
+)
 
 from fakes import FakeQueries, FakeUnitOfWork, clock, store, tiny_data_folder  # noqa: F401  (clock, store: fixtures)
 from persistence_support import TINY_QUEUE_ORDER
@@ -252,6 +265,15 @@ def test_a_picture_that_is_a_link_to_outside_the_root_is_a_problem(tmp_path, roo
     assert scan.problems[0].startswith("tiny/images/secret.png:") and "outside" in scan.problems[0]
 
 
+def test_a_picture_that_is_a_link_to_itself_is_not_a_file_and_is_left_alone(root, folder):
+    # Like a link to nothing: it is no file, so it is no picture, and it is no problem either. The scan does not
+    # stumble on it and says nothing about it (so there is no line that could show a path of this computer).
+    tiny(root)
+    (root / "tiny" / "images" / "loop.png").symlink_to("loop.png")
+    scan = folder.scan_images("tiny/images")
+    assert [i.key for i in scan.images] == ["img_a", "img_b", "img_c"] and scan.problems == []
+
+
 def test_an_empty_folder_has_no_images_and_no_problems(root, folder):
     (root / "empty").mkdir()
     assert folder.scan_images("empty") == FolderScan(images=[], problems=[])
@@ -296,11 +318,15 @@ def test_a_path_the_system_cannot_follow_is_refused_and_does_not_crash(root, fol
     (root / "loop_a").symlink_to("loop_b")
     (root / "loop_b").symlink_to("loop_a")
     for path in ("loop_a", "loop_a/images", "tiny/ima\x00ges", "x" * 5000):
-        with pytest.raises(InvalidPath):
+        with pytest.raises(InvalidPath) as scanning:
             folder.scan_images(path)
-        with pytest.raises(InvalidPath):
+        with pytest.raises(InvalidPath) as reading:
             folder.read_json(path)
-        assert folder.folder_problem(path)
+        problem = folder.folder_problem(path)
+        assert problem
+        # These words go to the admin. Python's own for a link that loops ("Symlink loop from '/Users/...'") repeat
+        # the path of this computer, so they are never quoted.
+        assert str(root) not in "".join((str(scanning.value), str(reading.value), problem))
 
 
 def test_a_link_that_leads_out_and_back_in_is_judged_by_where_it_ends(tmp_path, root, folder):
@@ -371,6 +397,83 @@ def test_a_json_file_the_system_will_not_open_is_a_value_error(root, folder, unr
 
 
 # --------------------------------------------------------------------------- the port
+
+
+# --------------------------------------------------------------------------- what the display images share
+
+
+def test_why_gives_the_systems_words_and_never_a_path(tmp_path):
+    here = str(tmp_path / "secret" / "x.png")
+    assert why(PermissionError(13, "Permission denied", here)) == "Permission denied"       # str() would add the path
+    assert why(FileNotFoundError(2, "No such file or directory", here)) == "No such file or directory"
+    # What Pillow and Python say without naming a path is quoted as it is.
+    assert why(SyntaxError("broken PNG file")) == "broken PNG file"
+    assert why(ValueError("embedded null byte")) == "embedded null byte"
+    assert why(OSError("image file is truncated (12 bytes not processed)")) == (
+        "image file is truncated (12 bytes not processed)")
+    # A RecursionError is a kind of RuntimeError, like the error of a link that loops, and says what it is.
+    assert why(RecursionError("maximum recursion depth exceeded")) == "maximum recursion depth exceeded"
+
+
+def test_a_json_file_nested_too_deeply_is_told_as_what_it_is_and_not_as_a_link(root, folder):
+    (root / "deep.json").write_bytes(b"[" * 100_000)
+    with pytest.raises(ValueError) as error:
+        folder.read_json("deep.json")
+    assert "recursion" in str(error.value) and "link" not in str(error.value)
+    assert str(root) not in str(error.value)
+
+
+def test_resolve_inside_follows_a_path_and_gives_its_real_place(root):
+    tiny(root)
+    real = root.resolve()
+    assert resolve_inside(real, "tiny/images/img_a.png", shown="a") == real / "tiny" / "images" / "img_a.png"
+    assert resolve_inside(real, "tiny/images/../boxes.json", shown="b") == real / "tiny" / "boxes.json"  # up and down
+    (root / "alias").symlink_to(root / "tiny", target_is_directory=True)
+    assert resolve_inside(real, "alias/boxes.json", shown="c") == real / "tiny" / "boxes.json"          # a link inside
+
+
+@pytest.mark.parametrize("relative, said", [
+    ("../outside", "leads outside it"),                      # up and out
+    ("out/secret.png", "leads outside it"),                  # a link that goes out
+    ("loop/x.png", "cannot be followed"),                    # a link that loops (RuntimeError)
+    ("a\x00b", "cannot be followed"),                         # a NUL character (ValueError)
+])
+def test_resolve_inside_refuses_in_fixed_words_that_name_the_path_as_given(tmp_path, root, relative, said):
+    (tmp_path / "outside").mkdir()
+    (root / "out").symlink_to(tmp_path / "outside", target_is_directory=True)
+    (root / "loop").symlink_to("loop")
+
+    with pytest.raises(InvalidPath) as error:
+        resolve_inside(root.resolve(), relative, shown="what the caller called it")
+
+    assert str(error.value).startswith("'what the caller called it' is not a path inside the data folder: ")
+    assert said in str(error.value) and str(tmp_path) not in str(error.value)
+
+
+@pytest.mark.parametrize("mode, bits", [("I;16", 16), ("I;16L", 16), ("I;16B", 16), ("I", 32), ("F", 32)])
+def test_more_than_8_bits_says_so_in_one_sentence(mode, bits):
+    assert more_than_8_bits(mode, "tiny/images/deep.png") == (
+        f"tiny/images/deep.png: is a {mode} picture, with {bits} bits per pixel; only 8-bit pictures are supported")
+
+
+@pytest.mark.parametrize("mode", ["1", "L", "LA", "P", "PA", "RGB", "RGBA", "CMYK", "YCbCr", "HSV", "LAB"])
+def test_a_picture_of_8_bits_or_less_is_not_refused_for_its_bits(mode):
+    assert more_than_8_bits(mode, "x.png") is None
+
+
+def test_picture_problem_says_what_is_wrong_in_three_sentences(tmp_path):
+    shown = "tiny/images/x.png"
+    here = str(tmp_path / "x.png")
+    assert picture_problem(Image.DecompressionBombError("Image size exceeds limit"), shown) == (
+        "tiny/images/x.png: is too large to open safely")
+    assert picture_problem(UnidentifiedImageError(f"cannot identify image file {here!r}"), shown) == (
+        "tiny/images/x.png: is not a picture that can be read (a PNG or JPEG)")
+    assert picture_problem(OSError("image file is truncated (9 bytes not processed)"), shown) == (
+        "tiny/images/x.png: cannot be read as a picture (image file is truncated (9 bytes not processed))")
+    assert picture_problem(PermissionError(13, "Permission denied", here), shown) == (
+        "tiny/images/x.png: cannot be read as a picture (Permission denied)")
+    for error in (UnidentifiedImageError(here), OSError(13, "x", here), SyntaxError("x"), ValueError("x")):
+        assert isinstance(error, PICTURE_ERRORS)             # what a caller catches to ask for the sentence
 
 
 def test_the_local_folder_has_every_method_of_its_port():

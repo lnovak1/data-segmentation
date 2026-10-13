@@ -20,9 +20,13 @@ What is here::
                                     the domain's own rules (``domain.queue``, ``ImageTask.box_states``)
     FakeDataFolder(images, json_files, problems, scan_problems)
                                     the data root, as dictionaries a test can change between two calls
+    FakeDisplayImages(cache)        the display images (``DisplayImages``): makes no picture, answers with the
+                                    path the real one would use, and can be told to fail for an image
     FixedClock(now)                 says the same moment until the test moves it (``advance(seconds)``)
     tiny_data_folder()              a FakeDataFolder holding the tiny dataset of ``annotator.devdata``
-    store, data, clock              pytest fixtures: an empty store, the tiny data folder, a clock at NOW
+    seeded(store)                   put the projects ``tiny`` and ``plain`` in the store, committed
+    store, data, clock, display     pytest fixtures: an empty store, the tiny data folder, a clock at NOW,
+                                    and fake display images
 
 A test module that wants the fixtures imports them, and pytest finds them by their names there::
 
@@ -35,7 +39,8 @@ A use case is built over the fakes like this, and a test then looks at the store
     [task.key for task in store.queue_of("tiny")]            # ["img_c", "img_a", "img_b"]
 
 To start a test with the tiny project already there, make it through the use case as above, or through
-the repositories, with the helper that the PostgreSQL tests use (it only calls methods of the ports)::
+the repositories, with the helper that the PostgreSQL tests use (it only calls methods of the ports);
+``seeded(store)`` does exactly this for ``tiny`` and ``plain``::
 
     with FakeUnitOfWork(store) as work:
         seed_tiny(work)                                      # persistence_support.seed_tiny
@@ -53,11 +58,19 @@ purpose, in three places:
 * **The lock.** Every use case that writes locks its project first (spec 4.6). The real unit of work cannot
   tell whether a use case forgot, but the fake can: a write to a project that this unit of work has not
   locked (``lock_project``) or created (``projects.add``) fails with an ``AssertionError`` that says so.
-* **The numbers.** The numbers a database gives (of annotations and masks) are never given twice, not even
-  if the transaction that took them is rolled back, because they come from sequences. Here they come from
-  ``domain_support.FakeRepository``, which is also the one place that states what saving a task does
-  (it numbers the new annotations, gives each drawing a mask number and clears the notes the aggregate
-  left), so the save contract is written once and the fakes cannot disagree with the domain tests.
+  The lock lasts as long as the transaction, as in PostgreSQL, so a ``commit()`` ends it: a write after a
+  commit has to lock the project again.
+* **The numbers.** The numbers a database gives (of projects, images, annotations and masks) are never given
+  twice, not even if the transaction that took them is rolled back, because they come from sequences. Here
+  the sequences live outside the copy that a unit of work throws away (``FakeStore.copy`` shares them), and
+  the numbers of annotations and masks come from ``domain_support.FakeRepository``, which is also the one
+  place that states what saving a task does (it numbers the new annotations, gives each drawing a mask number
+  and clears the notes the aggregate left), so the save contract is written once and the fakes cannot
+  disagree with the domain tests.
+
+Where a fake is as strict as the real thing: once the ``with`` block of a unit of work has ended, the unit of
+work and its repositories cannot be used any more (they raise ``RuntimeError``), as the real ones' session is
+closed for good. A use case that keeps a repository past its block, or commits after it, fails its test.
 
 What the fakes do not show: each unit of work works on a snapshot taken when it begins, and two units open
 together do not wait for each other. Waiting for the lock, and PostgreSQL's isolation, are tested with the
@@ -65,8 +78,10 @@ real unit of work (``test_infrastructure_unit_of_work.py``).
 """
 
 import copy
+import itertools
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import TracebackType
 
 import pytest
@@ -89,7 +104,7 @@ from annotator.domain.queue import QueueEntry, QueuePosition, work_queue
 from annotator.infrastructure.png_codec import encode_mask_png
 
 from domain_support import BOXES, FILES, NOW, FakeRepository
-from persistence_support import SPLITS
+from persistence_support import SPLITS, seed_plain, seed_tiny
 
 # A moment before any other, for sorting labels that have never been used.
 _EARLIEST = datetime.min.replace(tzinfo=timezone.utc)
@@ -111,20 +126,22 @@ class FakeStore:
         self.projects: dict[int, Project] = {}
         self.catalogs: dict[int, LabelCatalog] = {}
         self.images: dict[int, dict[str, ImageTask]] = {}
-        self.last_project_id = 0
-        self.last_image_id = 0
+        # The sequences: the numbers of projects and images, and (in ``numbers``) of annotations and masks.
+        # A database hands each number out once, even if the transaction that took it is rolled back, so they
+        # live outside what a unit of work copies and throws away: ``copy()`` shares them.
+        self.project_numbers = itertools.count(1)
+        self.image_numbers = itertools.count(1)
         self.numbers = FakeRepository()
 
     def copy(self) -> "FakeStore":
-        """A copy a unit of work can change freely. It shares ``numbers``: sequences are not rolled back."""
-        twin = copy.copy(self)             # a shallow copy: the counters are numbers, ``numbers`` is shared
+        """A copy a unit of work can change freely. It shares the sequences: they are not rolled back."""
+        twin = copy.copy(self)             # a shallow copy: the sequences are shared, not copied
         twin.projects, twin.catalogs, twin.images = copy.deepcopy((self.projects, self.catalogs, self.images))
         return twin
 
     def adopt(self, other: "FakeStore") -> None:
         """Take ``other``'s state as the committed one: how a commit swaps the unit of work's copy in."""
         self.projects, self.catalogs, self.images = other.projects, other.catalogs, other.images
-        self.last_project_id, self.last_image_id = other.last_project_id, other.last_image_id
 
     def same_as(self, other: "FakeStore") -> bool:
         """True if the two hold equal projects, catalogues and image tasks: the test "nothing was saved"."""
@@ -153,16 +170,66 @@ class FakeStore:
 # --------------------------------------------------------------------------- the unit of work
 
 
-class _FakeRepository:
-    """What the three fake repositories share: the unit of work's copy of the store, and its locks."""
+class _Transaction:
+    """What one unit of work and its three repositories share: the copy of the store, and the locks held.
 
-    def __init__(self, work: FakeStore, locked: set[int]):
-        self._work = work
-        self._locked = locked
+    It lasts from ``__enter__`` to the end of the ``with`` block. After that the copy is gone, and anything
+    that asks for it fails: a repository kept past the block is as dead as the real one's, whose session is
+    closed for good. A commit ends the locks but not the transaction (the next statement of the real one
+    begins a new transaction, which holds no lock until it asks).
+    """
+
+    def __init__(self, store: FakeStore):
+        self._copy: FakeStore | None = store.copy()
+        self._locked: set[int] = set()
+
+    @property
+    def work(self) -> FakeStore:
+        """The copy of the store that this unit of work is changing. Fails once the block has ended."""
+        self._require_open()
+        return self._copy
+
+    def lock(self, project_id: int) -> None:
+        """The unit of work holds the lock of the project from now on (until a commit or the end of the block)."""
+        self._locked.add(project_id)
+
+    def holds(self, project_id: int) -> bool:
+        """True if the unit of work holds the lock of the project.
+
+        Fails first, like everything else, if the block has ended: a write to a closed unit of work must say
+        that the unit of work is closed, and not that the project was not locked.
+        """
+        self._require_open()
+        return project_id in self._locked
+
+    def _require_open(self) -> None:
+        """Fail if the block has ended."""
+        if self._copy is None:
+            raise RuntimeError("the unit of work is not open: use it, and its repositories, in a 'with' block")
+
+    def release_locks(self) -> None:
+        """A commit ends the transaction in PostgreSQL, and with it every lock it held."""
+        self._locked.clear()
+
+    def end(self) -> None:
+        """The ``with`` block is over: what was not committed goes with the copy, and nothing can be asked again."""
+        self._copy = None
+
+
+class _FakeRepository:
+    """What the three fake repositories share: the unit of work's transaction."""
+
+    def __init__(self, transaction: _Transaction):
+        self._transaction = transaction
+
+    @property
+    def _work(self) -> FakeStore:
+        """The unit of work's copy of the store, which the repository reads and changes."""
+        return self._transaction.work
 
     def _write_to(self, project_id: int) -> None:
         """Fail unless this unit of work holds the lock of the project (see "The lock" above)."""
-        if project_id not in self._locked:
+        if not self._transaction.holds(project_id):
             raise AssertionError(f"the project {project_id} is written to before it is locked: a use case "
                                  f"that writes must call lock_project first (spec 4.6)")
 
@@ -171,14 +238,14 @@ class FakeProjectRepository(_FakeRepository):
     """The projects (port: ``ProjectRepository``)."""
 
     def add(self, project: Project) -> Project:
+        project_id = next(self._work.project_numbers)     # taken first: a refused insert uses up its number too
         if any(stored.name_key == project.name_key for stored in self._work.projects.values()):
             raise ProjectExists(project.name)
-        self._work.last_project_id += 1
-        project.project_id = self._work.last_project_id
-        self._work.projects[project.project_id] = copy.deepcopy(project)
-        self._work.catalogs[project.project_id] = LabelCatalog(project.project_id, [], 0)
-        self._work.images[project.project_id] = {}
-        self._locked.add(project.project_id)      # nobody else can see the new row: it is nobody else's to lock
+        project.project_id = project_id
+        self._work.projects[project_id] = copy.deepcopy(project)
+        self._work.catalogs[project_id] = LabelCatalog(project_id, [], 0)
+        self._work.images[project_id] = {}
+        self._transaction.lock(project_id)        # nobody else can see the new row: it is nobody else's to lock
         return project
 
     def get(self, name: str) -> Project:
@@ -189,7 +256,7 @@ class FakeProjectRepository(_FakeRepository):
 
     def lock(self, name: str) -> Project:
         project = self.get(name)
-        self._locked.add(project.project_id)
+        self._transaction.lock(project.project_id)
         return project
 
     def save(self, project: Project) -> None:
@@ -246,9 +313,8 @@ class FakeImageTaskRepository(_FakeRepository):
         for image in images:
             if image.key in tasks:
                 raise ValueError(f"the project already has an image {image.key!r}")
-            self._work.last_image_id += 1
             tasks[image.key] = ImageTask(
-                image_id=self._work.last_image_id, key=image.key, file_name=image.file_name,
+                image_id=next(self._work.image_numbers), key=image.key, file_name=image.file_name,
                 width=image.width, height=image.height, queue_group=image.position.group,
                 queue_rank=image.position.rank, file_missing=False, status="todo", annotator=None,
                 opened_at=None, done_at=None, skipped_at=None, active_seconds=0.0, has_boxes=False, boxes=())
@@ -322,9 +388,11 @@ class FakeUnitOfWork:
     """One transaction on the fake store (port: ``UnitOfWork``).
 
     On entering it takes a copy of the committed store, and the three repositories work on that copy.
-    ``commit()`` makes (a copy of) it the committed state; leaving the block without a commit, normally or
-    by an error, throws it away, so a use case that fails leaves nothing saved. Like the real one, it can be
-    used after a commit: what is done afterwards is lost unless it is committed again.
+    ``commit()`` makes (a copy of) it the committed state and lets the locks go; leaving the block without a
+    commit, normally or by an error, throws the copy away, so a use case that fails leaves nothing saved. Like
+    the real one, it can be used after a commit, as a new transaction: what is done afterwards is lost unless
+    it is committed again, and a write needs ``lock_project`` again. Once the block has ended, it and its
+    repositories cannot be used at all.
     """
 
     projects: FakeProjectRepository
@@ -333,25 +401,24 @@ class FakeUnitOfWork:
 
     def __init__(self, store: FakeStore):
         self._store = store
-        self._work: FakeStore | None = None
-        self._locked: set[int] = set()
+        self._transaction: _Transaction | None = None
 
     def __enter__(self) -> "FakeUnitOfWork":
-        self._work = self._store.copy()
-        self._locked = set()                    # the locks of a transaction end with it
-        self.projects = FakeProjectRepository(self._work, self._locked)
-        self.labels = FakeLabelCatalogRepository(self._work, self._locked)
-        self.images = FakeImageTaskRepository(self._work, self._locked)
+        self._transaction = _Transaction(self._store)
+        self.projects = FakeProjectRepository(self._transaction)
+        self.labels = FakeLabelCatalogRepository(self._transaction)
+        self.images = FakeImageTaskRepository(self._transaction)
         return self
 
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None,
                  traceback: TracebackType | None) -> None:
-        self._work = None                       # what was not committed goes with the copy
+        self._transaction.end()                 # what was not committed goes with the copy
 
     def commit(self) -> None:
-        if self._work is None:
+        if self._transaction is None:
             raise RuntimeError("the unit of work is not open: use it in a 'with' block")
-        self._store.adopt(self._work.copy())    # a copy, so that what comes after a commit is not committed
+        self._store.adopt(self._transaction.work.copy())    # a copy, so that what comes after a commit is not committed
+        self._transaction.release_locks()
 
     def lock_project(self, name: str) -> Project:
         return self.projects.lock(name)
@@ -484,6 +551,30 @@ class FakeDataFolder:
         return None
 
 
+class FakeDisplayImages:
+    """The display images, without pictures (port: ``DisplayImages``).
+
+    A use case that asks for the picture of an image gets what the real adapter would give, a ``Path``, and
+    nothing is made or opened: the path is ``<cache>/<project_id>/<image_id>.png`` (plan decision 8), so a test
+    can check which image was asked for, and the layout is written down in one more place that a test pins.
+
+    * ``calls``: ``(project name, image key)`` of each request, in order, the failed ones too;
+    * ``problems``: ``(project name, image key)`` -> the error to raise for that image (``ImageFileMissing``,
+      ``UnreadableImage`` or ``UnsupportedImage``), as the real adapter raises them.
+    """
+
+    def __init__(self, cache: Path = Path("cache")):
+        self.cache = Path(cache)
+        self.calls: list[tuple[str, str]] = []
+        self.problems: dict[tuple[str, str], Exception] = {}
+
+    def display_png(self, project: Project, task: ImageTask) -> Path:
+        self.calls.append((project.name, task.key))
+        if (project.name, task.key) in self.problems:
+            raise self.problems[(project.name, task.key)]
+        return self.cache / str(project.project_id) / f"{task.image_id}.png"
+
+
 class FixedClock:
     """A clock that says the same moment until the test moves it (port: ``Clock``)."""
 
@@ -516,6 +607,18 @@ def tiny_data_folder() -> FakeDataFolder:
                           problems={})
 
 
+def seeded(store: FakeStore) -> tuple[int, int]:
+    """Add ``tiny`` and ``plain`` to the store, through the repositories, and commit. Return their numbers.
+
+    The same projects the PostgreSQL tests start from (``persistence_support.seed_tiny`` and ``seed_plain``):
+    three 300 x 200 images each, ``tiny`` with its three boxes and its queue.
+    """
+    with FakeUnitOfWork(store) as work:
+        tiny, plain = seed_tiny(work), seed_plain(work)
+        work.commit()
+    return tiny.project_id, plain.project_id
+
+
 # --------------------------------------------------------------------------- fixtures
 
 
@@ -535,3 +638,9 @@ def data() -> FakeDataFolder:
 def clock() -> FixedClock:
     """A fixed clock at ``domain_support.NOW`` (2026-10-11 09:00:00 UTC)."""
     return FixedClock(NOW)
+
+
+@pytest.fixture
+def display() -> FakeDisplayImages:
+    """Fake display images, with the cache at ``cache/``: a test may make one image fail."""
+    return FakeDisplayImages()

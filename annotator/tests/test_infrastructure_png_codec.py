@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from annotator.application.ports import MaskCodec
 from annotator.domain.errors import InvalidMask
 from annotator.infrastructure.png_codec import (
     PngMaskCodec,
@@ -32,6 +33,8 @@ from annotator.infrastructure.png_codec import (
     encode_mask_png,
     png_size,
 )
+
+from port_support import assert_has_every_method
 
 
 def png_bytes(picture):
@@ -195,3 +198,8 @@ def test_the_codec_object_answers_with_the_three_functions():
     assert data == encode_mask_png(mask)
     assert codec.png_size(data) == (5, 3)
     assert np.array_equal(codec.decode(data), mask)
+
+
+def test_the_codec_class_has_every_method_of_the_mask_codec_port():
+    # The use cases are written against the port, and nothing checks a Protocol while the program runs.
+    assert_has_every_method(MaskCodec, PngMaskCodec)

@@ -22,9 +22,12 @@ Each port is an interface that the application owns and infrastructure implement
   anything from them: what a command needs in order to decide, it reads through a repository,
   under the lock, where the answer cannot change before the command is done.
 * **The outside world that is not the database**: ``DataFolder``, the folder where the datasets
-  live (it lists what is there, looks at the pictures and reads the JSON files), and ``Clock``, which
-  says what time it is. The domain never reads the clock, and a use case does not read the disk
-  itself: it asks these two, so that a test can answer with a made-up folder and a fixed moment.
+  live (it lists what is there, looks at the pictures and reads the JSON files); ``Clock``, which
+  says what time it is; ``DisplayImages``, which makes the pictures the iPad draws on from the
+  original X-rays; and ``MaskCodec``, which turns the PNG that holds a drawing into pixels and back.
+  The domain never reads the clock, and a use case does not read the disk or open a picture itself:
+  it asks these, so that a test can answer with a made-up folder, a fixed moment and a picture that is
+  never made.
 
 The data shapes
 ---------------
@@ -63,13 +66,20 @@ The paths that ``DataFolder`` is asked about are the ones a project stores: rela
 root, written with ``/``, like ``tiny/images`` or ``tiny/boxes.json``. A path that leads outside the
 root is refused with the domain's ``InvalidPath``; the adapter must not trust that the caller has
 checked (``domain.projects.check_data_path`` is the first fence, and the adapter the second).
+
+The one path that a port hands back is the file of a display image (``DisplayImages.display_png``),
+which the web layer sends as it is. It is a ``pathlib.Path`` into the cache folder, not into the data
+root: the data root is never written.
 """
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from types import TracebackType
 from typing import Protocol
+
+import numpy as np
 
 from annotator.domain.geometry import BBox
 from annotator.domain.images import ImageTask
@@ -410,3 +420,45 @@ class Clock(Protocol):
 
     def now(self) -> datetime:
         """The current moment, as a ``datetime`` that knows its time zone, in UTC."""
+
+
+class DisplayImages(Protocol):
+    """The pictures the iPad draws on: one for each image, made from the original when it is first asked for."""
+
+    def display_png(self, project: Project, task: ImageTask) -> Path:
+        """The file of the image's display PNG, made if it is missing or older than the original.
+
+        A canvas on the iPad has a size limit, so the picture is not sent as it is: the display image is
+        the original as a PNG, shrunk if it has to be. Its size is
+        ``domain.geometry.display_size(task.width, task.height)``: the size stored when the image was
+        registered decides, so that the picture, the scale of the masks and the limit on a drawing agree.
+        ``project`` gives the folder of the original and ``task`` the file in it. Raises:
+
+        * ``ImageFileMissing`` if the original's file is not in the folder any more;
+        * ``UnreadableImage`` if it is not a PNG or JPEG that can be read, is cut short, or is too large
+          to open safely;
+        * ``UnsupportedImage`` if it has more than 8 bits per pixel.
+
+        A failure to write the picture (a full disk) is not the picture's fault, and is an ``OSError``.
+        """
+
+
+class MaskCodec(Protocol):
+    """Masks as PNG pictures, in both directions: the iPad's uploads and the drawings that are kept."""
+
+    def png_size(self, data: bytes) -> tuple[int, int]:
+        """``(width, height)`` of a PNG, read from its header without decoding the picture.
+
+        That lets a use case refuse a drawing larger than the image it was drawn on *before* decoding it
+        (a PNG is compressed: a few kilobytes can decode into gigabytes). Raises the domain's
+        ``InvalidMask`` if the bytes are not a PNG that can be read.
+        """
+
+    def decode(self, data: bytes) -> np.ndarray:
+        """The pixels of a PNG mask, a boolean array of one row per row of the picture, ``True`` where drawn.
+
+        Raises ``InvalidMask`` if the bytes are not a PNG that can be read.
+        """
+
+    def encode(self, pixels: np.ndarray) -> bytes:
+        """The 1-bit PNG of a mask: white where ``pixels`` is ``True``. The inverse of ``decode``."""

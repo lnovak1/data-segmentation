@@ -44,6 +44,15 @@ the listing.
 
 Problems are lines for a person, each beginning with the file it is about (``tiny/images/x.png: ...``) and
 never with an absolute path of this computer.
+
+**What the display images share.** ``display_images.py`` opens the same pictures again, later, to make the
+picture the iPad draws on, and it must keep to the same fence and say the same things about the same faults.
+So the pieces that both need are written here, once, as functions of this module that it imports: ``resolve_inside``
+(the fence), ``more_than_8_bits`` (the 8-bit rule and its sentence), ``picture_problem`` (what is said of a picture
+that Pillow could not open) and ``why`` (the system's reason, without the path). What leaves them is a fixed
+sentence, or the system's own reason for it, and never what Python wrote about a path: that repeats the absolute
+path of this computer (a link that loops makes ``Path.resolve`` raise ``RuntimeError("Symlink loop from
+'/Users/...'")``).
 """
 
 import json
@@ -67,10 +76,84 @@ LISTING_DEPTH = 3
 # that cannot be searched (OSError).
 _UNFOLLOWABLE = (OSError, ValueError, RuntimeError)
 
+# The ways Pillow says "I cannot make sense of this file": a picture that claims to be too large to open safely
+# (DecompressionBombError), an unknown format and a file that ends too early (OSError, UnidentifiedImageError is one),
+# a damaged chunk (SyntaxError), a bad value (ValueError). ``picture_problem`` has the words for them.
+PICTURE_ERRORS = (Image.DecompressionBombError, OSError, SyntaxError, ValueError)
 
-def _why(error: Exception) -> str:
-    """What went wrong, in the operating system's words, without the absolute path it repeats."""
+
+# --------------------------------------------------------------------------- shared with the display images
+
+
+def why(error: Exception) -> str:
+    """What went wrong, in the operating system's words, without the absolute path it repeats.
+
+    An ``OSError`` brings the system's own text apart from the path (``strerror``: "Permission denied"), and that
+    text is what is given: ``str()`` of the same error would repeat the path. Any other error is quoted as it is, so
+    it must be one whose text names no path, as the messages of Pillow ("broken PNG file") and of Python ("embedded
+    null byte", "maximum recursion depth exceeded") do not. The error of a link that loops is not one of them
+    (``RuntimeError("Symlink loop from '/Users/...'")``): ``resolve_inside`` turns it into a fixed sentence, and it
+    never gets here.
+    """
     return error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+
+
+def _is_inside(root: Path, resolved: Path) -> bool:
+    """True if an already resolved path is ``root`` (resolved too) or lies below it."""
+    return resolved == root or resolved.is_relative_to(root)
+
+
+def resolve_inside(root: Path, relative: str, *, shown: str) -> Path:
+    """The real place of ``relative``, a path below ``root``, which must be inside ``root``; else ``InvalidPath``.
+
+    ``root`` is resolved already (the adapters resolve it once), and ``relative`` is a path below it, written with
+    ``/``. The operating system follows every ``..`` and every link (``Path.resolve``), and the result must lie
+    inside ``root``: the domain's ``check_data_path`` is the first fence and looks at the text, this is the second
+    and looks at the disk (see "Every path is resolved" in the module docstring). It does not call
+    ``check_data_path`` itself, so that a caller that only joins a folder and a file name already registered, as the
+    display images do, can use it too.
+
+    A path that cannot be followed (a link that loops, a NUL character, a name the system refuses) and one that
+    ends outside the root are refused with a fixed sentence that names the path as ``shown`` and nothing else: never
+    what Python or the system said, which repeats the absolute path of this computer.
+    """
+    try:
+        resolved = (root / relative).resolve()
+    except _UNFOLLOWABLE as error:
+        raise InvalidPath(f"{shown!r} is not a path inside the data folder: it cannot be followed "
+                          f"(a link that loops, or a name the system refuses)") from error
+    if not _is_inside(root, resolved):
+        raise InvalidPath(f"{shown!r} is not a path inside the data folder: it leads outside it (through a link?)")
+    return resolved
+
+
+def more_than_8_bits(mode: str, shown: str) -> str | None:
+    """The line that says a picture has more than 8 bits per pixel, or ``None`` if it has not.
+
+    ``mode`` is Pillow's name for the kind of picture and ``shown`` the file's name in the line. Pillow brings
+    16-bit *colour* pictures down to 8 bits by itself, so the ones to look for are the grey ones: ``I;16`` (and its
+    byte orders) with 16 bits, and ``I`` and ``F`` with 32. Turning such a picture into 8 bits needs a decision
+    (which range of values to keep) that nobody has made, and a wrong guess would show an almost white picture
+    without a word, so it is refused, in these very words, both when a folder is scanned and when the picture is
+    shown.
+    """
+    if not (mode.startswith("I;16") or mode in ("I", "F")):
+        return None
+    bits = 16 if mode.startswith("I;16") else 32
+    return f"{shown}: is a {mode} picture, with {bits} bits per pixel; only 8-bit pictures are supported"
+
+
+def picture_problem(error: Exception, shown: str) -> str:
+    """The line that says why Pillow could not open a picture, from the error it raised (one of ``PICTURE_ERRORS``).
+
+    ``shown`` is the file's name in the line. Pillow's own message for a file that is not a picture names the
+    absolute path of the file, so it is not used: the line says what the fault is and nothing else.
+    """
+    if isinstance(error, Image.DecompressionBombError):
+        return f"{shown}: is too large to open safely"
+    if isinstance(error, UnidentifiedImageError):
+        return f"{shown}: is not a picture that can be read (a PNG or JPEG)"
+    return f"{shown}: cannot be read as a picture ({why(error)})"
 
 
 class LocalDataFolder:
@@ -86,22 +169,9 @@ class LocalDataFolder:
         """The real place of ``path``, which must be inside the root; ``InvalidPath`` if it is not.
 
         ``path`` is a path relative to the root, checked as text first (``check_data_path``), and then
-        followed on the disk, links included.
+        followed on the disk, links included (``resolve_inside``).
         """
-        cleaned = check_data_path(path)
-        try:
-            resolved = (self._root / cleaned).resolve()
-        except _UNFOLLOWABLE as error:
-            raise InvalidPath(f"{path!r} is not a path inside the data folder: it cannot be followed "
-                              f"(a link that loops, or a name the system refuses)") from error
-        if not self._is_inside(resolved):
-            raise InvalidPath(f"{path!r} is not a path inside the data folder: it leads outside it "
-                              f"(through a link?)")
-        return resolved
-
-    def _is_inside(self, resolved: Path) -> bool:
-        """True if an already resolved path is the root or lies below it."""
-        return resolved == self._root or resolved.is_relative_to(self._root)
+        return resolve_inside(self._root, check_data_path(path), shown=path)
 
     def _folder(self, path: str) -> Path:
         """The real place of a folder of the data root; ``InvalidPath`` if it is not one, or cannot be seen."""
@@ -109,7 +179,7 @@ class LocalDataFolder:
         try:
             is_folder = folder.is_dir()
         except _UNFOLLOWABLE as error:
-            raise InvalidPath(f"{path!r} cannot be read: {_why(error)}") from error
+            raise InvalidPath(f"{path!r} cannot be read: {why(error)}") from error
         if not is_folder:
             raise InvalidPath(f"{path!r} is not a folder in the data folder")
         return folder
@@ -119,7 +189,7 @@ class LocalDataFolder:
         if not entry.is_symlink():
             return False
         try:
-            return not self._is_inside(Path(entry.path).resolve())
+            return not _is_inside(self._root, Path(entry.path).resolve())
         except _UNFOLLOWABLE:
             return False             # a link that cannot be followed is not "outside": it is just broken
 
@@ -186,7 +256,7 @@ class LocalDataFolder:
             with os.scandir(folder) as entries:
                 found = sorted(entries, key=lambda entry: entry.name)
         except _UNFOLLOWABLE as error:
-            raise InvalidPath(f"{cleaned!r} cannot be read: {_why(error)}") from error
+            raise InvalidPath(f"{cleaned!r} cannot be read: {why(error)}") from error
 
         files_by_key: dict[str, list[os.DirEntry]] = {}
         for entry in found:
@@ -226,17 +296,10 @@ class LocalDataFolder:
             with Image.open(entry.path) as picture:
                 width, height = picture.size
                 mode = picture.mode
-        except Image.DecompressionBombError:
-            return f"{shown}: is too large to open safely"
-        except UnidentifiedImageError:
-            return f"{shown}: is not a picture that can be read (a PNG or JPEG)"
-        except (OSError, SyntaxError, ValueError) as error:
-            return f"{shown}: cannot be read as a picture ({_why(error)})"
-        if mode.startswith("I;16") or mode in ("I", "F"):
-            bits = 16 if mode.startswith("I;16") else 32
-            return (f"{shown}: is a {mode} picture, with {bits} bits per pixel; "
-                    f"only 8-bit pictures are supported")
-        return width, height
+        except PICTURE_ERRORS as error:
+            return picture_problem(error, shown)
+        too_deep = more_than_8_bits(mode, shown)
+        return too_deep if too_deep is not None else (width, height)
 
     # ----------------------------------------------------------------------- JSON files and folders
 
@@ -252,14 +315,14 @@ class LocalDataFolder:
         try:
             is_file = file.is_file()
         except _UNFOLLOWABLE as error:
-            raise InvalidPath(f"{cleaned!r} cannot be read: {_why(error)}") from error
+            raise InvalidPath(f"{cleaned!r} cannot be read: {why(error)}") from error
         if not is_file:
             raise InvalidPath(f"{cleaned!r} is not a file in the data folder")
         try:
             return json.loads(file.read_text(encoding="utf-8"))
         # ValueError covers both bad JSON and bad UTF-8; RecursionError is a file of "[[[[[[..." nested deeply.
         except (OSError, ValueError, RecursionError) as error:
-            raise ValueError(f"{cleaned} cannot be read: {_why(error)}") from error
+            raise ValueError(f"{cleaned} cannot be read: {why(error)}") from error
 
     def folder_problem(self, images_dir: str) -> str | None:
         """Why the folder cannot be used, as a sentence, or ``None`` if it can be read.
@@ -274,5 +337,5 @@ class LocalDataFolder:
         except InvalidPath as error:
             return str(error)
         except _UNFOLLOWABLE as error:
-            return f"{images_dir!r} cannot be read: {_why(error)}"
+            return f"{images_dir!r} cannot be read: {why(error)}"
         return None

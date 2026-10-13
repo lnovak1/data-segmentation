@@ -16,13 +16,16 @@ What is here so far::
     migrations/      that migration: env.py, the template, and versions/0001_initial.py
     secrets.py       reads the secret that signs the session cookies
     png_codec.py     masks as PNG pictures: the iPad's uploads, and the 1-bit PNGs that are kept
+    display_images.py
+                     the pictures the iPad draws on: the X-rays as PNGs, shrunk if need be, kept in a cache
     mappers.py       the translation between rows and domain objects, one kind of row at a time
     repositories.py  the aggregates (projects, label catalogues, image tasks), kept in PostgreSQL
     unit_of_work.py  one transaction per use case, and the lock that makes writes to a project
                      take turns
     queries.py       the read-only lists and counts that the screens show
     data_folder.py   the data root on the disk: lists it, scans the pictures of a folder, reads its JSON
-                     files, and keeps every path inside the root
+                     files, and keeps every path inside the root (its fence, and its words about a picture
+                     that cannot be used, are shared with display_images.py)
     clock.py         the real clock, in UTC
 
 Nothing in this layer reads the environment: the settings arrive as arguments (see

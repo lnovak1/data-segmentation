@@ -86,7 +86,11 @@ class ProjectBroken(ApplicationError):
 
 
 class ImageFileMissing(ApplicationError):
-    """The file of a registered image is not in the folder any more. ``path`` is the file."""
+    """The file of a registered image is not in the folder any more.
+
+    ``path`` is the file as the data folder names it, relative to its root (``tiny/images/img_a.png``) and never
+    an absolute path of this computer. The image stays registered, with its work, in case the file comes back.
+    """
 
     def __init__(self, path: str):
         super().__init__(f"the image file {path!r} is not there any more")
@@ -94,7 +98,8 @@ class ImageFileMissing(ApplicationError):
 
 
 class UnreadableImage(ApplicationError):
-    """A picture cannot be read: it is not a PNG or JPEG, it is cut short, or it is too large to open safely."""
+    """A picture cannot be read: it is not a PNG or JPEG, it is cut short, it is too large to open safely, or the
+    system will not let the file be read."""
 
     default_message = "the picture cannot be read: it is not a PNG or JPEG that can be opened"
 

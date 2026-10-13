@@ -12,9 +12,10 @@ aggregates it needs, calls their methods and saves them::
         work.labels.save(catalog)
         work.commit()
 
-The use cases arrive step by step in the rebuild. The first ones are here: project set-up, which
-creates, checks, changes, refreshes and deletes projects (``projects.py``). The next steps add the
-expert's work, on labels, images and annotations.
+The use cases come in two kinds. The admin's is project set-up, which checks, creates, changes, refreshes
+and deletes projects (``projects.py``). The expert's is everything the iPad does, on labels, images and
+annotations (``labels.py``, ``work.py`` and ``annotating.py``; the rules those three share are in
+``expert.py``). The next steps of the rebuild add the export and the backups.
 
 Ports: asking without knowing who answers
 -----------------------------------------
@@ -57,11 +58,19 @@ two families, so that the web interface keeps one table of answers for each.
 
 What is here so far::
 
-    ports.py     the repositories, the unit of work, the read queries, the data folder and the clock,
-                 as Protocols, and the small frozen dataclasses that travel through them (NewImage,
-                 NewBox, RegisteredImage, ImageFile, FolderScan)
+    ports.py     the repositories, the unit of work, the read queries, the data folder, the clock, the
+                 display images and the mask codec, as Protocols, and the small frozen dataclasses that
+                 travel through them (NewImage, NewBox, RegisteredImage, ImageFile, FolderScan)
     errors.py    ApplicationError and its subclasses (ProjectProblems, ProjectBroken, ImageFileMissing,
                  UnreadableImage, UnsupportedImage, CropTooLarge, LabelTaken, LabelTooSimilar)
-    views.py     format_time, the JSON time format, and the views of project set-up
+    views.py     format_time, the JSON time format, the views of project set-up, and the views of the
+                 expert's work (a label, an annotation, a box, an image)
     projects.py  ProjectSetup, the use cases that check, create, update, refresh and delete projects
+    expert.py    find_project, and the rules every use case of the expert's work follows: finding the
+                 project, the lock, one unit of work, errors
+    labels.py    LabelService, the labels of a project: list, create, rename, delete
+    work.py      ImageWork, the images: the project list, the queue, the review list, an image's screen
+                 and picture, and its status (open, skip, finish, heartbeat)
+    annotating.py
+                 Annotating, the drawings: create, update, delete, links, mask, and the verdicts on boxes
 """

@@ -39,6 +39,8 @@ import numpy as np
 import pytest
 from sqlalchemy import event
 
+import annotator.infrastructure.queries as sql_queries
+from annotator.application import views
 from annotator.domain.errors import UnknownAnnotation
 from annotator.domain.geometry import BBox
 from annotator.domain.masks import Mask
@@ -219,6 +221,14 @@ def test_json_times_are_utc_whatever_the_time_zone_of_the_connection(database_ur
         (summary,) = answers.project_summaries()
     assert (summary["created_at"], summary["last_activity"]) == (
         "2026-10-11T09:00:00.000+00:00", "2026-10-11T09:00:02.500+00:00")
+
+
+def test_the_queries_write_their_times_with_the_one_function_of_the_views():
+    # The JSON time format is written in one place, application.views.format_time, and the queries use it.
+    # A private copy in the queries could drift from the one the fakes and the use cases use, and the
+    # screens would then see two formats.
+    assert sql_queries.format_time is views.format_time
+    assert not hasattr(sql_queries, "_json_time")
 
 
 # --------------------------------------------------------------------------- the label picker

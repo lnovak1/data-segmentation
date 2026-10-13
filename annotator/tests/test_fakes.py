@@ -8,14 +8,17 @@ difference. These tests pin that down, in six groups:
   Protocol while the program runs, and a fake that drifted would make the use cases pass their tests
   and fail in production. (The SQL classes have the same check in ``test_infrastructure_repositories.py``.)
 * **The unit of work.** It works on a copy of the store taken when it begins; ``commit`` makes the copy
-  the store's, and leaving without a commit, or by an error, drops it.
+  the store's, and leaving without a commit, or by an error, drops it. The numbers of projects and images
+  are never given twice, even after a rollback (they come from sequences, which are not rolled back).
+  Once the ``with`` block has ended, the unit of work and its repositories cannot be used.
 * **Copies.** A repository hands out copies and keeps copies, as a database does, so a use case that
   changes a project and forgets to save it does not pass its test by luck.
 * **The save contract.** Saving a task numbers its annotations, gives each drawing a mask number and
   clears its notes. That rule is written once, in ``domain_support.FakeRepository``, and the fake
   delegates to it.
 * **The lock rule.** Every use case that writes locks its project first (spec 4.6). The real unit of work
-  cannot enforce it, but the fake can: a write to a project that was not locked fails the test.
+  cannot enforce it, but the fake can: a write to a project that was not locked fails the test. A commit
+  ends the lock, as it ends the real transaction, so a write after a commit must lock again.
 * **The queries and the data folder.** ``FakeQueries`` is computed with the domain's own rules; one
   test runs the same day's work through the fakes and through PostgreSQL and compares every answer.
 
@@ -25,12 +28,15 @@ unit of work (``test_infrastructure_unit_of_work.py``).
 """
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
+from annotator.application.errors import ImageFileMissing, UnreadableImage, UnsupportedImage
 from annotator.application.ports import (
     Clock,
     DataFolder,
+    DisplayImages,
     FolderScan,
     ImageFile,
     ImageTaskRepository,
@@ -58,6 +64,7 @@ from annotator.infrastructure.png_codec import decode_mask_png
 from domain_support import NOW, at, draw, rectangle
 from fakes import (  # noqa: F401  (clock, data and store are pytest fixtures)
     FakeDataFolder,
+    FakeDisplayImages,
     FakeImageTaskRepository,
     FakeLabelCatalogRepository,
     FakeProjectRepository,
@@ -66,6 +73,7 @@ from fakes import (  # noqa: F401  (clock, data and store are pytest fixtures)
     FixedClock,
     clock,
     data,
+    seeded,
     store,
     tiny_data_folder,
 )
@@ -78,14 +86,6 @@ from persistence_support import (  # noqa: F401  (queries and unit_of_work are p
     unit_of_work,
 )
 from port_support import assert_has_every_method
-
-
-def seeded(store):
-    """Add ``tiny`` and ``plain`` to the store, through the repositories and committed. Return their ids."""
-    with FakeUnitOfWork(store) as work:
-        tiny, plain = seed_tiny(work), seed_plain(work)
-        work.commit()
-    return tiny.project_id, plain.project_id
 
 
 def json_time(seconds):
@@ -103,6 +103,7 @@ def json_time(seconds):
     (UnitOfWork, FakeUnitOfWork),
     (Queries, FakeQueries),
     (DataFolder, FakeDataFolder),
+    (DisplayImages, FakeDisplayImages),
     (Clock, FixedClock),
 ], ids=lambda kind: kind.__name__)
 def test_each_fake_has_every_method_of_its_port(port, fake):
@@ -137,6 +138,7 @@ def test_commit_keeps_the_changes_and_what_comes_after_it_needs_another_commit(s
         work.projects.save(project)
         work.commit()
         assert store.project("tiny").archived                         # kept
+        work.lock_project("tiny")                                      # the commit ended the lock: lock again
         project.unarchive()
         work.projects.save(project)                                    # after the commit, and not committed
     assert store.project("tiny").archived
@@ -146,6 +148,7 @@ def test_commit_keeps_the_changes_and_what_comes_after_it_needs_another_commit(s
         project.unarchive()
         work.projects.save(project)
         work.commit()
+        work.lock_project("tiny")
         work.projects.save(project)
         work.commit()
     assert not store.project("tiny").archived
@@ -400,6 +403,36 @@ def test_numbers_are_not_given_again_after_a_unit_of_work_is_rolled_back(store):
         work.commit()
 
 
+def image_numbers(work, project_id):
+    """The numbers of the three images of the tiny dataset in a project, as ``seed_tiny`` registered them."""
+    return [work.images.get(project_id, key, has_boxes=True).image_id for key in ("img_a", "img_b", "img_c")]
+
+
+def test_project_and_image_numbers_are_not_given_again_after_a_rollback(store):
+    # The same rule for the other numbers a database gives (identity columns): a number taken in a
+    # transaction that is rolled back is gone for good. The counters live outside the copy that a unit
+    # of work throws away, or a project made after a rollback would be "project 1" twice.
+    with FakeUnitOfWork(store) as work:                                   # rolled back
+        first = seed_tiny(work)
+        first_images = image_numbers(work, first.project_id)
+    with FakeUnitOfWork(store) as work:
+        second = seed_tiny(work)
+        second_images = image_numbers(work, second.project_id)
+        work.commit()
+    assert (first.project_id, second.project_id) == (1, 2)
+    assert (first_images, second_images) == ([1, 2, 3], [4, 5, 6])
+    assert store.project("tiny").project_id == 2
+
+
+def test_a_refused_project_uses_up_its_number_as_a_refused_insert_does(store):
+    # PostgreSQL takes the number before it looks at the unique rule, and a refused INSERT does not give it back.
+    seeded(store)                                                          # tiny is 1, plain is 2
+    with FakeUnitOfWork(store) as work:
+        with pytest.raises(ProjectExists):
+            work.projects.add(Project.new("TINY", "other/images", None, None, (), {}, NOW))     # would be 3
+        assert work.projects.add(Project.new("other", "other/images", None, None, (), {}, NOW)).project_id == 4
+
+
 def test_saving_an_image_that_is_not_there_is_refused(store):
     tiny_id, _ = seeded(store)
     with FakeUnitOfWork(store) as work:
@@ -511,6 +544,95 @@ def test_lock_project_is_unknown_for_a_name_that_is_not_there(store):
     with FakeUnitOfWork(store) as work:
         with pytest.raises(UnknownProject):
             work.lock_project("tiny")
+
+
+@pytest.mark.parametrize("method", WRITES)
+def test_a_commit_lets_the_lock_go_so_the_next_write_must_lock_again(store, method):
+    # In PostgreSQL the lock of a row lasts as long as the transaction, and commit() ends it. The next
+    # statement starts a new transaction, which holds no lock until it asks for one.
+    seeded(store)
+    with FakeUnitOfWork(store) as work:
+        project = work.lock_project("tiny")
+        call = writes(work, project)[method]
+        work.commit()
+        with pytest.raises(AssertionError, match="lock_project"):        # the lock went with the transaction...
+            call()
+        work.lock_project("tiny")                                       # ...so a write after a commit locks again
+        call()
+
+
+def test_a_project_added_in_a_unit_of_work_is_not_locked_once_that_is_committed(store):
+    with FakeUnitOfWork(store) as work:
+        project = work.projects.add(Project.new("tiny", "tiny/images", None, None, (), {}, NOW))
+        work.commit()
+        with pytest.raises(AssertionError, match="lock_project"):
+            work.images.add_images(project.project_id, [NewImage("a", "a.png", 10, 10, QueuePosition("unqueued", 0))])
+
+
+# --------------------------------------------------------------------------- after the with block
+
+
+def after_the_block(store):
+    """A unit of work that has ended, with what it gave out: ``(work, project, task)``, all of them used inside."""
+    tiny_id, _ = seeded(store)
+    with FakeUnitOfWork(store) as work:
+        project = work.lock_project("tiny")
+        task = work.images.get(tiny_id, "img_a", has_boxes=True)
+    return work, project, task
+
+
+USES_AFTER_THE_BLOCK = {
+    "projects.get": lambda work, project, task: work.projects.get("tiny"),
+    "projects.list": lambda work, project, task: work.projects.list(include_archived=True),
+    "projects.lock": lambda work, project, task: work.projects.lock("tiny"),
+    "projects.save": lambda work, project, task: work.projects.save(project),
+    "labels.get": lambda work, project, task: work.labels.get(project.project_id),
+    "labels.save": lambda work, project, task: work.labels.save(work.labels.get(project.project_id)),
+    "images.registered": lambda work, project, task: work.images.registered(project.project_id),
+    "images.get": lambda work, project, task: work.images.get(project.project_id, "img_a", has_boxes=True),
+    "images.save": lambda work, project, task: work.images.save(task),
+    "images.count_label_uses": lambda work, project, task: work.images.count_label_uses(project.project_id, 1),
+    "lock_project": lambda work, project, task: work.lock_project("tiny"),
+    "commit": lambda work, project, task: work.commit(),
+}
+
+
+@pytest.mark.parametrize("use", USES_AFTER_THE_BLOCK)
+def test_nothing_can_be_done_with_a_unit_of_work_once_its_with_block_has_ended(store, use):
+    # The real one is closed for good (its repositories would start a transaction that nobody ends): a use
+    # case that keeps a repository past the block, or commits after it, must fail its test and not pass by luck.
+    work, project, task = after_the_block(store)
+    with pytest.raises(RuntimeError, match="not open"):
+        USES_AFTER_THE_BLOCK[use](work, project, task)
+
+
+def test_a_write_to_a_unit_of_work_that_has_ended_says_it_is_closed_and_not_that_it_is_unlocked(store):
+    seeded(store)
+    with FakeUnitOfWork(store) as work:
+        pass                                                              # it never locked anything
+    with pytest.raises(RuntimeError, match="not open"):
+        work.images.set_file_missing(1, [])
+
+
+def test_a_repository_of_an_earlier_unit_of_work_is_not_usable_in_a_later_one(store):
+    tiny_id, _ = seeded(store)
+    with FakeUnitOfWork(store) as earlier:
+        kept = earlier.images
+    with FakeUnitOfWork(store) as later:
+        assert later.images.registered(tiny_id)                           # its own repository works...
+        with pytest.raises(RuntimeError, match="not open"):
+            kept.registered(tiny_id)                                      # ...the one it kept does not
+
+
+def test_the_changes_of_a_unit_of_work_that_has_ended_cannot_be_committed_late(store):
+    seeded(store)
+    with FakeUnitOfWork(store) as work:
+        project = work.lock_project("tiny")
+        project.archive()
+        work.projects.save(project)
+    with pytest.raises(RuntimeError, match="not open"):
+        work.commit()
+    assert not store.project("tiny").archived
 
 
 # --------------------------------------------------------------------------- the queries
@@ -693,6 +815,32 @@ def test_the_tiny_folder_is_the_dataset_of_devdata():
     assert boxes["img_a"] == [{"box_id": "img_a_b00", "xmin": 50, "ymin": 50, "xmax": 100, "ymax": 100},
                               {"box_id": "img_a_b01", "xmin": 150, "ymin": 50, "xmax": 200, "ymax": 100}]
     assert boxes["img_b"] == []
+
+
+# --------------------------------------------------------------------------- the display images
+
+
+def test_the_fake_display_images_answer_with_the_path_of_the_cache_layout_and_note_the_call(store):
+    # No picture is made. The path is the real adapter's (plan decision 8): <cache>/<project_id>/<image_id>.png.
+    tiny_id, _ = seeded(store)
+    display = FakeDisplayImages(Path("/cache"))
+    task = store.task("tiny", "img_b")
+    assert display.display_png(store.project("tiny"), task) == Path(f"/cache/{tiny_id}/{task.image_id}.png")
+    assert display.calls == [("tiny", "img_b")]
+    display.display_png(store.project("tiny"), store.task("tiny", "img_a"))
+    assert display.calls == [("tiny", "img_b"), ("tiny", "img_a")]
+
+
+@pytest.mark.parametrize("error", [ImageFileMissing("tiny/images/img_a.png"), UnreadableImage(), UnsupportedImage()],
+                         ids=lambda error: type(error).__name__)
+def test_a_test_can_make_the_fake_display_images_fail_for_one_image(store, error):
+    seeded(store)
+    display = FakeDisplayImages()
+    display.problems[("tiny", "img_a")] = error
+    with pytest.raises(type(error)):
+        display.display_png(store.project("tiny"), store.task("tiny", "img_a"))
+    assert display.display_png(store.project("tiny"), store.task("tiny", "img_b"))        # the others go on
+    assert display.calls == [("tiny", "img_a"), ("tiny", "img_b")]                    # the failed call is noted too
 
 
 # --------------------------------------------------------------------------- the clock

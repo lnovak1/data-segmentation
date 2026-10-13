@@ -34,17 +34,17 @@ What each query answers::
     mask_png(project_id, a)       (PNG bytes, BBox): the current drawing of an annotation
     project_summaries()           one dictionary per project, for the admin's list
 
-Times are text in the JSON time format, ``2026-10-11T14:03:22.123+00:00``: UTC, with milliseconds.
+Times are text in the JSON time format, ``2026-10-11T14:03:22.123+00:00``: UTC, with milliseconds. The
+one function that writes it is ``application.views.format_time``, which the use cases use too.
 Text is sorted by the codes of its characters (``COLLATE "C"``), as Python sorts, and not by the
 rules of the database's language, which depend on how the server was set up and may put ``alpha``
 before ``Beta`` or overlook a ``_``.
 """
 
-from datetime import datetime, timezone
-
 from sqlalchemy import DateTime, Engine, and_, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
+from annotator.application.views import format_time
 from annotator.domain import queue
 from annotator.domain.boxes import WRONG_BOX
 from annotator.domain.errors import UnknownAnnotation
@@ -63,11 +63,6 @@ from annotator.infrastructure.orm import (
 
 # The status of a finished image (``domain.images.STATUSES``).
 DONE = "done"
-
-
-def _json_time(moment: datetime | None) -> str | None:
-    """A time as the JSON answers write it: UTC, with milliseconds. ``None`` stays ``None``."""
-    return None if moment is None else moment.astimezone(timezone.utc).isoformat(timespec="milliseconds")
 
 
 # --------------------------------------------------------------------------- the rules, in SQL
@@ -175,7 +170,7 @@ class SqlQueries:
             select(ImageRow.image_key, ImageRow.done_at)
             .where(ImageRow.project_id == project_id, ImageRow.status == DONE)
             .order_by(ImageRow.done_at.desc(), ImageRow.image_key.collate("C")))
-        return [{"image_id": row.image_key, "done_at": _json_time(row.done_at)} for row in rows]
+        return [{"image_id": row.image_key, "done_at": format_time(row.done_at)} for row in rows]
 
     def label_listing(self, project_id: int) -> list[dict]:
         """The labels in the order a picker wants them, each with its number of uses.
@@ -274,7 +269,7 @@ class SqlQueries:
 def _summary(row) -> dict:
     """One project's summary, from its row of ``project_summaries``."""
     return {
-        "name": row.name, "archived": row.archived, "created_at": _json_time(row.created_at),
+        "name": row.name, "archived": row.archived, "created_at": format_time(row.created_at),
         "images_dir": row.images_dir, "boxes_file": row.boxes_file, "queue_file": row.queue_file,
         "queue_order": list(row.queue_order),
         # The queue file's groups are kept in a JSON object (jsonb), and PostgreSQL does not keep
@@ -284,7 +279,7 @@ def _summary(row) -> dict:
         "images_missing": row.images_missing,
         "boxes_total": row.boxes_total, "boxes_resolved": row.boxes_resolved,
         "annotations": row.annotations,
-        "last_activity": _json_time(row.last_activity),
+        "last_activity": format_time(row.last_activity),
         # The rule of ImageTaskRepository.project_has_work: no annotation, not even a deleted one,
         # and no verdict.
         "can_delete": row.annotation_rows == 0 and row.verdicts == 0,

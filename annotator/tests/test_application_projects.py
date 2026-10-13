@@ -32,6 +32,7 @@ from annotator.domain.errors import InvalidPath, InvalidQueueOrder, ProjectHasWo
 from annotator.domain.geometry import BBox
 from annotator.domain.projects import Project
 
+from application_support import WatchedUnits
 from domain_support import NOW, at, draw
 from fakes import (  # noqa: F401  (clock, data and store are pytest fixtures)
     FakeDataFolder,
@@ -70,44 +71,6 @@ def do_some_work(store, kind):
                 task.delete_annotation(annotation.annotation_id, annotation.version, "pai", at(2))
         work.images.save(task)
         work.commit()
-
-
-class WatchedUnits:
-    """Makes units of work, and counts how many are open at the moment, to see what happens outside them.
-
-    ``watch(data)`` wraps the reading methods of the data folder so that each call notes how many units
-    were open when it was made. A use case that reads the disk inside a unit of work holds a database
-    transaction open while it waits for the disk.
-    """
-
-    def __init__(self, store):
-        self._store = store
-        self.open_now = 0
-        self.open_during_reads = []
-
-    def __call__(self):
-        outer = self
-
-        class Counted(FakeUnitOfWork):
-            def __enter__(self):
-                outer.open_now += 1
-                return super().__enter__()
-
-            def __exit__(self, *error):
-                outer.open_now -= 1
-                return super().__exit__(*error)
-
-        return Counted(self._store)
-
-    def watch(self, data):
-        for name in ("scan_images", "read_json"):
-            real = getattr(data, name)
-
-            def watched(*arguments, _real=real):
-                self.open_during_reads.append(self.open_now)
-                return _real(*arguments)
-
-            setattr(data, name, watched)
 
 
 # --------------------------------------------------------------------------- the request
@@ -563,12 +526,12 @@ def test_a_project_created_by_someone_else_in_the_meantime_is_a_problem_and_not_
 
 def test_the_disk_is_read_while_no_unit_of_work_is_open(store, data, clock):
     units = WatchedUnits(store)
-    units.watch(data)
+    units.watch(data, "scan_images", "read_json")
     setup = ProjectSetup(units, FakeQueries(store), data, clock)
 
     setup.check(TINY)
     setup.create(TINY)
-    assert units.open_during_reads and set(units.open_during_reads) == {0}
+    assert units.open_during_calls and set(units.open_during_calls) == {0}
 
 
 # --------------------------------------------------------------------------- updating
@@ -809,12 +772,12 @@ def test_refresh_looks_at_the_disk_before_it_takes_the_lock(store, data, clock):
     units = WatchedUnits(store)
     setup = ProjectSetup(units, FakeQueries(store), data, clock)
     setup.create(TINY)
-    units.watch(data)
+    units.watch(data, "scan_images", "read_json")
 
     setup.refresh("tiny")
 
     # The scan and the queue file were both read, and no unit of work (no transaction, no lock) was open.
-    assert units.open_during_reads == [0, 0]
+    assert units.open_during_calls == [0, 0]
 
 
 def test_a_refresh_that_fails_half_way_changes_nothing(setup, store, data, monkeypatch):
