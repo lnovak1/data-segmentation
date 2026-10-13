@@ -16,8 +16,9 @@ the computer's clock for the time. That somebody is this module, and it is the o
                        Services(..., is_healthy) ─► create_app(services, ..., routers=[expert_api.router])
 
 This is *dependency injection by hand*: no framework and no registry, only constructors called in order, each
-handed the objects the one before made. ``build_services`` makes the adapters and the use cases over them, and
-``build_app`` makes the web app over the use cases.
+handed the objects the one before made. ``prepare_database`` makes the engine and gets the database ready,
+``build_services`` makes the adapters and the use cases over them, and ``build_app`` makes the web app over the use
+cases.
 
 **Why one place, and why only here.** If a route made its own database connection, that route could only ever
 run against PostgreSQL, and every route would have to agree with every other on how. Here the choice is made
@@ -34,10 +35,11 @@ of work and the queries borrow a connection from the engine's pool for each piec
 threads), and the codec and the clock hold nothing. Making the objects connects to nothing either: the engine
 opens its first connection when a use case first asks for one.
 
-**How it is used.** Whatever starts the server first makes the engine and gets the database ready (it waits for
-PostgreSQL and runs the migration), and then builds everything in two lines; the tests do the same over the test
-database (``tests/conftest.py``)::
+**How it is used.** ``__main__.py`` first gets the database ready with ``prepare_database``, which makes the engine,
+waits for PostgreSQL and runs the migration, and then builds everything in two lines; the tests do the same over the
+test database (``tests/conftest.py``), which their fixtures have made ready already::
 
+    engine = prepare_database(settings)
     services = build_services(settings, engine)
     app = build_app(settings, services, read_secret(engine))     # the secret that signs the session cookies
 """
@@ -52,14 +54,31 @@ from annotator.application.services import Services
 from annotator.application.work import ImageWork
 from annotator.infrastructure.clock import SystemClock
 from annotator.infrastructure.data_folder import LocalDataFolder
-from annotator.infrastructure.database import database_answers
+from annotator.infrastructure.database import database_answers, database_url, make_engine, wait_for_database
 from annotator.infrastructure.display_images import CachedDisplayImages
+from annotator.infrastructure.migrate import upgrade
 from annotator.infrastructure.png_codec import PngMaskCodec
 from annotator.infrastructure.queries import SqlQueries
 from annotator.infrastructure.unit_of_work import unit_of_work_factory
 from annotator.interfaces.web import expert_api
 from annotator.interfaces.web.app import create_app
 from annotator.settings import Settings
+
+
+def prepare_database(settings: Settings) -> Engine:
+    """The engine of the database that ``settings`` name, once PostgreSQL answers and the tables are there.
+
+    This is steps 2 and 3 of the start-up (see ``__main__.py``). It makes the engine (``make_engine``), which
+    connects to nothing yet. Then it waits for PostgreSQL to answer (``wait_for_database``): when the stack starts,
+    the database may need a few seconds more than the program, so it tries once a second for up to 30 seconds, and
+    then raises ``DatabaseUnavailable``, whose message says where it looked. Last, it brings the tables to the
+    latest migration (``upgrade``, which is ``alembic upgrade head``): the first time, that builds every table and
+    the key that signs the session cookies; after that, it does nothing.
+    """
+    engine = make_engine(database_url(settings))
+    wait_for_database(engine)
+    upgrade(engine)
+    return engine
 
 
 def build_services(settings: Settings, engine: Engine) -> Services:

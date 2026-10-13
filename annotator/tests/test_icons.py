@@ -8,7 +8,8 @@ before anybody has logged in. What the tests check:
 * the 180 one, which the iPad uses, is a plain opaque square (iOS paints a transparent corner black);
 * ``index.html`` names it with ``<link rel="apple-touch-icon">``, and the manifest lists the 192 and
   512 ones, each with the size it really has;
-* the server hands all of it out without a login;
+* the server hands all of it out without a login (this test runs the whole app, the ``app`` fixture of
+  ``conftest.py``, so it needs the test database);
 * the script that draws the icons works, and the committed files are what it draws now.
 """
 
@@ -22,11 +23,9 @@ import pytest
 from PIL import Image, ImageChops, ImageStat
 
 with warnings.catch_warnings():
-    # See tests/test_api.py: the warning is about which package Starlette finds, not about this code.
+    # See tests/conftest.py: the warning is about which package Starlette finds, not about this code.
     warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
     from fastapi.testclient import TestClient
-
-from annotator.server import create_app
 
 ANNOTATOR = Path(__file__).resolve().parent.parent
 WEB = ANNOTATOR / "web"
@@ -119,10 +118,8 @@ def test_the_page_still_links_its_manifest():
 # --------------------------------------------------------------------------- the server
 
 
-def test_the_server_hands_out_the_icons_and_the_manifest_without_a_login(tmp_path):
+def test_the_server_hands_out_the_icons_and_the_manifest_without_a_login(app):
     # Safari fetches them as soon as the page opens, before the passcode has been typed.
-    app = create_app(tmp_path, "1234", b"s" * 32)
-
     with TestClient(app) as anonymous:
         for name in SIZES:
             answer = anonymous.get(f"/icons/{name}")

@@ -1,15 +1,28 @@
 # The annotator's stack. Start it from this folder with:  docker compose up -d
 #
-#   db       PostgreSQL 18. Keeps every project, label, annotation and mask, in the volume `pgdata`.
-#   test-db  a throw-away PostgreSQL for the tests (profile `test`): its data lives in memory.
-#   tests    the whole test suite, run inside the image's `test` stage (profile `test`).
+#   db         PostgreSQL 18. Keeps every project, label, annotation and mask, in the volume `pgdata`.
+#   annotator  the server, on port 8765: the iPad's page and its API, and the admin screen (/admin/).
+#              It reads the datasets in ./data (read-only), writes ./exports and ./backups, and keeps
+#              the pictures it shows the iPad in the volume `cache`. Its banner, with the iPad's
+#              address and a QR code of it, is in its log:  docker compose logs annotator
+#   test-db    a throw-away PostgreSQL for the tests (profile `test`): its data lives in memory.
+#   tests      the whole test suite, run inside the image's `test` stage (profile `test`).
 #
 # The settings come from the file `.env` (copy `.env.example` to make it). Compose reads the
-# whole file before it starts anything, so POSTGRES_PASSWORD must be set for every command,
-# including the ones that only use the `test` profile.
+# whole file before it starts anything, so the three required settings, POSTGRES_PASSWORD,
+# ANNOTATOR_PASSCODE and ANNOTATOR_ADMIN_PASSCODE, must be set for every command, including the
+# ones that only use the `test` profile. Where there is no `.env`, give throwaway values on the
+# command line; the test services never use them:
 #
-# The server itself (a service called `annotator`) joins this file when the application runs on
-# PostgreSQL.
+#   POSTGRES_PASSWORD=test-only ANNOTATOR_PASSCODE=test-only ANNOTATOR_ADMIN_PASSCODE=test-only-admin \
+#       docker compose --profile test run --rm --build tests
+#
+# Optional, for a second stack beside the real one (under a project name of its own:
+# docker compose -p NAME ...): ANNOTATOR_HOST_PORT (default 8765), and the folders of the Mac that
+# the server sees, ANNOTATOR_DATA_HOST_DIR (./data), ANNOTATOR_EXPORTS_HOST_DIR (./exports) and
+# ANNOTATOR_BACKUPS_HOST_DIR (./backups).
+#
+# Never `docker compose down -v` on this stack: -v deletes the volumes, and `pgdata` is the database.
 
 services:
 
@@ -31,6 +44,42 @@ services:
     restart: unless-stopped
     # Not published to the network. To look inside from the Mac (psql, a database client), uncomment:
     # ports: ["127.0.0.1:5432:5432"]
+
+  annotator:
+    build:
+      context: ./annotator
+      target: runtime
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # The person's settings, from .env. The image sets the others (the folders below, and where the
+      # database is): see annotator/Dockerfile and annotator/annotator/settings.py.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (copy .env.example)}
+      ANNOTATOR_PASSCODE: ${ANNOTATOR_PASSCODE:?set ANNOTATOR_PASSCODE in .env (copy .env.example)}
+      ANNOTATOR_ADMIN_PASSCODE: ${ANNOTATOR_ADMIN_PASSCODE:?set ANNOTATOR_ADMIN_PASSCODE in .env (copy .env.example)}
+      ANNOTATOR_PUBLIC_URL: ${ANNOTATOR_PUBLIC_URL:-}
+    ports:
+      # On every address of the Mac, so that the iPad reaches it over the Wi-Fi (or over Tailscale).
+      - "${ANNOTATOR_HOST_PORT:-8765}:8765"
+    volumes:
+      - ${ANNOTATOR_DATA_HOST_DIR:-./data}:/app/data:ro
+      - ${ANNOTATOR_EXPORTS_HOST_DIR:-./exports}:/app/exports
+      - ${ANNOTATOR_BACKUPS_HOST_DIR:-./backups}:/app/backups
+      - cache:/app/cache
+    healthcheck:
+      # GET /api/health answers 200 while the server reaches its database and 503 when it does not.
+      # urlopen raises on a 503, and on no answer at all, so the check fails. (The image has Python,
+      # not curl.)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # While the server starts, ask every 2 seconds (for up to a minute) rather than 30 seconds
+      # after the start: the container is marked healthy as soon as the server answers.
+      start_period: 60s
+      start_interval: 2s
+    restart: unless-stopped
 
   test-db:
     profiles: [test]

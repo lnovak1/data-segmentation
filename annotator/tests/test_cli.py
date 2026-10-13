@@ -1,225 +1,289 @@
-"""Tests for the command line (``python -m annotator``), as built in annotator/__main__.py.
+"""Tests for the command line, ``python -m annotator`` (``annotator/__main__.py`` and ``annotator/interfaces/cli.py``).
 
-Most tests call ``main(argv)`` directly: it is fast and ``capsys`` can read what it prints.
-Some start a real ``python -m annotator`` subprocess to prove the entry point works the way the
-README tells people to run it. The tests of ``export`` and ``backup`` are at the end; they only
-check that the commands find the project, run the code of ``annotator.export`` and
-``annotator.backup`` (which have tests of their own) and report in the right way.
+What is checked here is the start-up, in the order ``main`` runs it:
+
+* the command line is read first, so a missing command is a usage error and ``--help`` needs no settings at all;
+* a setting that is missing or wrong, or a database that does not answer, is one line on stderr and status 2;
+* ``serve`` waits for the database, builds its tables, prints the banner and hands the app to the web server, on
+  0.0.0.0:8765;
+* an error of a command (a rule that refused it) is one line on stderr and status 1;
+* ``export``, ``backup`` and ``restore`` are there, with their arguments, and say that they are not available yet.
+
+Most tests call ``main(argv)`` directly: it is quick, and ``capsys`` reads what it prints. ``main`` reads the
+settings from the environment, as the program does in its container, so each test sets the environment it wants
+(``use_environment``) and nothing of the shell that runs the tests leaks in. The web server is never started:
+``serve`` is given a ``run`` that records its call instead (the fixture ``served``). Two tests start a real
+``python -m annotator`` in another process, to prove that the entry point works the way the image runs it.
+
+The text of the banner has its own tests (``test_banner.py``).
 """
 
+import functools
+import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
+from annotator import bootstrap
 from annotator.__main__ import main
-from annotator.images import sync_images
-from annotator.labels import create_label
-from annotator.project import create_project, load_project
+from annotator.application.errors import ProjectBroken
+from annotator.domain.errors import UnknownProject
+from annotator.infrastructure import database
+from annotator.infrastructure.database import make_engine
+from annotator.interfaces import cli
+from annotator.interfaces.cli import build_parser
+
+from conftest import TEST_ADMIN_PASSCODE, TEST_DATABASE_ENV, TEST_PASSCODE
+
+COMMANDS = ("serve", "export", "backup", "restore")
 
 
-def test_new_project_creates_the_project_and_says_so(tmp_path, tiny_files, capsys):
-    root = tmp_path / "projects"
-    code = main(["new-project", "CariesXrays", "--images", str(tiny_files / "images"),
-                 "--root", str(root)])
-
-    assert code == 0
-    cfg = load_project(root / "CariesXrays")
-    assert cfg.images_dir == tiny_files / "images"
-    assert (cfg.boxes_file, cfg.queue_file, cfg.queue_order) == (None, None, [])
-    out = capsys.readouterr().out
-    assert "CariesXrays" in out and str(cfg.dir) in out
+def is_a_setting(name: str) -> bool:
+    """Whether the environment variable ``name`` is one the program reads (the test database's address is not)."""
+    return (name.startswith("ANNOTATOR_") and name != TEST_DATABASE_ENV) or name == "POSTGRES_PASSWORD"
 
 
-def test_new_project_with_every_option(tmp_path, tiny_files, capsys):
-    root = tmp_path / "projects"
-    code = main([
-        "new-project", "full",
-        "--images", str(tiny_files / "images"),
-        "--boxes", str(tiny_files / "boxes.json"),
-        "--queue", str(tiny_files / "splits.json"),
-        "--queue-order", "test_expert_priority, test,val ,train",  # stray spaces are ignored
-        "--export", str(tmp_path / "expert"),
-        "--root", str(root),
-    ])
-
-    assert code == 0
-    cfg = load_project(root / "full")
-    assert cfg.boxes_file == tiny_files / "boxes.json"
-    assert cfg.queue_file == tiny_files / "splits.json"
-    assert cfg.queue_order == ["test_expert_priority", "test", "val", "train"]
-    assert cfg.export_dir == tmp_path / "expert"
-    assert "test_expert_priority, test, val, train" in capsys.readouterr().out
+def use_environment(monkeypatch, values: dict[str, str]) -> None:
+    """Make ``values`` the program's settings for this test: every other setting is taken out of the environment."""
+    for name in list(os.environ):
+        if is_a_setting(name):
+            monkeypatch.delenv(name)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
 
 
-def test_summary_warns_when_a_queue_file_comes_without_an_order(tmp_path, tiny_files, capsys):
-    # Without --queue-order the queue file is not used (nothing says which group goes first),
-    # which is easy to miss, so the summary says so.
-    main(["new-project", "p", "--images", str(tiny_files / "images"),
-          "--queue", str(tiny_files / "splits.json"), "--root", str(tmp_path / "projects")])
-    assert "no --queue-order given" in capsys.readouterr().out
+def environment_for(database_url: str, tmp_path: Path) -> dict[str, str]:
+    """The settings of a program that uses the database at ``database_url`` and keeps its folders in ``tmp_path``."""
+    url = make_url(database_url)
+    return {
+        "ANNOTATOR_PASSCODE": TEST_PASSCODE,
+        "ANNOTATOR_ADMIN_PASSCODE": TEST_ADMIN_PASSCODE,
+        "POSTGRES_PASSWORD": url.password,
+        "ANNOTATOR_DB_HOST": url.host,
+        "ANNOTATOR_DB_PORT": str(url.port),
+        "ANNOTATOR_DB_NAME": url.database,
+        "ANNOTATOR_DB_USER": url.username,
+        "ANNOTATOR_DATA_ROOT": str(tmp_path / "data"),
+        "ANNOTATOR_EXPORTS_DIR": str(tmp_path / "exports"),
+        "ANNOTATOR_BACKUPS_DIR": str(tmp_path / "backups"),
+        "ANNOTATOR_CACHE_DIR": str(tmp_path / "cache"),
+    }
 
 
-def test_errors_are_one_line_on_stderr_not_a_traceback(tmp_path, tiny_files, capsys):
-    root = tmp_path / "projects"
-    code = main(["new-project", "bad name!", "--images", str(tiny_files / "images"),
-                 "--root", str(root)])
-
-    assert code == 1
-    captured = capsys.readouterr()
-    assert captured.err.startswith("error: ") and "project name" in captured.err
-    assert captured.err.count("\n") == 1
-    assert captured.out == ""
-    assert not root.exists()
+def free_port() -> int:
+    """A port of this computer on which nothing listens (it was free a moment ago)."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
 
 
-def test_default_root_is_annotator_projects_under_the_current_directory(
-        tmp_path, tiny_files, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    assert main(["new-project", "p", "--images", str(tiny_files / "images")]) == 0
-    assert (tmp_path / "annotator" / "projects" / "p" / "project.yaml").is_file()
+@pytest.fixture
+def served(monkeypatch) -> list:
+    """Make ``serve`` record its call to the web server instead of serving. The fixture is the list of calls,
+    each ``(app, options)``.
+
+    ``serve`` takes the web server's ``run`` as an argument, which ``main`` does not pass. So the test puts a
+    ``serve`` with a recorder for ``run`` where ``build_parser`` looks for it, in ``annotator.interfaces.cli``.
+    """
+    calls = []
+    record = functools.partial(cli.serve, run=lambda app, **options: calls.append((app, options)))
+    monkeypatch.setattr(cli, "serve", record)
+    return calls
+
+
+# --------------------------------------------------------------------------- the command line comes first
 
 
 def test_a_command_is_required(capsys):
     with pytest.raises(SystemExit) as exit_info:
         main([])
-    assert exit_info.value.code == 2  # argparse's "usage error" status
-    assert "new-project" in capsys.readouterr().err
+
+    assert exit_info.value.code == 2                     # argparse's "usage error" status
+    error = capsys.readouterr().err
+    assert all(command in error for command in COMMANDS)     # the usage line lists them
 
 
-def test_images_option_is_required(tmp_path, capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        main(["new-project", "p", "--root", str(tmp_path / "projects")])
-    assert exit_info.value.code == 2
-    assert "--images" in capsys.readouterr().err
-    assert not (tmp_path / "projects").exists()
+def test_help_needs_no_settings(monkeypatch, capsys):
+    use_environment(monkeypatch, {})                      # not one setting, and no database
 
+    for argv in (["--help"], ["serve", "--help"]):
+        with pytest.raises(SystemExit) as exit_info:
+            main(argv)
+        assert exit_info.value.code == 0
 
-def run_module(*args, cwd):
-    """Run ``python -m annotator ...`` in a fresh process, like a person at a terminal."""
-    return subprocess.run([sys.executable, "-m", "annotator", *args],
-                          cwd=cwd, capture_output=True, text=True)
-
-
-def test_python_dash_m_annotator_runs_the_command(tmp_path, tiny_files):
-    result = run_module("new-project", "viam", "--images", str(tiny_files / "images"),
-                        "--root", str(tmp_path / "projects"), cwd=tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert (tmp_path / "projects" / "viam" / "project.yaml").is_file()
-
-
-def test_the_package_is_found_when_run_from_the_folder_that_contains_it(tmp_path, tiny_files):
-    # Every command in the README is run from the repository root, which holds a plain
-    # folder called annotator/ (the sub-project). Python must not mistake that folder for the
-    # package (it would give an empty "namespace package" and skip annotator/__init__.py);
-    # the pyproject.toml setting package-dir keeps that from happening.
-    repo_root = Path(__file__).resolve().parents[2]
-    shown = subprocess.run([sys.executable, "-c", "import annotator; print(annotator.__file__)"],
-                           cwd=repo_root, capture_output=True, text=True)
-    assert shown.stdout.strip().endswith("__init__.py"), shown.stdout + shown.stderr
-
-    result = run_module("new-project", "from_root", "--images", str(tiny_files / "images"),
-                        "--root", str(tmp_path / "projects"), cwd=repo_root)
-    assert result.returncode == 0, result.stderr
-    assert (tmp_path / "projects" / "from_root" / "project.yaml").is_file()
-
-
-# --------------------------------------------------------------------------- export and backup
-
-
-@pytest.fixture
-def worked_on_root(tiny_project, conn, draw) -> Path:
-    """The folder that holds the tiny project (what ``--root`` is), once an annotation is drawn."""
-    sync_images(conn, tiny_project)
-    draw(conn, tiny_project, create_label(conn, "L1", "pai"), 50, 50, 90, 90)
-    return tiny_project.dir.parent
-
-
-def test_export_command_writes_the_export_and_says_so(worked_on_root, tiny_project, capsys):
-    code = main(["export", "tiny", "--root", str(worked_on_root)])
-
-    assert code == 0
-    assert (tiny_project.export_dir / "manifest.csv").is_file()
-    assert (tiny_project.export_dir / "semantic" / "img_a.png").is_file()
     out = capsys.readouterr().out
-    assert "tiny" in out and str(tiny_project.export_dir) in out
-    assert "labels:      1" in out and "annotations: 1" in out
-    assert "1 with masks (0 done), 3 in the project" in out
+    assert all(command in out for command in COMMANDS)
 
 
-def test_backup_command_writes_the_zip_and_says_so(worked_on_root, tiny_project, capsys):
-    code = main(["backup", "tiny", "--root", str(worked_on_root)])
+def test_the_commands_take_the_arguments_of_the_spec():
+    parser = build_parser()
 
-    zips = list((tiny_project.dir / "backups").glob("*.zip"))
-    assert code == 0 and len(zips) == 1
-    out = capsys.readouterr().out
-    assert "tiny" in out and str(zips[0]) in out
+    export = parser.parse_args(["export", "CariesXrays", "--include-unfinished"])
+    assert (export.command, export.project, export.include_unfinished) == ("export", "CariesXrays", True)
+    assert parser.parse_args(["export", "CariesXrays"]).include_unfinished is False
+    assert parser.parse_args(["backup"]).command == "backup"
+    restore = parser.parse_args(["restore", "backups/manual-20261012-181500Z.dump", "--yes"])
+    assert (restore.command, restore.file, restore.yes) == ("restore", "backups/manual-20261012-181500Z.dump", True)
+    assert parser.parse_args(["restore", "backups/x.dump"]).yes is False
 
 
-@pytest.mark.parametrize("command", ["export", "backup"])
-def test_export_and_backup_report_an_unknown_project_in_one_line(tmp_path, capsys, command):
-    code = main([command, "nope", "--root", str(tmp_path / "projects")])
+@pytest.mark.parametrize("argv", [["export", "CariesXrays"], ["backup"], ["restore", "backups/x.dump"]])
+def test_export_backup_and_restore_are_not_available_yet(argv, capsys):
+    # (The steps of the rebuild that bring these commands replace their handlers, and their case here.)
+    arguments = build_parser().parse_args(argv)
 
-    assert code == 1
+    assert arguments.handler(arguments, None) == 1
+    captured = capsys.readouterr()
+    assert "not available yet" in captured.err and argv[0] in captured.err
+    assert captured.err.count("\n") == 1 and captured.out == ""
+
+
+# --------------------------------------------------------------------------- what stops the start-up
+
+
+def test_missing_settings_are_one_line_on_stderr_and_exit_2(monkeypatch, capsys, served):
+    use_environment(monkeypatch, {})
+
+    code = main(["serve"])
+
+    assert code == 2 and served == []
     captured = capsys.readouterr()
     assert captured.err.startswith("error: ") and captured.err.count("\n") == 1
+    for name in ("ANNOTATOR_PASSCODE", "ANNOTATOR_ADMIN_PASSCODE", "POSTGRES_PASSWORD"):
+        assert name in captured.err                       # every missing one, in that one line
     assert captured.out == ""
 
 
-def test_new_project_refuses_an_export_folder_that_is_another_project_in_one_line(
-        tmp_path, tiny_files, capsys):
-    # "--export annotator/projects/CariesXrays" for a second project: its first export would
-    # replace the first project, database, masks and backups included.
-    root = tmp_path / "projects"
-    assert main(["new-project", "first", "--images", str(tiny_files / "images"),
-                 "--root", str(root)]) == 0
-    capsys.readouterr()
+def test_a_setting_that_breaks_a_rule_is_one_line_and_never_shows_the_passcodes(monkeypatch, capsys, served):
+    use_environment(monkeypatch, {"ANNOTATOR_PASSCODE": "same-passcode", "ANNOTATOR_ADMIN_PASSCODE": "same-passcode",
+                                  "POSTGRES_PASSWORD": "x"})
 
-    code = main(["new-project", "second", "--images", str(tiny_files / "images"),
-                 "--export", str(root / "first"), "--root", str(root)])
+    assert main(["serve"]) == 2 and served == []
+    error = capsys.readouterr().err
+    assert error.count("\n") == 1 and "ANNOTATOR_ADMIN_PASSCODE must differ" in error
+    assert "same-passcode" not in error
 
-    assert code == 1
+
+def test_a_database_that_does_not_answer_is_one_line_on_stderr_and_exit_2(tmp_path, monkeypatch, capsys, served):
+    port = free_port()
+    use_environment(monkeypatch, environment_for(
+        f"postgresql+psycopg://annotator:database-password@127.0.0.1:{port}/annotator", tmp_path))
+    # The program waits 30 seconds for the database; the test gives up after the first try.
+    monkeypatch.setattr(bootstrap, "wait_for_database", functools.partial(database.wait_for_database, timeout=0))
+
+    code = main(["serve"])
+
+    assert code == 2 and served == []
     captured = capsys.readouterr()
-    assert captured.err.startswith("error: ") and "export_dir" in captured.err
-    assert captured.err.count("\n") == 1 and captured.out == ""
-    assert not (root / "second").exists()
-    assert (root / "first" / "project.yaml").is_file()
+    assert captured.err.startswith("error: ") and captured.err.count("\n") == 1
+    assert f"127.0.0.1:{port}" in captured.err and "did not answer" in captured.err
+    assert "database-password" not in captured.err
+    assert captured.out == ""
 
 
-def test_export_reports_a_dangerous_export_folder_in_one_line(tmp_path, tiny_files, capsys):
-    # export_dir = the folder that holds the images: the export would replace all of it.
-    # new-project refuses such a folder, so here the project.yaml was edited by hand afterwards
-    # (it says it is safe to edit), and the export itself must still refuse it.
-    root = tmp_path / "projects"
-    cfg = create_project(root, "careless", images=tiny_files / "images")
-    settings = cfg.dir / "project.yaml"
-    settings.write_text(settings.read_text(encoding="utf-8").replace(
-        "export_dir: export", f"export_dir: {tiny_files}"), encoding="utf-8")
-    assert load_project(cfg.dir).export_dir == tiny_files
+def test_prepare_database_waits_for_the_server_then_builds_the_tables(test_settings, monkeypatch):
+    steps = []
+    monkeypatch.setattr(bootstrap, "wait_for_database", lambda engine: steps.append(("wait", engine)))
+    monkeypatch.setattr(bootstrap, "upgrade", lambda engine: steps.append(("upgrade", engine)))
 
-    code = main(["export", "careless", "--root", str(root)])
+    engine = bootstrap.prepare_database(test_settings)
 
-    assert code == 1
+    assert steps == [("wait", engine), ("upgrade", engine)]
+    url = engine.url
+    assert (url.host, url.port, url.database, url.username) == ("db", 5432, "annotator", "annotator")
+    engine.dispose()
+
+
+# --------------------------------------------------------------------------- serve
+
+
+def test_serve_waits_migrates_prints_the_banner_and_runs_the_app(empty_database_url, tmp_path, monkeypatch,
+                                                                 capsys, served):
+    use_environment(monkeypatch, environment_for(empty_database_url, tmp_path))
+
+    code = main(["serve"])
+
+    assert code == 0
+    [(app, options)] = served
+    assert isinstance(app, FastAPI)
+    # The whole app: its own routes and the expert's (each found by the name of its function).
+    assert [app.url_path_for(name) for name in ("health", "expert_login", "read_projects")] \
+        == ["/api/health", "/api/login", "/api/projects"]
+    assert (options["host"], options["port"]) == ("0.0.0.0", 8765)       # every address of the container
+    out = capsys.readouterr().out
+    assert "http://localhost:8765/admin/" in out
+    assert "No projects yet" in out
+    # The database had no tables at all; now it is at the one migration.
+    engine = make_engine(empty_database_url)
+    try:
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001_initial"
+    finally:
+        engine.dispose()
+
+
+def test_serve_lists_the_projects_of_the_database(database_url, tiny, plain, test_settings, tmp_path,
+                                                   monkeypatch, capsys, served):
+    environment = environment_for(database_url, tmp_path)
+    environment["ANNOTATOR_DATA_ROOT"] = str(test_settings.data_root)    # where the two projects' pictures are
+    use_environment(monkeypatch, environment)
+
+    assert main(["serve"]) == 0
+
+    out = capsys.readouterr().out
+    assert "plain" in out and "3 images (0 done)" in out
+    assert "tiny" in out and "3 boxes (0 resolved)" in out
+
+
+@pytest.mark.parametrize("error", [UnknownProject("CariesXrays"),
+                                   ProjectBroken("CariesXrays", "its images folder is not there")])
+def test_an_error_of_a_command_is_one_line_on_stderr_and_exit_1(database_url, tmp_path, monkeypatch, capsys,
+                                                                error):
+    use_environment(monkeypatch, environment_for(database_url, tmp_path))
+
+    def refused(args, runtime):
+        raise error
+
+    monkeypatch.setattr(cli, "serve", refused)
+
+    assert main(["serve"]) == 1
     captured = capsys.readouterr()
-    assert captured.err.startswith("error: ") and "export_dir" in captured.err
-    assert captured.err.count("\n") == 1
-    assert (tiny_files / "images" / "img_a.png").is_file()
+    assert captured.err == f"error: {error}\n" and captured.out == ""
 
 
-def test_export_and_backup_are_required_to_name_a_project(capsys):
-    for command in ("export", "backup"):
-        with pytest.raises(SystemExit) as exit_info:
-            main([command])
-        assert exit_info.value.code == 2
-    assert "NAME" in capsys.readouterr().err
+# --------------------------------------------------------------------------- python -m annotator
 
 
-def test_export_and_backup_run_as_a_module(worked_on_root, tiny_project):
-    exported = run_module("export", "tiny", "--root", str(worked_on_root), cwd=worked_on_root)
-    backed_up = run_module("backup", "tiny", "--root", str(worked_on_root), cwd=worked_on_root)
+def run_module(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run ``python -m annotator ...`` in a fresh process, as the image does, with no setting in its environment."""
+    environment = {name: value for name, value in os.environ.items() if not is_a_setting(name)}
+    return subprocess.run([sys.executable, "-m", "annotator", *args], cwd=cwd, env=environment,
+                          capture_output=True, text=True, check=False)
 
-    assert exported.returncode == 0, exported.stderr
-    assert backed_up.returncode == 0, backed_up.stderr
-    assert (tiny_project.export_dir / "labels.json").is_file()
-    assert len(list((tiny_project.dir / "backups").glob("*.zip"))) == 1
+
+def test_python_dash_m_annotator_runs_the_command(tmp_path):
+    result = run_module("--help", cwd=tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert all(command in result.stdout for command in COMMANDS)
+
+
+def test_the_package_is_found_when_run_from_the_folder_that_contains_it():
+    # On the Mac, the commands of the README are run from the repository root, which holds a plain folder called
+    # annotator/ (the sub-project). Python must not mistake that folder for the package (it would give an empty
+    # "namespace package" and skip annotator/__init__.py); the pyproject.toml setting package-dir keeps that from
+    # happening. (In the Docker image the sub-project is /app, and the folder above it is /.)
+    repo_root = Path(__file__).resolve().parents[2]
+    shown = subprocess.run([sys.executable, "-c", "import annotator; print(annotator.__file__)"],
+                           cwd=repo_root, capture_output=True, text=True, check=False)
+    assert shown.stdout.strip().endswith("__init__.py"), shown.stdout + shown.stderr
+
+    result = run_module("serve", "--help", cwd=repo_root)
+    assert result.returncode == 0, result.stderr
+    assert "serve" in result.stdout

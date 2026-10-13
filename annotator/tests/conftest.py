@@ -1,25 +1,20 @@
 """Shared pytest fixtures for the annotator tests.
 
-Almost every test needs a project to work on, so the fixtures below build small ones inside
-pytest's temporary folder (``tmp_path``). Nothing is ever written to the real
-``annotator/projects/`` folder, and every test gets a fresh, empty ``tmp_path``.
+Every test gets a fresh, empty temporary folder from pytest (``tmp_path``), and the fixtures below
+build what a test needs inside it. Nothing is ever written to the real ``data/``, ``exports/`` or
+``backups/`` folders.
 
-The fixtures, and what they create inside ``tmp_path``::
+First, three helpers that need no database::
 
-    tiny_files      tiny_files/images/  boxes.json  splits.json     the raw input data
-    tiny_project    projects/tiny/     a project with boxes and a priority queue
-    plain_project   projects/plain/    a project with no boxes and no queue
-                    (its three images live in plain_files/images/)
-    conn            an open connection to tiny_project's database, projects/tiny/state/
-                    (a test that needs the database of another project opens its own)
-    png_of, draw    two helpers for tests that need an annotation, given as functions: one makes
-                    the PNG the iPad uploads, the other saves a rectangle as an annotation
-    unreadable      a function that takes every permission away from a file or folder, for one
-                    test (the permissions come back when it ends)
+    TINY_QUEUE_ORDER  the order in which the real CariesXrays project is queued; the tiny project
+                      below is queued in it too
+    png_of            a function that makes the PNG the iPad uploads for a drawing
+    unreadable        a function that takes every permission away from a file or folder, for one
+                      test (the permissions come back when it ends)
 
-The tests of the PostgreSQL code use four more fixtures, defined at the end of this file. They
-need a PostgreSQL server for tests (``docker compose --profile test up -d test-db``) whose address
-is in ``ANNOTATOR_TEST_DATABASE_URL``::
+The tests of the PostgreSQL code use four more fixtures, defined after those. They need a
+PostgreSQL server for tests (``docker compose --profile test up -d test-db``) whose address is in
+``ANNOTATOR_TEST_DATABASE_URL``::
 
     database_url        a database made for the whole test run, migrated, dropped at the end
     engine              an engine on that database
@@ -44,23 +39,25 @@ wires them. The last fixtures of this file build that stack, again inside ``tmp_
     client          a browser stand-in for the app, logged in as the expert "pai", with both
                     projects made
 
-They all stand on ``db``, so a test that uses one of them is marked ``postgres`` as well.
-
-``tiny_project`` and ``plain_project`` deliberately share one ``projects/`` root. Later tests
-use both in a single test and check that what happens in one project (labels, annotations)
-is invisible from the other, which is only a meaningful check if both sit side by side.
+They all stand on ``db``, so a test that uses one of them is marked ``postgres`` as well. ``tiny``
+and ``plain`` sit side by side, in one database and one data folder, so that a test can check that
+what happens in one project (labels, annotations) is invisible from the other.
 
 The data comes from ``annotator.devdata.make_dev_files``: the same tiny dataset that is used
 to try the app in a browser, so the tests and the manual checks look at the same images.
+
+**The program's modules are imported inside the fixtures**, when they run, and not at the top of
+this file. pytest loads this file before every test, so an import here that failed (a mistake in
+one module of the program) would stop every test from running, also those that never touch that
+module; inside a fixture, it fails only the tests that use it. (``annotator.settings`` and
+``annotator.devdata``, small and needed by most tests, are imported at the top.)
 """
 
 import functools
 import io
 import os
 import secrets
-import sqlite3
 import stat
-import uuid
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -82,63 +79,17 @@ with warnings.catch_warnings():
     warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
     from fastapi.testclient import TestClient
 
-from annotator.db import open_db
 from annotator.devdata import make_dev_files
-from annotator.project import ProjectConfig, create_project
 from annotator.settings import Settings, load_settings
 
 if TYPE_CHECKING:
-    # Only for the type hints of the fixtures below. The fixtures import the program's modules
-    # when they run, not when this file is loaded (see `draw`).
+    # Only for the type hints of the fixtures below (see the end of the module docstring).
     from annotator.application.services import Services
 
 # The order in which the real CariesXrays project is queued. The splits file made by
 # make_dev_files has no "val" group on purpose: code must cope with a group that is named
 # in the order but absent from the file.
 TINY_QUEUE_ORDER = ["test_expert_priority", "test", "val", "train"]
-
-
-@pytest.fixture
-def tiny_files(tmp_path: Path) -> Path:
-    """A folder with ``images/``, ``boxes.json`` and ``splits.json`` (3 images, 3 boxes).
-
-    The raw material a project is created from; it stands in for ``data/cariesxrays/``.
-    """
-    return make_dev_files(tmp_path / "tiny_files")
-
-
-@pytest.fixture
-def tiny_project(tmp_path: Path, tiny_files: Path) -> ProjectConfig:
-    """Project ``tiny``: three images, three boxes and a priority queue.
-
-    Images ``img_a.png`` and ``img_b.png`` are 300x200 grey and ``img_c.jpg`` is 300x200
-    colour. Boxes (xmin, ymin, xmax, ymax): ``img_a_b00`` (50, 50, 100, 100) and
-    ``img_a_b01`` (150, 50, 200, 100) on img_a, none on img_b, ``img_c_b00`` (10, 10, 40, 40)
-    on img_c. The queue puts img_c first, then img_a, then img_b.
-    """
-    return create_project(
-        tmp_path / "projects",
-        "tiny",
-        images=tiny_files / "images",
-        boxes=tiny_files / "boxes.json",
-        queue=tiny_files / "splits.json",
-        queue_order=TINY_QUEUE_ORDER,
-    )
-
-
-@pytest.fixture
-def plain_project(tmp_path: Path) -> ProjectConfig:
-    """Project ``plain``: the same three images, but no boxes and no queue file."""
-    files = make_dev_files(tmp_path / "plain_files", with_boxes=False)
-    return create_project(tmp_path / "projects", "plain", images=files / "images")
-
-
-@pytest.fixture
-def conn(tiny_project: ProjectConfig) -> Iterator[sqlite3.Connection]:
-    """An open connection to the tiny project's database; it is closed when the test ends."""
-    connection = open_db(tiny_project)
-    yield connection
-    connection.close()
 
 
 @pytest.fixture
@@ -159,34 +110,6 @@ def png_of() -> Callable[..., bytes]:
         buffer = io.BytesIO()
         Image.fromarray(pixels).save(buffer, format="PNG")
         return buffer.getvalue()
-
-    return make
-
-
-@pytest.fixture
-def draw(png_of) -> Callable[..., dict]:
-    """The function ``draw(conn, cfg, label, x0, y0, x1, y1, ...) -> dict``: save a rectangle.
-
-    It creates an annotation shaped like the filled rectangle with corners (x0, y0) and (x1, y1),
-    x1 and y1 not included, and returns it as ``create_annotation`` does. ``label`` is a label
-    as ``create_label`` returns it. The rectangle is drawn on ``image_id`` (default ``img_a``)
-    with its corner at the pixel (x0, y0) of the *display*; the tiny images are shown as they are
-    (scale 1), so those are also the pixels of the image. Every call is a new drawing, unless
-    ``client_uuid`` repeats an earlier one. The remaining options are those of the API:
-    ``unsure``, ``annotator``, ``active_seconds`` and ``stroke_count``.
-
-    ``create_annotation`` is imported when the function runs, not when this file is loaded, so
-    that a mistake in ``annotator.annotations`` breaks the tests that use it and not every test.
-    """
-
-    def make(conn, cfg, label, x0, y0, x1, y1, *, image_id="img_a", client_uuid=None,
-             unsure=False, annotator="pai", active_seconds=12.0, stroke_count=3) -> dict:
-        from annotator.annotations import create_annotation  # not at the top: see the docstring
-
-        mask = np.ones((y1 - y0, x1 - x0), dtype=bool)
-        return create_annotation(
-            conn, cfg, image_id, client_uuid or uuid.uuid4().hex, png_of(mask), (x0, y0),
-            label["label_id"], unsure, annotator, active_seconds, stroke_count)
 
     return make
 
@@ -270,7 +193,7 @@ def server_problem(server: str) -> str | None:
     waits up to 10 seconds. Doing it once per run (``functools.cache``) matters when the server
     is not there at all: every test would otherwise wait those 10 seconds before failing.
     """
-    # (imported here, not at the top: see `draw` above)
+    # (imported here, not at the top: see the end of the module docstring)
     from annotator.infrastructure.database import DatabaseUnavailable, make_engine, wait_for_database
 
     probe = make_engine(server)
@@ -292,7 +215,7 @@ def scratch_database() -> Iterator[str]:
     DATABASE cannot run inside a transaction, hence AUTOCOMMIT; ``WITH (FORCE)`` also drops the
     database if a test left a connection to it open.
     """
-    from annotator.infrastructure.database import make_engine  # see `draw` above
+    from annotator.infrastructure.database import make_engine  # see the end of the module docstring
 
     server = server_url()
     problem = server_problem(server.render_as_string(hide_password=False))
@@ -316,7 +239,7 @@ def scratch_database() -> Iterator[str]:
 @pytest.fixture(scope="session")
 def database_url() -> Iterator[str]:
     """The URL of a database made for this test run: migrated, and dropped when the run ends."""
-    from annotator.infrastructure.database import make_engine  # imported here, not at the top: see `draw`
+    from annotator.infrastructure.database import make_engine  # imported here: see the module docstring
     from annotator.infrastructure.migrate import upgrade
 
     with scratch_database() as url:
@@ -416,7 +339,7 @@ def test_settings(tmp_path: Path, data_root: Path) -> Settings:
 def services(db: Engine, test_settings: Settings) -> "Services":
     """The use cases over the test database and the test's data folder, wired as the program wires
     them (``bootstrap.build_services``). ``db`` has emptied the tables: there is no project yet."""
-    from annotator.bootstrap import build_services  # imported here, not at the top: see `draw`
+    from annotator.bootstrap import build_services  # imported here: see the module docstring
 
     return build_services(test_settings, db)
 

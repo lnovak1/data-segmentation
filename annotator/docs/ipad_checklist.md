@@ -16,13 +16,11 @@ What a program cannot tell us: how the annotator behaves on the real iPad, with 
 
 ## How to run
 
-1. **On the Mac**, start the server (and keep the Mac awake):
-   - the real project, best for the items about bright enamel and fillings:
-     `annotator/.venv/bin/python -m annotator serve`
-   - or the practice projects:
-     `annotator/.venv/bin/python annotator/scripts/make_dev_project.py`, then
-     `annotator/.venv/bin/python -m annotator serve --root annotator/dev-projects --passcode 1234`
-2. **On the iPad**, on the same Wi-Fi (or over Tailscale): point the camera at the QR code that `serve` prints, or type the address, and sign in with the name and the passcode. (Item 18 is exactly this; do it first.)
+1. **On the Mac**, start the stack, `docker compose up -d` (see "Start" in the README), and keep the Mac awake. Then work on:
+   - the real project, CariesXrays, best for the items about bright enamel and fillings (it is made on the admin screen);
+   - or the practice projects, made with
+     `annotator/.venv/bin/python annotator/scripts/make_dev_project.py`
+2. **On the iPad**, on the same Wi-Fi (or over Tailscale): point the camera at the QR code of the banner (`docker compose logs annotator` shows it), or type the address, and sign in with the name and the passcode. (Item 18 is exactly this; do it first.)
 3. Go through the items below in order. For each one, write `pass` or `fail` and, in Notes, what you saw (a failure that is only annoying still gets a note). Fill in the iPadOS and Safari columns once and copy them down. Safari comes with iPadOS and has the same version number (iPadOS 18.2 has Safari 18.2).
 4. Items marked **H1** or **H2** have a first suspect; see "Hints from development" below the table.
 5. Finish with the timing trial.
@@ -52,11 +50,11 @@ Buttons are named as the Portuguese interface shows them, which is the default (
 | **15.** English labels fit | Tap **EN** on the project screen (the PT / EN buttons are hidden on the image screen), then open an image: the toolbar, the panel, the picker and the questions show English texts with no cut-off words and no overlapping buttons, in both orientations | | | | |
 | **Install, login, address** | | | | | |
 | **16.** "Add to Home Screen" opens full-screen with the icon | After Share, **Add to Home Screen**, the icon is a white tooth on dark blue named "Anotador". Opening it shows the app with no Safari bars. (The first launch may ask for the name and passcode again.) | | | | |
-| **17.** The login cookie works | Sign in, close Safari completely (swipe it away) and open the address again: the passcode is not asked. Then restart the server (without `--passcode` it prints a new passcode): the iPad still works without asking | | | | |
-| **18.** The QR code printed by `serve` opens the app | With the camera on the QR code on the Mac's screen, the iPad offers to open the address, and Safari shows the sign-in screen | | | | |
+| **17.** The login cookie works | Sign in, close Safari completely (swipe it away) and open the address again: the passcode is not asked. Then restart the server (`docker compose restart annotator`): the iPad still works without asking | | | | |
+| **18.** The QR code of the banner opens the app | With the camera on the QR code on the Mac's screen, the iPad offers to open the address, and Safari shows the sign-in screen | | | | |
 | **When things go wrong** | | | | | |
 | **19.** A reload mid-drawing offers to restore | Draw something, wait two seconds, reload the page (Safari's reload button; a Home Screen app has none, so close it from the app switcher and open it again): **Restaurar desenho não concluído?** appears. **Restaurar** brings the drawing back in the same place, and you can keep drawing and **Salvar** | | | | |
-| **20.** No connection during Salvar | Draw, **Concluir**, pick a label, then cut the connection: switch Wi-Fi off, or stop the server with Ctrl+C (an iPad that reaches the Mac over Tailscale stays connected on cellular with Wi-Fi off). Tap **Salvar**: a message says the annotation was not saved and you are back in drawing mode with the drawing intact. Switch Wi-Fi on again (or start the server again), **Concluir** and **Salvar** again: exactly one annotation is saved, with no duplicate and nothing lost | | | | |
+| **20.** No connection during Salvar | Draw, **Concluir**, pick a label, then cut the connection: switch Wi-Fi off, or stop the server with `docker compose stop annotator` (an iPad that reaches the Mac over Tailscale stays connected on cellular with Wi-Fi off). Tap **Salvar**: a message says the annotation was not saved and you are back in drawing mode with the drawing intact. Switch Wi-Fi on again (or start the server again: `docker compose start annotator`), **Concluir** and **Salvar** again: exactly one annotation is saved, with no duplicate and nothing lost | | | | |
 | **21.** The app works after the iPad sleeps and wakes | Lock the iPad for a minute in the middle of a session (once with an unfinished drawing), then unlock: the app is where it was, or offers to restore the drawing; the Pencil, the fingers and **Salvar** work; there is no phantom second finger. **H2** | | | | |
 | **Image adjustments** | | | | | |
 | **22.** The brightness, contrast and gamma sliders respond acceptably | On a real full-size X-ray, drag each slider: the slider follows the finger smoothly and the picture updates a moment after you stop (it waits 0.1 s, then works through the whole image). Write down how long it takes. **Inverter** and **Restaurar** work | | | | |
@@ -74,11 +72,11 @@ How long does one real annotation take? The answer decides how much of the queue
 Annotate 10 real lesions on real X-rays (the priority images), working the way the expert will: from tapping **Desenhar** to tapping **Salvar**, drawing included and the label chosen. Time them with a stopwatch, or read what the app measured: it counts the seconds from **Desenhar** to **Salvar**, not counting the time the page is out of view, and the strokes. It can be read while the server runs:
 
 ```bash
-sqlite3 -header -column annotator/projects/CariesXrays/state/annotations.sqlite \
-  "SELECT annotation_id, image_id, round(active_seconds, 1) AS seconds, stroke_count AS strokes FROM annotations WHERE deleted = 0 ORDER BY annotation_id;"
+docker compose exec db psql -U annotator -d annotator -c \
+  "SELECT a.annotation_id, i.image_key AS image, round(a.active_seconds::numeric, 1) AS seconds, a.stroke_count AS strokes FROM annotations a JOIN images i ON i.image_id = a.image_id JOIN projects p ON p.project_id = a.project_id WHERE p.name = 'CariesXrays' AND NOT a.deleted ORDER BY a.annotation_id;"
 ```
 
-(for the practice project, use `annotator/dev-projects/dev/state/annotations.sqlite`.)
+(for the practice project, write `'dev'` in place of `'CariesXrays'`.)
 
 | Lesion # | Seconds | Notes |
 |---|---|---|

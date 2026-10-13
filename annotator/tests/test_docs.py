@@ -4,9 +4,15 @@ A document that says to run a command that does not exist, or links to a picture
 there, is worse than no document: the person who follows it is stuck, and cannot tell why. So the
 tests read the documents the way a person does and check what can be checked by machine:
 
-* every ``python -m annotator ...`` command written in them is a command the program accepts
-  (it is given to the real argument parser), and the one that creates the real project has the
-  arguments it should;
+* every command of the program written in them is one the program accepts (it is given to the
+  real argument parser). A command is written in one of two ways, and both are found:
+
+      docker compose exec annotator python -m annotator backup      python -m annotator, whatever comes
+      annotator/.venv/bin/python -m annotator --help                 before it
+      docker compose run --rm annotator restore backups/<file>       a fresh container of the service,
+                                                                     whose entry point is python -m annotator
+
+* the README gives the settings of the real project, which are made on the admin screen;
 * the scripts they name are there, and so is every file they link to or show.
 
 (What the guide says in the app's own words is checked by ``tests/js/docs.test.mjs``, which can
@@ -19,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from annotator.__main__ import build_parser
+from annotator.interfaces.cli import build_parser
 
 ANNOTATOR = Path(__file__).resolve().parent.parent
 DOCUMENTS = [
@@ -28,8 +34,11 @@ DOCUMENTS = [
     ANNOTATOR / "docs" / "guia_especialista.md",
 ]
 
-PYTHON = "annotator/.venv/bin/python"
-COMMAND = f"{PYTHON} -m annotator "
+# The two ways a command of the program is written. What follows the match is the command and its arguments.
+MODULE = re.compile(r"\bpython3? -m annotator(?=\s|$)")             # ... python -m annotator <command> ...
+SERVICE = re.compile(r"^docker compose run --rm annotator(?=\s|$)")  # docker compose run --rm annotator <command>
+
+COMMANDS = {"serve", "export", "backup", "restore"}
 
 
 def code_blocks(text: str) -> list[str]:
@@ -38,7 +47,7 @@ def code_blocks(text: str) -> list[str]:
 
 
 def written_commands(text: str) -> list[str]:
-    """Every ``python -m annotator ...`` command in a document, each as one line.
+    """Every command of the program in a document, each as one line.
 
     They are in code blocks (a line ending in a backslash goes on in the next one) and in
     `inline code`.
@@ -47,12 +56,13 @@ def written_commands(text: str) -> list[str]:
     for block in code_blocks(text):
         lines += re.sub(r"\\\n\s*", "", block).splitlines()
     lines += re.findall(r"`([^`\n]+)`", text)
-    return [line.strip() for line in lines if line.strip().startswith(COMMAND)]
+    return [line.strip() for line in lines if MODULE.search(line.strip()) or SERVICE.search(line.strip())]
 
 
 def arguments_of(command: str) -> list[str]:
-    """What follows ``python -m annotator`` in a command, as the list the parser is given."""
-    return shlex.split(command)[3:]
+    """What follows ``python -m annotator`` (or ``docker compose run --rm annotator``), as the list the parser is given."""
+    found = MODULE.search(command) or SERVICE.search(command)
+    return shlex.split(command[found.end():])
 
 
 def all_commands() -> list[tuple[str, str]]:
@@ -61,10 +71,12 @@ def all_commands() -> list[tuple[str, str]]:
             for command in written_commands(document.read_text(encoding="utf-8"))]
 
 
-def test_the_documents_do_name_commands():
+def test_the_documents_do_name_commands_in_both_ways():
     # (guards the test below against finding nothing, for instance after a change of the wording)
-    names = {name for name, _ in all_commands()}
-    assert {"README.md", "ipad_checklist.md"} <= names
+    found = all_commands()
+    assert {name for name, _ in found} >= {"README.md"}
+    assert any(MODULE.search(command) for _, command in found)
+    assert any(SERVICE.search(command) for _, command in found)
 
 
 @pytest.mark.parametrize("document, command", all_commands())
@@ -81,21 +93,16 @@ def test_every_written_command_is_accepted_by_the_program(document, command, cap
 
     arguments = build_parser().parse_args(words)
 
-    assert arguments.command in {"new-project", "serve", "export", "backup"}, document
+    assert arguments.command in COMMANDS, document
 
 
-def test_the_command_that_creates_the_real_project_is_the_agreed_one():
+def test_the_readme_gives_the_real_projects_admin_settings():
+    # The real project is made on the admin screen, from these settings, and nowhere else is it written down.
     readme = (ANNOTATOR / "README.md").read_text(encoding="utf-8")
-    creating = [c for c in written_commands(readme) if "new-project CariesXrays" in c]
 
-    assert len(creating) == 1
-    arguments = build_parser().parse_args(arguments_of(creating[0]))
-    assert arguments.name == "CariesXrays"
-    assert arguments.images == Path("data/cariesxrays/images")
-    assert arguments.boxes == Path("data/cariesxrays/boxes.json")
-    assert arguments.queue == Path("data/cariesxrays/splits.json")
-    assert arguments.queue_order == ["test_expert_priority", "test", "val", "train"]
-    assert arguments.export == Path("data/cariesxrays/expert")
+    for setting in ("CariesXrays", "cariesxrays/images", "cariesxrays/boxes.json", "cariesxrays/splits.json",
+                    "test_expert_priority, test, val, train"):
+        assert setting in readme, setting
 
 
 def test_the_scripts_the_documents_name_exist():
