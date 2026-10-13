@@ -15,8 +15,8 @@ The commands (spec, section 7.4)::
     backup                                  back the database up now and print the file's path
     restore FILE [--yes]                    put a backup back in place of the database
 
-``export``, ``backup`` and ``restore`` come with later steps of the rebuild. They are named here already, with
-their arguments, so that the help and the documents show what is coming; until then each one says that it is not
+``backup`` and ``restore`` come with a later step of the rebuild. They are named here already, with their
+arguments, so that the help and the documents show what is coming; until then each one says that it is not
 available yet, and fails.
 
 How a command is made
@@ -35,6 +35,21 @@ which database, which folders. That is the composition root's job (``annotator/b
 handed a ``Runtime`` that ``__main__.py`` builds, and this module never imports ``annotator.infrastructure``
 (``tests/test_architecture.py`` checks it). The same is what lets a test run ``serve`` over a stand-in, with a
 ``run`` that only notes down what it was asked instead of starting a web server.
+
+What ``export`` does
+--------------------
+
+``export CariesXrays`` makes the project's COCO file (``application/export.py``) and prints its path, on a line of
+its own and nothing else, so that a script can take it (``path=$(docker compose exec ... export CariesXrays)``)::
+
+    /app/exports/CariesXrays/CariesXrays-coco-20261020-101500Z.json
+
+The path is the one the program sees. In the container the folder ``/app/exports`` is the ``exports`` folder of
+the repository on the Mac (``compose.yaml``), so this file is ``exports/CariesXrays/CariesXrays-coco-...json`` there,
+which is the name the training config gives. Only the images that are done are in the file, unless
+``--include-unfinished`` asks for every image. The command is safe while the server runs: it reads the database in
+one moment and never overwrites a file. A project that does not exist, or a folder that cannot be written, is one line
+on stderr and status 1, like every other refusal.
 
 What ``serve`` does
 -------------------
@@ -98,16 +113,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve_command.set_defaults(handler=serve)
 
-    export = commands.add_parser(
+    export_command = commands.add_parser(
         "export",
-        help="write a project's COCO file and print its path (not available yet)",
+        help="write a project's COCO file and print its path",
         description="Write the project's annotations as one COCO JSON file into exports/PROJECT/ and print its "
-                    "path. Only the images that are done, unless --include-unfinished. Safe while the server runs.",
+                    "path. Only the images that are done, unless --include-unfinished. Safe while the server runs: "
+                    "it reads the database in one moment, and never overwrites an earlier file.",
     )
-    export.add_argument("project", metavar="PROJECT", help="the project's name, as the admin screen shows it")
-    export.add_argument("--include-unfinished", action="store_true",
-                        help="also export the images that are not done yet")
-    export.set_defaults(handler=not_available_yet)
+    export_command.add_argument("project", metavar="PROJECT", help="the project's name, as the admin screen shows it")
+    export_command.add_argument("--include-unfinished", action="store_true",
+                                help="also export the images that are not done yet")
+    export_command.set_defaults(handler=export)
 
     backup = commands.add_parser(
         "backup",
@@ -147,6 +163,19 @@ def serve(args: argparse.Namespace, runtime: Runtime, *, run: Callable[..., None
     except KeyboardInterrupt:       # Ctrl+C outside Docker: uvicorn finishes the requests under way, then this
         pass
     print("Stopped.")
+    return 0
+
+
+def export(args: argparse.Namespace, runtime: Runtime) -> int:
+    """The ``export`` command: write the project's COCO file and print its path, and nothing else, on stdout.
+
+    The use case answers with the file's name; the path is asked of it too (``Exports.path``), so that the command
+    prints the place the program really wrote to. A project that does not exist (``UnknownProject``) and a folder
+    that cannot be written (``ExportFailed``) are raised, and ``__main__`` turns them into one line and status 1.
+    """
+    exports = runtime.services.exports
+    made = exports.export(args.project, include_unfinished=args.include_unfinished)
+    print(exports.path(args.project, made["file"]))
     return 0
 
 

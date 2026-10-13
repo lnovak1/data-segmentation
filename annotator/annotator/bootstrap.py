@@ -8,10 +8,12 @@ once, the real objects: PostgreSQL for the units of work and the queries, the fo
 the computer's clock for the time. That somebody is this module, and it is the only one::
 
     settings ─┬─ LocalDataFolder(data_root) ──────────────┐
-              └─ CachedDisplayImages(data_root, cache) ───┤
+              ├─ CachedDisplayImages(data_root, cache) ───┤
+              └─ FileExportStore(exports_dir) ────────────┤
     engine ───┬─ unit_of_work_factory(engine) ────────────┤
-              └─ SqlQueries(engine) ──────────────────────┼─► ProjectSetup, LabelService, ImageWork, Annotating
-                 PngMaskCodec(), SystemClock() ───────────┘                        │
+              ├─ SqlQueries(engine) ──────────────────────┼─► ProjectSetup, LabelService, ImageWork, Annotating,
+              └─ SqlExportReader(engine) ─────────────────┤   Exports
+                 PngMaskCodec(), SystemClock(), build_coco ┘                        │
                                                                                    ▼
                        Services(..., is_healthy) ─► create_app(services, ..., routers=[expert, admin])
 
@@ -31,7 +33,11 @@ test builds its own ``Services`` and hands it to ``create_app``. The price is th
 which no other module may do; ``tests/test_architecture.py`` checks the four layer folders and leaves this file
 (and ``__main__.py``, which runs it) out on purpose.
 
-**One adapter of each kind, shared.** The four use cases share the adapters, and every request uses them at once,
+**A function is handed over too.** ``Exports`` needs the function that makes the COCO document from a snapshot, and
+that function needs ``pycocotools``, which the application layer may not import. So the composition root passes it in,
+``infrastructure.coco.build_coco``, with the reader and the store (``application/export.py`` says why).
+
+**One adapter of each kind, shared.** The use cases share the adapters, and every request uses them at once,
 from the threads that FastAPI runs the routes in. That is safe because no adapter keeps anything of a request: the
 data folder and the display images hold only folder paths (and write each display picture atomically), the units
 of work and the queries borrow a connection from the engine's pool for each piece of work (the pool is made for
@@ -51,11 +57,13 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 
 from annotator.application.annotating import Annotating
+from annotator.application.export import Exports
 from annotator.application.labels import LabelService
 from annotator.application.projects import ProjectSetup
 from annotator.application.services import Services
 from annotator.application.work import ImageWork
 from annotator.infrastructure.clock import SystemClock
+from annotator.infrastructure.coco import FileExportStore, SqlExportReader, build_coco
 from annotator.infrastructure.data_folder import LocalDataFolder
 from annotator.infrastructure.database import database_answers, database_url, make_engine, wait_for_database
 from annotator.infrastructure.display_images import CachedDisplayImages
@@ -88,7 +96,8 @@ def build_services(settings: Settings, engine: Engine) -> Services:
     """The use cases of the program, over PostgreSQL (``engine``) and the folders that ``settings`` names.
 
     Each use case is given what its constructor asks for, and nothing more: the admin's ``ProjectSetup`` does not
-    need the display images, and only ``Annotating`` decodes masks. ``is_healthy`` is the question the health
+    need the display images, and only ``Annotating`` decodes masks; ``Exports`` has its own reader and store and the
+    function that builds the document (see the module docstring). ``is_healthy`` is the question the health
     check asks (``GET /api/health``): whether the database answers right now. It is a function of the engine and
     not the engine itself, so that the web layer, which asks it, never learns that there is a database.
     """
@@ -104,6 +113,7 @@ def build_services(settings: Settings, engine: Engine) -> Services:
         work=ImageWork(units, queries, data, display, clock),
         annotating=Annotating(units, queries, data, codec, clock),
         is_healthy=lambda: database_answers(engine),
+        exports=Exports(SqlExportReader(engine), FileExportStore(settings.exports_dir), clock, build_coco),
     )
 
 

@@ -23,15 +23,18 @@ fine. It is a function, and not the database itself, because the interface layer
 database: the composition root hands in ``lambda: database_answers(engine)``, a test hands in anything that says
 yes or no. It must be quick and must not raise: a database that does not answer is ``False``.
 
-**What comes later.** ``exports`` and ``backups`` are the use cases behind the admin screen's Export and
-Backup buttons. They arrive with later steps of the rebuild, and until then they are ``None`` and no route
-reads them. Their types are written then too (``object | None`` stands in for them for now).
+**The export, and what comes later.** ``exports`` is the use case behind the admin screen's Export button and
+the ``export`` command (``export.py``). The composition root wires it; a ``Services`` made without it (the tests
+of the web layer over fakes) has ``None``, and no route of theirs reads it. ``backups`` is the use case behind
+the Backup button; it arrives with a later step of the rebuild, and until then it is ``None``, with its type
+(``object | None``) standing in for the one it will have.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from annotator.application.annotating import Annotating
+from annotator.application.export import Exports
 from annotator.application.labels import LabelService
 from annotator.application.projects import ProjectSetup
 from annotator.application.work import ImageWork
@@ -43,9 +46,10 @@ class Services:
 
     ``projects`` is the admin's (check, create, update, refresh, delete a project); ``labels``, ``work`` and
     ``annotating`` are the expert's (the labels, the images and their status, the drawings). ``is_healthy`` says
-    whether the database answers right now. ``exports`` and ``backups`` stay ``None`` until their steps of the
-    rebuild exist. Every field after ``is_healthy`` has a default, so a program that does not export or back up
-    yet builds a ``Services`` without them.
+    whether the database answers right now. ``exports`` is the export (``Exports``: write a project's COCO file,
+    list the files, find one) and ``backups`` stays ``None`` until its step of the rebuild exists. Every field
+    after ``is_healthy`` has a default, so a program that does not export or back up builds a ``Services``
+    without them.
     """
 
     projects: ProjectSetup
@@ -53,5 +57,5 @@ class Services:
     work: ImageWork
     annotating: Annotating
     is_healthy: Callable[[], bool]
-    exports: object | None = None
+    exports: Exports | None = None
     backups: object | None = None

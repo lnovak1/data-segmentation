@@ -28,6 +28,10 @@ Each port is an interface that the application owns and infrastructure implement
   The domain never reads the clock, and a use case does not read the disk or open a picture itself:
   it asks these, so that a test can answer with a made-up folder, a fixed moment and a picture that is
   never made.
+* **The export**: ``ExportReader``, which takes a snapshot of a project's work from the database, as it was
+  at one moment; ``CocoBuilder``, which turns that snapshot into the COCO document; and ``ExportStore``, which
+  keeps the documents as files and hands them out again. The three steps of an export, and the use case that
+  strings them together, are in ``export.py``.
 
 The data shapes
 ---------------
@@ -43,6 +47,14 @@ Five small frozen dataclasses carry what is not an aggregate::
 Images and boxes are registered when a project is created (and new images on a refresh),
 thousands at a time, so they go in through ``add_images`` and ``add_boxes`` in bulk rather than as
 one ``ImageTask`` each.
+
+Four more carry a project's work to the export, all read-only values (the section "the export", last)::
+
+    ExportBox(box, decision, linked_annotations)              a reference box, its latest verdict, its annotations
+    ExportImage(image_id, key, ..., boxes)                    an image in the export's scope, with its boxes
+    ExportAnnotation(annotation_id, ..., png, bbox)           a live annotation with its current drawing
+    ExportSnapshot(project, include_unfinished, labels, images, annotations)
+                                                              all of them, as they were at one moment
 
 Numbers and projects
 --------------------
@@ -67,8 +79,9 @@ root, written with ``/``, like ``tiny/images`` or ``tiny/boxes.json``. A path th
 root is refused with the domain's ``InvalidPath``; the adapter must not trust that the caller has
 checked (``domain.projects.check_data_path`` is the first fence, and the adapter the second).
 
-The one path that a port hands back is the file of a display image (``DisplayImages.display_png``),
-which the web layer sends as it is. It is a ``pathlib.Path`` into the cache folder, not into the data
+The paths that a port hands back are those of files the program itself wrote: the file of a display image
+(``DisplayImages.display_png``) and that of an export (``ExportStore.path``), which the web layer sends as they
+are. Each is a ``pathlib.Path`` into the program's own folder (the cache, the exports), not into the data
 root: the data root is never written.
 """
 
@@ -81,9 +94,10 @@ from typing import Protocol
 
 import numpy as np
 
+from annotator.domain.boxes import BoxDecision, ReferenceBox
 from annotator.domain.geometry import BBox
 from annotator.domain.images import ImageTask
-from annotator.domain.labels import LabelCatalog
+from annotator.domain.labels import Label, LabelCatalog
 from annotator.domain.projects import Project
 from annotator.domain.queue import QueuePosition
 
@@ -462,3 +476,152 @@ class MaskCodec(Protocol):
 
     def encode(self, pixels: np.ndarray) -> bytes:
         """The 1-bit PNG of a mask: white where ``pixels`` is ``True``. The inverse of ``decode``."""
+
+
+# --------------------------------------------------------------------------- the export
+
+
+@dataclass(frozen=True)
+class ExportBox:
+    """A reference box as the export shows it: where it is, what the expert said of it, who covers it.
+
+    ``box`` is the box (its id and its corners). ``decision`` is the latest verdict on it, ``wrong_box`` or
+    ``cleared``, or ``None`` if the expert never gave one (earlier verdicts are history, and are not exported).
+    ``linked_annotations`` are the numbers of the annotations that are linked to the box and are not deleted,
+    lowest first.
+    """
+
+    box: ReferenceBox
+    decision: BoxDecision | None
+    linked_annotations: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class ExportImage:
+    """An image of the export's scope, with the facts the file states about it and its boxes.
+
+    ``image_id`` is the number the database gave the image, which the file uses as the image's ``id`` (it is
+    the same from one export to the next). ``key`` is the image's id in the expert API (``000001``) and
+    ``file_name`` its file in the project's images folder. ``width`` and ``height`` are the stored size of the
+    original. ``status``, ``annotator``, ``done_at`` and ``active_seconds`` are the work done on it, and
+    ``queue_group`` the group of the queue it was in. ``boxes`` come in the order of the boxes file.
+    """
+
+    image_id: int
+    key: str
+    file_name: str
+    width: int
+    height: int
+    status: str
+    queue_group: str
+    annotator: str | None
+    done_at: datetime | None
+    active_seconds: float
+    boxes: tuple[ExportBox, ...]
+
+
+@dataclass(frozen=True)
+class ExportAnnotation:
+    """A live annotation (one that is not deleted) in its current version, with its drawing.
+
+    ``png`` is the 1-bit PNG of the drawing, cropped to ``bbox``, the box that says where in the original image
+    the PNG lies (``x1`` and ``y1`` not included): what the ``masks`` table keeps, as it is, and what
+    ``decode_mask_png`` and ``Mask.to_full`` turn into the mask on a picture the size of the image.
+    ``linked_boxes`` are the ids of the boxes it is linked to, sorted. ``annotator`` is who drew it; ``version``
+    counts its saves, ``active_seconds`` is the total time spent on it, ``created_at`` and ``updated_at`` are
+    when it was first and last saved.
+    """
+
+    annotation_id: int
+    image_id: int
+    label_id: int
+    png: bytes
+    bbox: BBox
+    unsure: bool
+    source: str | None
+    linked_boxes: tuple[str, ...]
+    annotator: str | None
+    version: int
+    active_seconds: float
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ExportSnapshot:
+    """What an export is made from: a project's work as it was at one moment.
+
+    ``project`` is the project and ``labels`` all of its labels, used or not. ``include_unfinished`` is the scope
+    that was asked for: ``False`` means that ``images`` are the ones that are ``done``, ``True`` that they are
+    every image of the project. ``annotations`` are the live annotations of those images, and of no others (an
+    annotation of an image that is not in the file would point at nothing). The snapshot is not sorted in any way
+    that matters: the COCO document puts everything in order of its numbers (``infrastructure/coco.py``).
+    """
+
+    project: Project
+    include_unfinished: bool
+    labels: tuple[Label, ...]
+    images: tuple[ExportImage, ...]
+    annotations: tuple[ExportAnnotation, ...]
+
+
+class ExportReader(Protocol):
+    """Takes a snapshot of a project's work for the export."""
+
+    def read(self, project_name: str, *, include_unfinished: bool) -> ExportSnapshot:
+        """The project's labels, images (the ``done`` ones, or all of them) and live annotations, at one moment.
+
+        Everything in the snapshot was true at the same instant, whatever the expert saves while it is being
+        read: the database is read in one transaction that sees the world as it was when it began. It writes
+        nothing and waits for nobody. Raises ``UnknownProject`` for a name that is no project's; an archived
+        project can be exported.
+        """
+
+    def exists(self, project_name: str) -> bool:
+        """Whether a project has exactly this name (case counts). It is how the files of a project are guarded:
+        only the name of a project that exists is ever looked for on the disk."""
+
+
+class CocoBuilder(Protocol):
+    """Turns a snapshot into the COCO document (``infrastructure.coco.build_coco`` is the one)."""
+
+    def __call__(self, snapshot: ExportSnapshot, now: datetime) -> dict:
+        """The document of spec 8.1 as a dictionary of JSON values, for the moment ``now`` (its ``date_created``).
+
+        It is pure: the same snapshot and moment give the same document, and nothing is read or written. It needs
+        a library that the application must not import (the run-length coding of the masks), which is why a
+        function is handed to the use case and the use case does not call it by name.
+        """
+
+
+class ExportStore(Protocol):
+    """Keeps the COCO documents as files, one folder for each project, and hands them out again.
+
+    An export is never changed or removed once it is written: the training study names the exact file it reads.
+    Names of files are matched against a fixed pattern and against what the folder holds; a name is never joined
+    into a path as it came. The name of a *project* becomes the name of a folder, so a name that no project can
+    have is refused with ``UnknownProject`` by every method, whatever the caller checked.
+    """
+
+    def write(self, project_name: str, data: dict, now: datetime) -> dict:
+        """Write the document as a new file and return ``{"file", "created_at", "bytes"}``.
+
+        The file is named after the project and the UTC second of ``now`` (``CariesXrays-coco-20261012-153000Z.json``);
+        a name that is taken gets ``-2``, ``-3``... and a file that exists is never overwritten. It is written whole
+        or not at all. Raises ``ExportFailed`` if the disk says no, and then nothing is left behind.
+        """
+
+    def path(self, project_name: str, file: str) -> Path:
+        """The place of one of the project's exports, to be sent as it is. Raises ``UnknownExport``.
+
+        ``file`` is checked against the pattern of an export's name and against what the folder holds, so only
+        a real export of that project is ever found, whatever text it is given.
+        """
+
+    # Last, because inside the class body the name "list" means this method from here on.
+    def list(self, project_name: str) -> list[dict]:
+        """The project's exports, newest first: ``[{"file", "created_at", "bytes"}]``.
+
+        ``created_at`` is the second in the file's name, in the JSON time format. A project with none has an empty
+        list. Raises ``ExportFailed`` if the folder cannot be read.
+        """

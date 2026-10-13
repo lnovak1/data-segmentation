@@ -39,6 +39,8 @@ too many login          429     too_many_attempts (the line of login attempts is
 attempts at once                body has ``retry_after``, in seconds)
 wrong method            405     method_not_allowed (any other status that routing itself
                                 raises is ``http_error``)
+the disk said no        500     export_failed (an export could not be written or listed:
+                                the body's message has the system's own words)
 a bug                   500     internal_error
 ======================  ======  ===========================================================
 
@@ -47,6 +49,11 @@ such resource) and **422 when it is in the body** (``label_id: 9``: the request 
 something that cannot be). The same exception class, ``UnknownLabel`` or ``UnknownBox``, means both; the
 table says 404 and the routes with such numbers in their bodies turn it into a 422 (the expert API does it
 where the body is read).
+
+``not_found`` is the code of a routing 404 (an address that is no route) and also of ``UnknownExport``, a file that is
+none of the project's exports (``admin_api.py``): both say "there is nothing at this address". ``export_failed`` is a
+500 with a code of its own because it is not a bug: the folder of the exports cannot be written (the permissions of
+``./exports`` on the host, a full disk), the admin can fix it, and the page says so in words.
 
 Two codes serve two kinds of thing, and say which by the route they come from: ``exists`` is a label with that name
 (expert API) or a project with that name (admin API), and ``in_use`` is a label that annotations use or a project
@@ -70,11 +77,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from annotator.application.errors import (
     CropTooLarge,
+    ExportFailed,
     ImageFileMissing,
     LabelTaken,
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    UnknownExport,
     UnreadableImage,
     UnsupportedImage,
 )
@@ -151,6 +160,7 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (UnknownBox, 404, "unknown_box", None),
     (UnknownLabel, 404, "unknown_label", None),
     (ImageFileMissing, 404, "file_missing", None),
+    (UnknownExport, 404, "not_found", None),
     # input that cannot be accepted
     (EmptyMask, 422, "empty_mask", None),
     (InvalidMask, 422, "invalid_mask", None),
@@ -175,6 +185,8 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (ProjectExists, 409, "exists", None),
     (ProjectHasWork, 409, "in_use", None),
     (ProjectProblems, 409, "project_problems", lambda error: {"report": error.report}),
+    # the disk said no to an export (the message has the system's words, and no path)
+    (ExportFailed, 500, "export_failed", None),
 )
 
 # The statuses that routing and the static files raise by themselves, with the codes they get.

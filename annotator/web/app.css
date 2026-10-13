@@ -1150,7 +1150,7 @@ input[type="range"] {
 /*
  * The admin page (web/admin/, js/admin/) is the same app seen from a computer, and uses the same pieces: the top bar,
  * cards, buttons, fields, sheets. These are the few it adds: a drop-down list (above, with the fields), a list of facts,
- * the report of a check, the queue order with its buttons, and a red button.
+ * the report of a check, the queue order with its buttons, a red button, and the export's check box and list of files.
  */
 
 .page-form {
@@ -1329,6 +1329,61 @@ input[type="range"] {
 /* A button that holds only a symbol (an arrow): as wide as it is high. */
 .btn-icon {
   padding: 0;
+}
+
+/* A check box with its words (the export's "include unfinished images"): the whole line is the target. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check input {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+/* Under the facts of an export (the sheet after one): where the file is. */
+.export-where {
+  margin: 12px 0 0;
+}
+
+/* The earlier exports of a project: one row for each file, with its name, its date and size, and its download. */
+.export-earlier {
+  margin: 24px 0 6px;
+}
+
+.export-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.export-name {
+  flex: 1 1 280px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.export-meta {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The button that deletes: the colour of a danger, but as quiet as the others until it is pressed. */

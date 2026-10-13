@@ -132,12 +132,12 @@ Good to know:
   again). The right passcode, with nobody else in line, is answered at once.
 - **The admin screen** (`http://localhost:8765/admin/`, in Portuguese or English: the PT / EN
   buttons) lists the projects with their numbers. Each project has its buttons on the list:
-  **Settings**, **Refresh**, **Archive** (or **Unarchive**) and **Delete**. Settings opens the
-  project's own screen, where its queue order is changed (it takes effect at once) and where the
-  same Refresh, Archive and Delete are. Delete is offered only while the project has no annotation
-  and no decision on a box (and asks first): archive a project that has, and the expert no longer
-  sees it. The sentences of the problems and warnings of a check or a refresh come from the
-  server, in English.
+  **Settings**, **Refresh**, **Export**, **Archive** (or **Unarchive**) and **Delete**. Settings
+  opens the project's own screen, where its queue order is changed (it takes effect at once) and
+  where the same Refresh, Export, Archive and Delete are. Delete is offered only while the project
+  has no annotation and no decision on a box (and asks first): archive a project that has, and the
+  expert no longer sees it. Export is described in "Exporting a training set". The sentences of the
+  problems and warnings of a check or a refresh come from the server, in English.
 - **New pictures in a project's folder** are seen after **Refresh**, on the admin screen.
 - **Keep the Mac awake** and plugged in while the expert works: if it sleeps, saves fail with "Sem
   conexão com o servidor". `caffeinate -i`, left running in a Terminal window, keeps it awake
@@ -236,8 +236,8 @@ docker compose start annotator
 | `backup` | back the database up into `backups/` and print the file's path |
 | `restore FILE [--yes]` | put a backup back in place of the database, after a backup of what is there (it asks you to type `RESTORE`, unless `--yes`) |
 
-`export`, `backup` and `restore` come with the next steps of the rebuild; until then they say
-"not available yet". Every command has `--help`:
+`backup` and `restore` come with the next step of the rebuild; until then they say "not
+available yet". Every command has `--help`:
 
 ```bash
 docker compose exec annotator python -m annotator --help
@@ -246,6 +246,99 @@ docker compose exec annotator python -m annotator --help
 A command that cannot do its work says why in one line, and ends with status 1 when it was
 refused (a project that does not exist, say) or 2 when the program could not start (a setting
 that is missing or wrong, or a database that does not answer).
+
+## Exporting a training set
+
+The training study does not read the database. It reads one **COCO JSON file**, the format that
+`pycocotools` and the segmentation libraries know, made from a project's annotations. Make one
+whenever a training set is wanted; the expert can go on working meanwhile.
+
+**On the admin screen:**
+
+- On the list, a project's **Export** button makes the file at once, with the usual scope (the
+  images that are done), and a sheet says what it made, with a link that downloads it.
+- On the project's own screen (**Settings**), the card **Export for training (COCO)** has the check
+  box **Include unfinished images**, the **Export** button and the list of the project's earlier
+  exports, newest first, each with a link that downloads it.
+
+**On the command line**, which prints the path of the file and nothing else:
+
+```bash
+docker compose exec annotator python -m annotator export CariesXrays
+docker compose exec annotator python -m annotator export CariesXrays --include-unfinished
+```
+
+**Which images.** By default only the images that are `done` (the training study uses no others).
+With **Include unfinished images** (`--include-unfinished`) every image of the project is in the
+file, each with its status. Either way the annotations are the current version of each one that
+was not deleted, and the labels (`categories`) are all of the project's, used or not.
+
+**Where the file is.** `exports/<project>/<project>-coco-<YYYYmmdd-HHMMSS>Z.json` in the
+repository folder, the time in UTC, for example
+`exports/CariesXrays/CariesXrays-coco-20261020-101500Z.json`. (Inside the container the folder is
+`/app/exports`, and that is the path the command prints; it is the same folder.) The training config
+names that exact file.
+
+- **Nothing is overwritten, and the program deletes nothing.** Two exports in the same second get
+  `-2`, `-3`... after the time. Throw old files away yourself when you no longer need them: a
+  result stays traceable to the file it was trained on for as long as that file is kept.
+- **One moment.** The file shows the project as it was when the export began, even if the expert
+  saved drawings while it ran. An image is not "done" in one part of the file and "in progress" in
+  another.
+- **Whole, or not there.** The file is written under a hidden temporary name and then renamed, so a
+  file with an export's name is always complete. If the folder cannot be written, the export says
+  so with the system's reason (`Permission denied`, `No space left on device`) and leaves nothing
+  behind.
+- **Private.** `exports/` is not committed (`.gitignore`): it holds data derived from patients.
+
+**What is in it.** The standard COCO keys, plus fields that standard tools ignore (spec 8.1 lists
+them all). In short:
+
+```json
+{
+  "info": {"description": "CariesXrays expert annotations", "version": "1",
+           "date_created": "2026-10-20T10:15:00.000+00:00", "project": "CariesXrays",
+           "images_dir": "cariesxrays/images", "scope": "finished"},
+  "licenses": [],
+  "categories": [{"id": 1, "name": "Cárie", "supercategory": "", "color": "#e6194b"}],
+  "images": [{"id": 17, "file_name": "000001.png", "width": 1976, "height": 976, "image_key": "000001",
+              "status": "done", "queue_group": "test_expert_priority", "annotator": "pai",
+              "done_at": "2026-10-19T17:02:11.000+00:00", "active_seconds": 312.5,
+              "reference_boxes": [{"box_id": "000001_b00", "bbox": [50, 50, 50, 50],
+                                   "linked_annotations": [42], "wrong_box": false, "reason": null}]}],
+  "annotations": [{"id": 42, "image_id": 17, "category_id": 1,
+                   "segmentation": {"size": [976, 1976], "counts": "..."},
+                   "area": 1600, "bbox": [50, 50, 40, 40], "iscrowd": 0,
+                   "attributes": {"unsure": false, "source": "box", "linked_boxes": ["000001_b00"],
+                                  "annotator": "pai", "version": 3, "active_seconds": 41.2,
+                                  "created_at": "...", "updated_at": "..."}}]
+}
+```
+
+- **Numbers are the database's.** `images[].id`, `annotations[].id` and `categories[].id` (the
+  label's number) are the same in every export of a project. Each list is sorted by `id`.
+- **Boxes are `[x, y, width, height]`**, as COCO writes them (the annotator's own API says
+  `[x0, y0, x1, y1]`). `file_name` is relative to `info.images_dir`, which is relative to `data/`.
+- **Masks are exact.** `segmentation` is run-length coded by `pycocotools`, so a hole in a lesion
+  is a hole and every pixel is kept. `area` is the number of pixels drawn.
+- **`reference_boxes`** are the boxes of the image with what the expert said of each: `wrong_box`
+  and `reason` come from his latest decision, and `linked_annotations` are the annotations (not
+  deleted) that cover the box. `attributes.source` is `box`, `expert_added` (a lesion the boxes
+  missed) or `null` (a project without boxes).
+
+To look at a file with the library the training study uses:
+
+```python
+from pycocotools.coco import COCO
+
+coco = COCO("exports/CariesXrays/CariesXrays-coco-20261020-101500Z.json")
+annotation = coco.dataset["annotations"][0]
+mask = coco.annToMask(annotation)      # 0 and 1, one row for each row of the image
+```
+
+If an export fails with `Permission denied` on Linux, the `exports` folder belongs to root (Docker
+makes a folder that does not exist, as root): `mkdir exports` and `sudo chown 1000 exports`, and
+export again. On a Mac with Docker Desktop this does not happen.
 
 ## Backups
 

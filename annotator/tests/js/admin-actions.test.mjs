@@ -2,8 +2,9 @@
  * Tests for web/js/admin/actions.js: what the admin can do to a project, which two screens offer (the list, on each
  * card, and the project's own screen) and which is therefore written once.
  *
- * The three requests (Refresh, Archive/Unarchive, Delete) are tested against a `fetch` that is a fake (helpers.mjs):
- * what is sent, with the JSON body that the admin's server insists on, and what comes back. `runAction`, which wraps
+ * The requests (Refresh, Archive/Unarchive, Delete, and the export's: make one, list them, the address of a download)
+ * are tested against a `fetch` that is a fake (helpers.mjs): what is sent, with the JSON body that the admin's server
+ * insists on, and what comes back. `runAction`, which wraps
  * a button's work (busy, a failure told, a stale screen read again), is given a button and a notice that are plain
  * objects, since all it does to them is set a few properties and call two methods. The elements that these pieces
  * draw are checked in a browser. Run the tests with `node --test annotator/tests/js/`.
@@ -23,6 +24,10 @@ import {
   archiveNotice,
   archiveProject,
   deleteProject,
+  exportDownloadPath,
+  exportNotice,
+  exportProject,
+  listExports,
   refreshProject,
   runAction,
 } from "../../web/js/admin/actions.js";
@@ -170,6 +175,123 @@ test("deleteProject lets the refusal of a project that has work through (409 in_
   context.after(net.restore);
 
   await assert.rejects(deleteProject("dev"), (error) => error.status === 409 && error.body.error === "in_use");
+});
+
+// --------------------------------------------------------------------------- exportProject
+
+test("exportProject asks for the export with a JSON body: include_unfinished, false unless told", async (context) => {
+  const answer = { file: "dev-coco-20261012-153000Z.json", images: 1, annotations: 2, bytes: 1893 };
+  const net = fakeFetch(() => jsonResponse(answer));
+  context.after(net.restore);
+
+  const made = await exportProject("dev");
+  const everything = await exportProject("dev", { includeUnfinished: true });
+
+  assert.deepEqual([made, everything], [answer, answer]);
+  for (const { url, init } of net.calls) {
+    assert.equal(url, "/api/admin/projects/dev/exports");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["Content-Type"], "application/json");          // the admin's server insists on it
+  }
+  assert.deepEqual(net.calls.map((call) => JSON.parse(call.init.body)),
+    [{ include_unfinished: false }, { include_unfinished: true }]);
+});
+
+test("exportProject encodes the project's name into the address and gives the abort signal to fetch", async (context) => {
+  const net = fakeFetch(() => jsonResponse({ file: "x", images: 0, annotations: 0, bytes: 1 }));
+  context.after(net.restore);
+  const controller = new AbortController();
+
+  await exportProject("Caries X/#?", { signal: controller.signal });
+
+  assert.equal(net.calls[0].url, "/api/admin/projects/Caries%20X%2F%23%3F/exports");
+  assert.equal(net.calls[0].init.signal, controller.signal);
+});
+
+test("exportProject lets a failure through, for the screen to tell in a line (disk said no, no such project)", async () => {
+  for (const [status, body] of [
+    [500, { error: "export_failed", message: "the export could not be written: Permission denied" }],
+    [404, { error: "unknown_project", message: "there is no project named 'dev'" }],
+    [422, { error: "invalid_request", message: "the request is not valid: body.include_unfinished" }],
+  ]) {
+    const net = fakeFetch(() => jsonResponse(body, status));
+    try {
+      await assert.rejects(exportProject("dev"), (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, status);
+        assert.equal(error.body.error, body.error);
+        return true;
+      }, `${status} ${body.error}`);
+    } finally {
+      net.restore();
+    }
+  }
+});
+
+test("exportProject lets a network that is down through, as an ApiError with status 0", async (context) => {
+  const net = fakeFetch(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  context.after(net.restore);
+
+  await assert.rejects(exportProject("dev"), (error) => error instanceof ApiError && error.status === 0);
+});
+
+// --------------------------------------------------------------------------- listExports, exportDownloadPath
+
+test("listExports reads the project's files with a GET, which has no body to say it is JSON", async (context) => {
+  const listed = [
+    { file: "dev-coco-20261012-153000Z-2.json", created_at: "2026-10-12T15:30:00.000+00:00", bytes: 2048 },
+    { file: "dev-coco-20261012-153000Z.json", created_at: "2026-10-12T15:30:00.000+00:00", bytes: 1893 },
+  ];
+  const net = fakeFetch(() => jsonResponse(listed));
+  context.after(net.restore);
+  const controller = new AbortController();
+
+  const answer = await listExports("dev", { signal: controller.signal });
+
+  assert.deepEqual(answer, listed);                                         // in the server's order: newest first
+  const { url, init } = net.calls[0];
+  assert.equal(url, "/api/admin/projects/dev/exports");
+  assert.equal(init.method, "GET");
+  assert.equal(init.body, undefined);
+  assert.equal(init.signal, controller.signal);
+});
+
+test("listExports writes the project's name into the address, encoded, and lets a failure through", async (context) => {
+  const net = fakeFetch(() => jsonResponse({ error: "export_failed", message: "the exports could not be read" }, 500));
+  context.after(net.restore);
+
+  await assert.rejects(listExports("Caries X"), (error) => error instanceof ApiError && error.status === 500);
+
+  assert.equal(net.calls[0].url, "/api/admin/projects/Caries%20X/exports");
+});
+
+test("exportDownloadPath is the address of one file, with the project and the file encoded", () => {
+  assert.equal(exportDownloadPath("dev", "dev-coco-20261012-153000Z.json"),
+    "/api/admin/projects/dev/exports/dev-coco-20261012-153000Z.json");
+  // Names of files are plain, but the address must be right for any text, as every address the page builds is.
+  assert.equal(exportDownloadPath("a b", "x/y?z#.json"), "/api/admin/projects/a%20b/exports/x%2Fy%3Fz%23.json");
+});
+
+// --------------------------------------------------------------------------- exportNotice
+
+test("exportNotice says what the export made, with the counts and the size, in both languages", (context) => {
+  context.after(() => setLang("pt"));
+  const made = { file: "dev-coco-20261012-153000Z.json", images: 250, annotations: 412, bytes: 1_893_224 };
+
+  setLang("pt");
+  const portuguese = exportNotice(made);
+  setLang("en");
+  const english = exportNotice(made);
+
+  for (const text of [portuguese, english]) {
+    assert.ok(text.includes("250") && text.includes("412") && text.includes("1.9 MB"), text);
+    assert.doesNotMatch(text, /[{}]/, text);                                // every placeholder was filled
+  }
+  assert.match(portuguese, /Exportação/);
+  assert.match(english, /Export/);
+  assert.notEqual(portuguese, english);
 });
 
 // --------------------------------------------------------------------------- runAction

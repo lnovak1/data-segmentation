@@ -17,9 +17,10 @@ and two of this module::
 
 What is checked is what the admin screen counts on, in the order of the spec (section 7.2): the folders it offers,
 the check that writes nothing, the creation, the change of the queue order and the archiving, the refresh, the
-deletion, who may ask, and the rule that every write is JSON. The checks of the project set-up itself (every
-problem a request can have, every line of a report) are the use cases' (``test_application_projects.py``); here a
-request is made only to see how a route turns one into its answer.
+deletion, who may ask, and the rule that every write is JSON. (The export's three routes have a file of their
+own, ``test_web_admin_export.py``; here they are only part of the lists of all the routes.) The checks of the
+project set-up itself (every problem a request can have, every line of a report) are the use cases'
+(``test_application_projects.py``); here a request is made only to see how a route turns one into its answer.
 
 **A path outside the data root is told in two ways.** In the form, a path is part of a request that is *checked*: the
 use case lists every problem of the request in the report (200 for the check, 409 ``project_problems`` for the
@@ -120,7 +121,7 @@ def names(browser) -> list[str]:
 
 def test_the_router_has_the_routes_of_the_spec_and_no_others():
     # The admin page was written against these addresses (spec 7.2). The login is the app's own route, and the
-    # exports and the backups come with their own steps. (A router adds its prefix to the path it reports.)
+    # backups come with their own step. (A router adds its prefix to the path it reports.)
     from annotator.interfaces.web import admin_api
 
     routes = {(method, route.path) for route in admin_api.router.routes for method in route.methods}
@@ -133,6 +134,9 @@ def test_the_router_has_the_routes_of_the_spec_and_no_others():
         ("PATCH", "/admin/projects/{project}"),
         ("POST", "/admin/projects/{project}/refresh"),
         ("DELETE", "/admin/projects/{project}"),
+        ("POST", "/admin/projects/{project}/exports"),
+        ("GET", "/admin/projects/{project}/exports"),
+        ("GET", "/admin/projects/{project}/exports/{file}"),
     }
 
 
@@ -144,7 +148,7 @@ def test_every_body_that_the_admin_api_reads_refuses_a_nul_and_is_strict():
     bodies = [value for value in vars(admin_api).values()
               if isinstance(value, type) and issubclass(value, RequestBody) and value.__module__ == admin_api.__name__]
 
-    assert {body.__name__ for body in bodies} == {"ProjectBody", "ProjectPatch"}
+    assert {body.__name__ for body in bodies} == {"ProjectBody", "ProjectPatch", "ExportBody"}
     assert all(body.model_config.get("strict") is True for body in bodies)
 
 
@@ -624,7 +628,9 @@ def test_a_nul_in_a_body_is_422_and_nothing_is_kept(admin, route, body, field):
 
 # Every route of the admin API, each as a request that would do something if it were let through.
 ALL_ROUTES = [("GET", "/data"), ("GET", "/projects"), ("POST", "/projects/check"), ("POST", "/projects"),
-              ("PATCH", "/projects/tiny"), ("POST", "/projects/tiny/refresh"), ("DELETE", "/projects/tiny")]
+              ("PATCH", "/projects/tiny"), ("POST", "/projects/tiny/refresh"), ("DELETE", "/projects/tiny"),
+              ("POST", "/projects/tiny/exports"), ("GET", "/projects/tiny/exports"),
+              ("GET", "/projects/tiny/exports/tiny-coco-20261012-153000Z.json")]
 WRITES = [(method, path) for method, path in ALL_ROUTES if method != "GET"]
 
 

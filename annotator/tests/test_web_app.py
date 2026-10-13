@@ -42,6 +42,7 @@ import dataclasses
 import hmac
 import json
 import time
+import typing
 import warnings
 from collections.abc import Callable
 from http.cookies import SimpleCookie
@@ -66,14 +67,17 @@ with warnings.catch_warnings():
 from annotator.application.errors import (
     ApplicationError,
     CropTooLarge,
+    ExportFailed,
     ImageFileMissing,
     LabelTaken,
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    UnknownExport,
     UnreadableImage,
     UnsupportedImage,
 )
+from annotator.application.export import Exports
 from annotator.application.services import Services
 from annotator.domain.errors import (
     DomainError,
@@ -175,6 +179,11 @@ MISTAKES = [
     ("project_has_work", ProjectHasWork, 409, "in_use", {}),
     ("project_problems", lambda: ProjectProblems(PROBLEMS_REPORT), 409, "project_problems",
      {"report": PROBLEMS_REPORT}),
+    # the export's: a file that is not one of the project's exports (the generic "not_found" of a missing thing),
+    # and a folder that cannot be written (a failure of the server's disk, with the system's words)
+    ("unknown_export", lambda: UnknownExport("tiny", "x.json"), 404, "not_found", {}),
+    ("export_failed", lambda: ExportFailed("the export could not be written: Permission denied"), 500,
+     "export_failed", {}),
 ]
 MAKE_MISTAKE = {name: make for name, make, *_ in MISTAKES}
 
@@ -414,8 +423,14 @@ def test_services_hold_the_four_use_cases_and_the_health_question(services, heal
     assert services.is_healthy() is True
     health.answers = False
     assert services.is_healthy() is False
-    # The export and the backups come with later steps of the rebuild: until then there is none.
+    # A Services made without them has no export and no backups. (The composition root wires the export,
+    # ``bootstrap.build_services``: ``test_infrastructure_coco.py`` runs it. The backups come with a later step.)
     assert services.exports is None and services.backups is None
+
+
+def test_the_export_use_case_is_typed_in_the_services():
+    # ``exports`` is the export's use case or nothing; ``backups`` waits for its step of the rebuild.
+    assert typing.get_type_hints(Services)["exports"] == Exports | None
 
 
 def test_the_health_question_cannot_be_forgotten(services):

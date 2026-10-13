@@ -22,6 +22,8 @@ client::
         CropTooLarge       a drawing is larger than the display image it was drawn on
         LabelTaken         a label with that name exists (a view of the label, for the screen)
         LabelTooSimilar    the name is close to existing labels (views of them, for the screen)
+        ExportFailed       an export could not be written or listed: the disk said no (carries its words)
+        UnknownExport      a file that is not one of a project's exports
 
 The later steps of the rebuild add more.
 
@@ -138,3 +140,30 @@ class LabelTooSimilar(ApplicationError):
         names = ", ".join(repr(candidate["name"]) for candidate in candidates)
         super().__init__(f"the name is very close to the existing label(s) {names}")
         self.candidates = candidates
+
+
+class ExportFailed(ApplicationError):
+    """An export could not be written, or the folder of the exports could not be read: the disk said no.
+
+    A folder that cannot be written (the permissions of ``./exports`` on the host), a disk that is full, a file
+    that cannot be put in place. The message is a sentence for a person and ends with the operating system's own
+    reason, without the path it repeats: ``the export could not be written: Permission denied``. Whatever was made
+    on the way has been removed, so a failed export leaves nothing behind. The database is never touched by an
+    export, so nothing there needs undoing.
+    """
+
+    default_message = "the export could not be written"
+
+
+class UnknownExport(ApplicationError):
+    """A file that is not one of the project's exports: its name is not an export's, or no such file is in the
+    project's folder.
+
+    ``project`` and ``file`` are what was asked for. The name is quoted in the message as it came (it came from an
+    address, and may be anything); no path of this computer is ever in it.
+    """
+
+    def __init__(self, project: str, file: str):
+        super().__init__(f"there is no export named {file!r} among the exports of the project {project!r}")
+        self.project = project
+        self.file = file

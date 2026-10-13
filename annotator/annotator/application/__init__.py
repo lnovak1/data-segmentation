@@ -13,9 +13,10 @@ aggregates it needs, calls their methods and saves them::
         work.commit()
 
 The use cases come in two kinds. The admin's is project set-up, which checks, creates, changes, refreshes
-and deletes projects (``projects.py``). The expert's is everything the iPad does, on labels, images and
-annotations (``labels.py``, ``work.py`` and ``annotating.py``; the rules those three share are in
-``expert.py``). The next steps of the rebuild add the export and the backups.
+and deletes projects (``projects.py``), and the export of a project's annotations as a COCO file
+(``export.py``). The expert's is everything the iPad does, on labels, images and annotations (``labels.py``,
+``work.py`` and ``annotating.py``; the rules those three share are in ``expert.py``). The next step of the
+rebuild adds the backups.
 
 Ports: asking without knowing who answers
 -----------------------------------------
@@ -58,13 +59,16 @@ two families, so that the web interface keeps one table of answers for each.
 What is here so far::
 
     ports.py     the repositories, the unit of work, the read queries, the data folder, the clock, the
-                 display images and the mask codec, as Protocols, and the small frozen dataclasses that
-                 travel through them (NewImage, NewBox, RegisteredImage, ImageFile, FolderScan)
+                 display images, the mask codec and the export's reader, builder and store, as Protocols,
+                 and the small frozen dataclasses that travel through them (NewImage, NewBox, RegisteredImage,
+                 ImageFile, FolderScan, and the export's ExportBox, ExportImage, ExportAnnotation, ExportSnapshot)
     errors.py    ApplicationError and its subclasses (ProjectProblems, ProjectBroken, ImageFileMissing,
-                 UnreadableImage, UnsupportedImage, CropTooLarge, LabelTaken, LabelTooSimilar)
+                 UnreadableImage, UnsupportedImage, CropTooLarge, LabelTaken, LabelTooSimilar, ExportFailed,
+                 UnknownExport)
     views.py     format_time, the JSON time format, the views of project set-up, and the views of the
                  expert's work (a label, an annotation, a box, an image)
     projects.py  ProjectSetup, the use cases that check, create, update, refresh and delete projects
+    export.py    Exports, the use cases that write a project's COCO file, list the files and find one
     expert.py    find_project, and the rules every use case of the expert's work follows: finding the
                  project, the lock, one unit of work, errors
     labels.py    LabelService, the labels of a project: list, create, rename, delete
@@ -72,6 +76,6 @@ What is here so far::
                  and picture, and its status (open, skip, finish, heartbeat)
     annotating.py
                  Annotating, the drawings: create, update, delete, links, mask, and the verdicts on boxes
-    services.py  Services, the four use cases above and the health question in one object, which is
+    services.py  Services, the use cases above and the health question in one object, which is
                  what the interfaces are given (the web app is made from it)
 """

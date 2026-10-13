@@ -18,11 +18,13 @@ from annotator.application import errors
 from annotator.application.errors import (
     ApplicationError,
     CropTooLarge,
+    ExportFailed,
     ImageFileMissing,
     LabelTaken,
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    UnknownExport,
     UnreadableImage,
     UnsupportedImage,
 )
@@ -41,6 +43,7 @@ def every_error():
         ProjectProblems(REPORT), ProjectBroken("tiny", "the images folder cannot be read"),
         ImageFileMissing("tiny/images/img_a.png"), UnreadableImage(), UnsupportedImage(),
         CropTooLarge(), LabelTaken(CARIES), LabelTooSimilar([CARIES, CARIE]),
+        ExportFailed(), UnknownExport("tiny", "x.json"),
     ]
 
 
@@ -69,6 +72,8 @@ def test_errors_that_name_something_carry_it():
     assert ImageFileMissing("tiny/images/img_a.png").path == "tiny/images/img_a.png"
     assert LabelTaken(CARIES).label is CARIES
     assert LabelTooSimilar([CARIES, CARIE]).candidates == [CARIES, CARIE]
+    unknown = UnknownExport("tiny", "../x")
+    assert (unknown.project, unknown.file) == ("tiny", "../x")
 
 
 def test_the_messages_name_what_they_are_about():
@@ -79,6 +84,8 @@ def test_the_messages_name_what_they_are_about():
     assert str(LabelTaken(CARIES)) == "the label 'caries' already exists"
     assert str(LabelTooSimilar([CARIES, CARIE])) == (
         "the name is very close to the existing label(s) 'caries', 'carie'")
+    assert str(UnknownExport("tiny", "x.json")) == (
+        "there is no export named 'x.json' among the exports of the project 'tiny'")
 
 
 def test_project_problems_says_how_many_problems_and_shows_the_first_few():
@@ -95,10 +102,12 @@ def test_an_error_without_a_message_says_which_problem_it_is_about():
     assert "PNG" in str(UnreadableImage()) and "JPEG" in str(UnreadableImage())
     assert "8-bit" in str(UnsupportedImage())
     assert "display image" in str(CropTooLarge())
+    assert str(ExportFailed()) == "the export could not be written"
     assert str(ApplicationError()) == "the request could not be carried out"
 
 
 def test_a_message_given_when_raising_replaces_the_general_one():
     assert str(CropTooLarge("the drawing is 5000 x 100 pixels, larger than the display image")) == (
         "the drawing is 5000 x 100 pixels, larger than the display image")
+    assert str(ExportFailed("the export could not be written: Permission denied")).endswith("Permission denied")
     assert str(UnsupportedImage("deep.png has 16 bits per pixel")) == "deep.png has 16 bits per pixel"

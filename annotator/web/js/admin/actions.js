@@ -1,25 +1,32 @@
 /**
  * actions.js: what the admin can do to a project, and the small pieces that go with doing it.
  *
- * Refresh, Archive/Unarchive and Delete are offered in two places: on each project's card of the list (projects.js) and
- * on the project's own screen (project.js). They are the same actions, so they are written once, here, and both screens
- * use this module. The two cannot come to differ in what a button sends, or in what it does when the server says no.
- * What differs is only where the answer is shown, and that is each screen's own:
+ * Refresh, Export, Archive/Unarchive and Delete are offered in two places: on each project's card of the list
+ * (projects.js) and on the project's own screen (project.js). They are the same actions, so they are written once,
+ * here, and both screens use this module. The two cannot come to differ in what a button sends, or in what it does
+ * when the server says no. What differs is only where the answer is shown, and that is each screen's own:
  *
  *     refreshProject(name)             POST .../refresh   -> {done: {added, missing, requeued, problems}}
  *                                                            or {failed, lines}: a queue file that cannot be read
+ *     exportProject(name, options)     POST .../exports   -> {file, images, annotations, bytes}
+ *     listExports(name)                GET  .../exports   -> [{file, created_at, bytes}], newest first
+ *     exportDownloadPath(name, file)   the address of one export (a link: the browser saves it)
  *     archiveProject(name, archived)   PATCH {archived}   -> the project's summary
  *     deleteProject(name)              DELETE             -> the project as it was
  *     runAction(button, work, ...)     what a button does around a request: busy, a failure told, a stale screen
  *     confirmDelete(host, name, ok)    the sheet that asks before a delete
  *     noticeLine()                     the line at the top of a screen: what was done, or (red) what went wrong
  *     refreshResult(outcome)           what a refresh answered, drawn (showRefreshOutcome: in a sheet)
+ *     exportResult(name, result)       what an export made, drawn (showExportOutcome: in a sheet, with its download)
+ *     downloadLink(name, file)         the link that saves one export
  *     sentenceList(sentences)          the server's sentences (in English), as a list that can be copied
  *     archiveNotice(summary)           "Project “dev” archived."
+ *     exportNotice(result)             "Export ready: 250 images and 412 annotations (1.9 MB)."
  *
  * Which buttons a project has, and when, is logic.js's (`projectActions`); this module is what they do.
  *
  * Every write sends a JSON body, `{}` when it has nothing to say: the admin's server refuses any other with 415 (api.js).
+ * The export's says what it is asked: `{include_unfinished}` (logic.js: `exportBody`).
  *
  * **A refresh that is refused has something to say.** When the queue file cannot be read, the server answers 409
  * `project_problems` with the report of what is wrong. That *is* the answer of that refresh, for the admin to read and
@@ -31,6 +38,12 @@
  * says 409 to a Delete. A 409 (or a 404: the project is gone) means that what the screen shows is not what is, so
  * `runAction` reads it again before it says so, and the card that offered Delete does not any more.
  *
+ * **An export is a file, and a file is a link.** The server sends an export as an attachment (`Content-Disposition`),
+ * so the way to save one is a plain link to its address, with the `download` attribute: the browser sends the admin's
+ * cookie as it does with every request to this site, and saves what comes. There is no `fetch` of the file, which would
+ * hold all of it in the page's memory. The links are drawn by `downloadLink`, so that the sheet after an export and the
+ * list of earlier ones are the same link.
+ *
  * Like the other modules of the page, this one touches the browser only inside its functions, never when it is loaded,
  * so that Node can load it for the tests.
  */
@@ -38,7 +51,7 @@
 import { api, apiPath } from "../api.js";
 import { t } from "../i18n.js";
 import { el, sheetFrame, showSheet } from "../ui.js";
-import { adminErrorText } from "./logic.js";
+import { adminErrorText, exportBody, formatBytes } from "./logic.js";
 
 // --------------------------------------------------------------------------- the requests
 
@@ -60,6 +73,47 @@ export async function refreshProject(name, { signal } = {}) {
     if (!report) throw error;
     return { failed: adminErrorText(error), lines: report.problems };
   }
+}
+
+/**
+ * Write the project's annotations as a new COCO file (`POST /api/admin/projects/{p}/exports`).
+ *
+ * The server reads the database as it was at one moment, so this can be asked while the expert works, and it never
+ * overwrites an earlier export: every call makes a file of its own.
+ *
+ * @param {string} name
+ * @param {{includeUnfinished?: boolean, signal?: AbortSignal}} [options] `includeUnfinished` puts every image of the
+ *   project in the file, each with its status; left out, only the images that are done are
+ * @returns {Promise<{file: string, images: number, annotations: number, bytes: number}>} the new file's name (not a
+ *   path), how many images and annotations it holds, and its size
+ * @throws {import("../api.js").ApiError} when it fails; 500 `export_failed` is a folder the server cannot write
+ */
+export function exportProject(name, { includeUnfinished = false, signal } = {}) {
+  return api(apiPath("admin", "projects", name, "exports"),
+    { method: "POST", json: exportBody(includeUnfinished), signal });
+}
+
+/**
+ * The project's earlier exports, newest first (`GET /api/admin/projects/{p}/exports`).
+ *
+ * @param {string} name
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{file: string, created_at: string, bytes: number}[]>} `created_at` is the second in the file's
+ *   name, as a JSON time
+ */
+export function listExports(name, { signal } = {}) {
+  return api(apiPath("admin", "projects", name, "exports"), { signal });
+}
+
+/**
+ * The address that downloads one export: `GET /api/admin/projects/{p}/exports/{file}`. Both parts are encoded.
+ *
+ * @param {string} name the project
+ * @param {string} file the name of the export, as `exportProject` and `listExports` give it
+ * @returns {string}
+ */
+export function exportDownloadPath(name, file) {
+  return apiPath("admin", "projects", name, "exports", file);
 }
 
 /**
@@ -95,6 +149,19 @@ export function archiveNotice(summary) {
   return summary.archived
     ? t("admin.project.nowArchived", { name: summary.name })
     : t("admin.project.nowActive", { name: summary.name });
+}
+
+/**
+ * The line that says what an export made, in the current language:
+ * "Export ready: 250 images and 412 annotations (1.9 MB)."
+ *
+ * @param {{images: number, annotations: number, bytes: number}} result as `exportProject` gives it
+ * @returns {string}
+ */
+export function exportNotice(result) {
+  return t("admin.export.done", {
+    images: result.images, annotations: result.annotations, size: formatBytes(result.bytes),
+  });
 }
 
 // --------------------------------------------------------------------------- doing it
@@ -224,6 +291,62 @@ export function showRefreshOutcome(host, name, outcome) {
     el("div", { class: "actions" }, close));
   close.addEventListener("click", sheet.close);
   close.focus();
+}
+
+// --------------------------------------------------------------------------- showing what an export made
+
+/**
+ * The link that downloads one export: a button-shaped link to the file's address, which the browser saves.
+ *
+ * @param {string} name the project
+ * @param {string} file the name of the export
+ * @param {string} [className] the link's classes ("btn" by default; "btn btn-primary" for the one that matters most)
+ * @returns {HTMLElement}
+ */
+export function downloadLink(name, file, className = "btn") {
+  return el("a", {
+    class: className,
+    href: exportDownloadPath(name, file),
+    download: file,
+    "aria-label": t("admin.export.downloadOf", { file }),
+  }, t("admin.export.download"));
+}
+
+/**
+ * What an export made, drawn: the file's name, how many images and annotations it holds, its size, and where it is.
+ *
+ * @param {string} name the project
+ * @param {{file: string, images: number, annotations: number, bytes: number}} result as `exportProject` gives it
+ * @returns {HTMLElement}
+ */
+export function exportResult(name, result) {
+  return el("div", { class: "report", role: "status" },
+    el("dl", { class: "facts" },
+      el("dt", {}, t("admin.export.file")), el("dd", { class: "selectable" }, result.file),
+      el("dt", {}, t("admin.export.images")), el("dd", {}, String(result.images)),
+      el("dt", {}, t("admin.facts.annotations")), el("dd", {}, String(result.annotations)),
+      el("dt", {}, t("admin.export.size")), el("dd", {}, formatBytes(result.bytes))),
+    el("p", { class: "muted small selectable export-where" }, t("admin.export.where", { name })));
+}
+
+/**
+ * What an export made, in a sheet over the screen (the list has no card of its own for it, as the project's screen
+ * has), with the link that downloads it, which has the focus, and a Close button.
+ *
+ * @param {HTMLElement} host where to put the sheet: the screen's root
+ * @param {string} name the project's name
+ * @param {{file: string, images: number, annotations: number, bytes: number}} result as `exportProject` gives it
+ * @param {{note?: string}} [options] `note` is a sentence under the facts: what the export left out
+ */
+export function showExportOutcome(host, name, result, { note } = {}) {
+  const close = el("button", { class: "btn", type: "button" }, t("admin.close"));
+  const download = downloadLink(name, result.file, "btn btn-primary");
+  const sheet = sheetFrame(host, { title: t("admin.projects.exportOf", { name }), className: "sheet-report" },
+    exportResult(name, result),
+    note ? el("p", { class: "muted small" }, note) : null,
+    el("div", { class: "actions" }, close, download));
+  close.addEventListener("click", sheet.close);
+  download.focus();
 }
 
 /**

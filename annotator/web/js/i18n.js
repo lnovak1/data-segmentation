@@ -250,11 +250,13 @@ export const STRINGS = {
     "admin.projects.emptyHint": "Crie o primeiro: escolha a pasta de imagens e, se houver, o arquivo de caixas e o de fila.",
     "admin.projects.settings": "Configurações",
     "admin.projects.refresh": "Atualizar",
+    "admin.projects.export": "Exportar",
     "admin.projects.archive": "Arquivar",
     "admin.projects.unarchive": "Desarquivar",
     "admin.projects.delete": "Excluir",
     "admin.projects.actionOn": "{action}: {name}",
     "admin.projects.refreshOf": "Atualização de “{name}”",
+    "admin.projects.exportOf": "Exportação de “{name}”",
     "admin.projects.nowDeleted": "Projeto “{name}” excluído.",
 
     // admin: the new-project form
@@ -329,6 +331,25 @@ export const STRINGS = {
     "admin.project.deleteText": "Não dá para desfazer. Os arquivos da pasta de dados não são tocados.",
     "admin.project.deleteConfirm": "Excluir",
 
+    // admin: the export of a project's annotations as a COCO file (js/admin/project.js, and the Export button of the list)
+    "admin.export.title": "Exportar para o treino (COCO)",
+    "admin.export.help": "Grava um arquivo COCO JSON com as anotações do especialista na pasta exports/ do computador. É uma fotografia de um único momento, então pode ser feita com o especialista trabalhando. O programa nunca sobrescreve nem apaga uma exportação: o treino aponta para o arquivo exato.",
+    "admin.export.includeUnfinished": "Incluir imagens não concluídas",
+    "admin.export.scopeFinished": "Serão exportadas as imagens concluídas: {done} de {total}.",
+    "admin.export.scopeAll": "Serão exportadas todas as {total} imagens, cada uma com o seu estado (concluída, em andamento, pulada ou a fazer).",
+    "admin.export.button": "Exportar",
+    "admin.export.exporting": "Exportando…",
+    "admin.export.done": "Exportação pronta: {images} imagens e {annotations} anotações ({size}).",
+    "admin.export.file": "Arquivo",
+    "admin.export.images": "Imagens",
+    "admin.export.size": "Tamanho",
+    "admin.export.where": "O arquivo está em exports/{name}/, no computador.",
+    "admin.export.finishedOnly": "Só as imagens concluídas foram exportadas. Para incluir as outras, use a tela do projeto (Configurações).",
+    "admin.export.earlier": "Exportações anteriores",
+    "admin.export.none": "Nenhuma exportação ainda.",
+    "admin.export.download": "Baixar",
+    "admin.export.downloadOf": "Baixar {file}",
+
     // admin: the sentences for the admin API's error codes (see adminErrorText in js/admin/logic.js)
     "admin.error.network": "O servidor não respondeu. Ele está rodando? Confira com: docker compose ps",
     "admin.error.exists": "Já existe um projeto com esse nome (maiúsculas e minúsculas contam como o mesmo nome).",
@@ -337,6 +358,8 @@ export const STRINGS = {
     "admin.error.invalid_path": "A pasta de imagens do projeto não pode ser lida: {message}",
     "admin.error.invalid_request": "O pedido não é válido: {message}",
     "admin.error.unsupported_media_type": "O servidor recusou o pedido: {message}",
+    "admin.error.export_failed": "A pasta de exportações não pôde ser usada. Detalhe do servidor: {message}",
+    "admin.error.not_found": "Não foi encontrado (atualize a tela): {message}",
   },
 
   en: {
@@ -559,11 +582,13 @@ export const STRINGS = {
     "admin.projects.emptyHint": "Make the first one: pick the images folder and, if there are any, the boxes file and the queue file.",
     "admin.projects.settings": "Settings",
     "admin.projects.refresh": "Refresh",
+    "admin.projects.export": "Export",
     "admin.projects.archive": "Archive",
     "admin.projects.unarchive": "Unarchive",
     "admin.projects.delete": "Delete",
     "admin.projects.actionOn": "{action}: {name}",
     "admin.projects.refreshOf": "Refresh of “{name}”",
+    "admin.projects.exportOf": "Export of “{name}”",
     "admin.projects.nowDeleted": "Project “{name}” deleted.",
 
     // admin: the new-project form
@@ -638,6 +663,25 @@ export const STRINGS = {
     "admin.project.deleteText": "This cannot be undone. The files of the data folder are not touched.",
     "admin.project.deleteConfirm": "Delete",
 
+    // admin: the export of a project's annotations as a COCO file (js/admin/project.js, and the Export button of the list)
+    "admin.export.title": "Export for training (COCO)",
+    "admin.export.help": "Writes a COCO JSON file with the expert's annotations into the computer's exports/ folder. It is a picture of a single moment, so it can be made while the expert works. The program never overwrites or deletes an export: the training points at the exact file.",
+    "admin.export.includeUnfinished": "Include unfinished images",
+    "admin.export.scopeFinished": "The finished images will be exported: {done} of {total}.",
+    "admin.export.scopeAll": "All {total} images will be exported, each with its status (done, in progress, skipped or to do).",
+    "admin.export.button": "Export",
+    "admin.export.exporting": "Exporting…",
+    "admin.export.done": "Export ready: {images} images and {annotations} annotations ({size}).",
+    "admin.export.file": "File",
+    "admin.export.images": "Images",
+    "admin.export.size": "Size",
+    "admin.export.where": "The file is in exports/{name}/, on the computer.",
+    "admin.export.finishedOnly": "Only the finished images were exported. To include the others, use the project's screen (Settings).",
+    "admin.export.earlier": "Earlier exports",
+    "admin.export.none": "No exports yet.",
+    "admin.export.download": "Download",
+    "admin.export.downloadOf": "Download {file}",
+
     // admin: the sentences for the admin API's error codes (see adminErrorText in js/admin/logic.js)
     "admin.error.network": "The server did not answer. Is it running? Check with: docker compose ps",
     "admin.error.exists": "A project with this name already exists (names that differ only in case are the same name).",
@@ -646,6 +690,8 @@ export const STRINGS = {
     "admin.error.invalid_path": "The project's images folder cannot be read: {message}",
     "admin.error.invalid_request": "The request is not valid: {message}",
     "admin.error.unsupported_media_type": "The server refused the request: {message}",
+    "admin.error.export_failed": "The exports folder could not be used. Server detail: {message}",
+    "admin.error.not_found": "Not found (refresh the screen): {message}",
   },
 };
 

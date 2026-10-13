@@ -11,6 +11,7 @@
  *     projectBody(fields)      the body of a "check" or "create" request, from what the form holds
  *     canCreate(report)        whether the report of a check allows Create: it has no problem
  *     projectActions(project)  the buttons of a project's card, in order, by name: ["settings", "refresh", ...]
+ *     exportBody(unfinished)   the body of an export request: {include_unfinished: false}
  *     formatBytes(n)           a size for a person to read: 1536 -> "1.5 KB"
  *     backupKind(file)         "auto", "manual" or "pre-restore", from the name of a backup file
  *     adminErrorText(error)    the sentence for a request that failed, in the admin's words
@@ -20,7 +21,7 @@
  *
  *     #/                       the projects list (also the answer to an address that is none of ours)
  *     #/new                    the new-project form
- *     #/project/<name>         one project: its settings, refresh, archive and delete
+ *     #/project/<name>         one project: its settings, refresh, export, archive and delete
  *     #/login                  the login (#/login?next=... says where to go afterwards)
  *
  * **Why `next`.** The admin's session ends 12 hours after the login, wherever the admin is. The first request after
@@ -158,27 +159,43 @@ export function canCreate(report) {
  * The buttons that a project has, in order, each by the name of what it does. The projects list shows them on every
  * card, and the project's own screen offers the same things, so what is shown, and when, is decided here, once:
  *
- *     projectActions({archived: false, can_delete: true})    // ["settings", "refresh", "archive", "delete"]
- *     projectActions({archived: true, can_delete: false})    // ["settings", "refresh", "unarchive"]
+ *     projectActions({archived: false, can_delete: true})    // ["settings", "refresh", "export", "archive", "delete"]
+ *     projectActions({archived: true, can_delete: false})    // ["settings", "refresh", "export", "unarchive"]
  *
  * An archived project is offered "unarchive" and a live one "archive", never both. "delete" is there only when the
  * project may be deleted (`can_delete` of its summary: no annotation, not even a deleted one, and no verdict on a box),
- * so that nobody is offered what the server will refuse. A summary that does not say is read as the plain case: not
- * archived, not to be deleted. (The export of a project's annotations comes between "refresh" and "archive".)
+ * so that nobody is offered what the server will refuse. "export" is always there, an archived project's too: archiving
+ * only hides the project from the expert, and a study that is over is archived and then exported. A summary that does
+ * not say is read as the plain case: not archived, not to be deleted.
  *
  * Each name needs its button in `BUTTONS` of projects.js, which draws them, and a test reads that file to see that
  * none is missing.
  *
  * @param {{archived?: boolean | null, can_delete?: boolean | null}} project as the server gives it
- * @returns {("settings" | "refresh" | "archive" | "unarchive" | "delete")[]}
+ * @returns {("settings" | "refresh" | "export" | "archive" | "unarchive" | "delete")[]}
  */
 export function projectActions(project) {
   return [
     "settings",
     "refresh",
+    "export",
     project.archived ? "unarchive" : "archive",
     ...(project.can_delete ? ["delete"] : []),
   ];
+}
+
+/**
+ * The body of a request to export a project (`POST /api/admin/projects/{p}/exports`): `{include_unfinished}`.
+ *
+ * The server's bodies are strict, so the field is always a real boolean: `true` only for `true` itself, and `false`
+ * for anything else, so that a value a bug left undefined, or the text "true", can never export more than was asked.
+ * `false` is the default scope, the images that are done; `true` puts every image of the project in the file.
+ *
+ * @param {unknown} [includeUnfinished] the checkbox: "include unfinished images"
+ * @returns {{include_unfinished: boolean}}
+ */
+export function exportBody(includeUnfinished) {
+  return { include_unfinished: includeUnfinished === true };
 }
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"];

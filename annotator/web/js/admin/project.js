@@ -4,6 +4,8 @@
  *     GET    /api/admin/projects              [summary]   (the project is found in the list by its name)
  *     PATCH  /api/admin/projects/{p}          {queue_order?, archived?} -> the summary
  *     POST   /api/admin/projects/{p}/refresh  {} -> {added, missing, requeued, problems}
+ *     POST   /api/admin/projects/{p}/exports  {include_unfinished} -> {file, images, annotations, bytes}
+ *     GET    /api/admin/projects/{p}/exports  [{file, created_at, bytes}], newest first
  *     DELETE /api/admin/projects/{p}          {} -> the project as it was
  *
  * (Every write sends a JSON body, `{}` when it has nothing to say: the admin's server refuses any other. See api.js.)
@@ -20,6 +22,13 @@
  *    has gone are flagged (they stay, with their work, in case the file comes back), the queue is worked out again.
  *    The answer says how many of each, and which files were skipped and why. Those sentences are the server's, in
  *    English, and are shown as they are under a heading in the admin's language.
+ *  - **Export**: writes the project's annotations as one COCO file, for the training study to read (spec 8.1). The
+ *    checkbox "include unfinished images" says which images: the ones that are done (the default, and what the
+ *    training uses) or every image, each with its status. A line under it says how many that is, from the summary on
+ *    the screen. The list below is the project's earlier exports, newest first, each with its date, its size and a link
+ *    that downloads it. An export is a picture of one moment, so it can be made while the expert works, and it is a new
+ *    file every time: nothing overwrites an earlier one, and the program never deletes any. The card on the list
+ *    (projects.js) makes the default export in one tap; the choice of the checkbox is here.
  *  - **Archive / Unarchive**: an archived project is hidden from the expert and loses nothing.
  *  - **Delete**: only while the project has no annotation and no decision on a box (`projectActions` has "delete" for
  *    it); the button is not even shown otherwise, and the card says why. Asked first, in a sheet. The server checks
@@ -32,13 +41,13 @@
  * Whatever is done, the screen shows what the server answered: the summary that comes back replaces the one it had.
  * A failure is a red line at the top, in the admin's words (`adminErrorText`).
  *
- * **For the steps that add to this screen** (the export of the project's annotations, ...): a card is a function that
- * returns an element, and `draw` lists them. Add the function and its place in `draw`.
+ * **For the steps that add to this screen** (the backups, ...): a card is a function that returns an element, and
+ * `draw` lists them. Add the function and its place in `draw`. (The export's card, `exportCard`, is one.)
  *
  * This module also exports `orderEditor`, which new-project.js uses.
  */
 
-import { ApiError, api, apiPath } from "../api.js";
+import { ApiError, api, apiPath, isUnauthorized } from "../api.js";
 import { formatDateTime, t } from "../i18n.js";
 import { navigate } from "../routes.js";
 import { el, pageHeader, progressBlock } from "../ui.js";
@@ -47,13 +56,24 @@ import {
   archiveProject,
   confirmDelete,
   deleteProject,
+  downloadLink,
+  exportNotice,
+  exportProject,
+  listExports,
   noticeLine,
   refreshProject,
   refreshResult,
   runAction,
 } from "./actions.js";
-import { adminHashFor, moveItem, projectActions } from "./logic.js";
+import { adminErrorText, adminHashFor, formatBytes, moveItem, projectActions } from "./logic.js";
 import { factsList } from "./projects.js";
+
+/**
+ * The projects whose export card has "include unfinished images" ticked. It lives outside the screen, as the
+ * new-project form's draft does, because changing the language draws the screen again, and a box ticked a moment ago
+ * should not be found empty.
+ */
+const unfinishedTicked = new Set();
 
 /** @param {{root: HTMLElement, params: Record<string, string>, signal: AbortSignal}} context */
 export async function projectScreen({ root, params, signal }) {
@@ -66,6 +86,13 @@ export async function projectScreen({ root, params, signal }) {
   let order = [...project.queue_order];
   /** What the last Refresh said, to show in its card (actions.js: `{done: answer}`, or `{failed, lines}`). */
   let refreshed = null;
+  /** The checkbox of the export card: every image, or only the ones that are done. It outlives the card's redraws. */
+  let includeUnfinished = unfinishedTicked.has(name);
+  /** The project's earlier exports, newest first, as the server last said it; `exportsProblem` is why it could not. */
+  let earlier = [];
+  let exportsProblem = null;
+
+  await loadExports();
 
   const notice = noticeLine();
   const cards = el("div", {});
@@ -94,7 +121,7 @@ export async function projectScreen({ root, params, signal }) {
 
   /** All the cards, drawn again from what the screen knows. */
   function draw() {
-    cards.replaceChildren(factsCard(), queueCard(), refreshCard(), archiveCard(), deleteCard());
+    cards.replaceChildren(factsCard(), queueCard(), refreshCard(), exportCard(), archiveCard(), deleteCard());
   }
 
   /**
@@ -185,6 +212,69 @@ export async function projectScreen({ root, params, signal }) {
   /** Whether the order on the screen is the one the project has: nobody is half way through changing it. */
   function unchangedOrder() {
     return JSON.stringify(order) === JSON.stringify(project.queue_order);
+  }
+
+  // ----------------------------------------------------------------------- export
+
+  /**
+   * Read the project's earlier exports again. A list that cannot be read (the exports folder is not readable, say) does
+   * not stop the screen: its card says why, and the rest of the screen works. A lost session or a left screen is not
+   * that, and goes up as it always does (main.js knows what to do with each).
+   */
+  async function loadExports() {
+    try {
+      earlier = await listExports(name, { signal });
+      exportsProblem = null;
+    } catch (error) {
+      if (signal.aborted || error?.name === "AbortError" || isUnauthorized(error)) throw error;
+      earlier = [];
+      exportsProblem = adminErrorText(error);
+    }
+  }
+
+  /** The line under the checkbox: how many images the export will have, for the scope that is ticked. */
+  function exportScope() {
+    return includeUnfinished
+      ? t("admin.export.scopeAll", { total: project.images_total })
+      : t("admin.export.scopeFinished", { done: project.images_done, total: project.images_total });
+  }
+
+  function exportCard() {
+    const scope = el("p", { class: "muted small" }, exportScope());
+    const checkbox = el("input", { type: "checkbox", name: "include_unfinished", checked: includeUnfinished });
+    checkbox.addEventListener("change", () => {
+      includeUnfinished = checkbox.checked;
+      if (includeUnfinished) unfinishedTicked.add(name);
+      else unfinishedTicked.delete(name);
+      scope.textContent = exportScope();
+    });
+    const button = el("button", { class: "btn btn-primary", type: "button" }, t("admin.export.button"));
+    button.addEventListener("click", () => act(button, async () => {
+      const result = await exportProject(name, { includeUnfinished, signal });
+      await loadExports();                                  // the new file is the first of the list
+      notice.say(exportNotice(result));
+      draw();
+    }, t("admin.export.exporting")));
+
+    return el("section", { class: "card section" },
+      el("h2", {}, t("admin.export.title")),
+      el("p", { class: "muted" }, t("admin.export.help")),
+      el("label", { class: "check" }, checkbox, el("span", {}, t("admin.export.includeUnfinished"))),
+      scope,
+      el("div", { class: "actions" }, button),
+      el("h3", { class: "export-earlier" }, t("admin.export.earlier")),
+      exportsProblem ? el("p", { class: "error", role: "alert" }, exportsProblem) : null,
+      earlier.length > 0
+        ? el("ul", { class: "export-list" }, earlier.map(exportRow))
+        : el("p", { class: "muted" }, t("admin.export.none")));
+  }
+
+  /** One earlier export: its name, when and how big, and the link that downloads it. */
+  function exportRow(item) {
+    return el("li", { class: "export-row" },
+      el("span", { class: "export-name selectable" }, item.file),
+      el("span", { class: "export-meta muted" }, `${formatDateTime(item.created_at)} · ${formatBytes(item.bytes)}`),
+      downloadLink(name, item.file));
   }
 
   // ----------------------------------------------------------------------- archive

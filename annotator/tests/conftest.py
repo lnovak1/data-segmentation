@@ -11,6 +11,8 @@ First, three helpers that need no database::
     png_of            a function that makes the PNG the iPad uploads for a drawing
     unreadable        a function that takes every permission away from a file or folder, for one
                       test (the permissions come back when it ends)
+    unwritable        a function that takes only the right to write away from a folder, for one
+                      test: the folder can still be read and entered (it comes back when it ends)
 
 The tests of the PostgreSQL code use four more fixtures, defined after those. They need a
 PostgreSQL server for tests (``docker compose --profile test up -d test-db``) whose address is in
@@ -144,6 +146,35 @@ def unreadable() -> Iterator[Callable[[Path], None]]:
     # Outer folders first: a path inside a folder with no permissions cannot be reached to change.
     for path, mode in sorted(changed, key=lambda item: len(item[0].parts)):
         path.chmod(mode)
+
+
+@pytest.fixture
+def unwritable() -> Iterator[Callable[[Path], None]]:
+    """The function ``unwritable(folder)``: take the right to write away from a folder, and only that.
+
+    Files in it can still be read and listed; nothing can be made, renamed or removed in it. The right
+    comes back when the test ends. A test that uses this checks what the program does when the operating
+    system says "permission denied" to a write, and it can only do that if the account that runs the tests
+    is really refused: root is not (it writes anywhere), and then the test is skipped, as ``unreadable``'s
+    are, since it would test nothing.
+    """
+    changed: list[tuple[Path, int]] = []
+
+    def take_away(folder: Path) -> None:
+        changed.append((folder, stat.S_IMODE(folder.stat().st_mode)))
+        folder.chmod(0o500)
+        probe = folder / ".probe-for-the-right-to-write"
+        try:
+            probe.touch()
+        except PermissionError:
+            return
+        probe.unlink()
+        pytest.skip("this account is not refused the right to write into a folder without it (root?)")
+
+    yield take_away
+
+    for folder, mode in sorted(changed, key=lambda item: len(item[0].parts)):
+        folder.chmod(mode)
 
 
 # --------------------------------------------------------------------------- PostgreSQL

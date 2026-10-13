@@ -21,6 +21,8 @@ difference. These tests pin that down, in six groups:
   ends the lock, as it ends the real transaction, so a write after a commit must lock again.
 * **The queries and the data folder.** ``FakeQueries`` is computed with the domain's own rules; one
   test runs the same day's work through the fakes and through PostgreSQL and compares every answer.
+* **The export.** ``FakeExportReader`` answers with the snapshot it was given, and ``FakeExportStore`` names the
+  files as the real store does (``-2``, ``-3``... for a name that is taken) and never overwrites.
 
 What the fakes cannot show: they give each unit of work a snapshot, and two units open together do not
 wait for each other. Waiting for the lock, and the isolation of PostgreSQL, are tested with the real
@@ -32,11 +34,14 @@ from pathlib import Path
 
 import pytest
 
-from annotator.application.errors import ImageFileMissing, UnreadableImage, UnsupportedImage
+from annotator.application.errors import ImageFileMissing, UnknownExport, UnreadableImage, UnsupportedImage
 from annotator.application.ports import (
     Clock,
     DataFolder,
     DisplayImages,
+    ExportReader,
+    ExportSnapshot,
+    ExportStore,
     FolderScan,
     ImageFile,
     ImageTaskRepository,
@@ -65,6 +70,8 @@ from domain_support import NOW, at, draw, rectangle
 from fakes import (  # noqa: F401  (clock, data and store are pytest fixtures)
     FakeDataFolder,
     FakeDisplayImages,
+    FakeExportReader,
+    FakeExportStore,
     FakeImageTaskRepository,
     FakeLabelCatalogRepository,
     FakeProjectRepository,
@@ -104,6 +111,8 @@ def json_time(seconds):
     (Queries, FakeQueries),
     (DataFolder, FakeDataFolder),
     (DisplayImages, FakeDisplayImages),
+    (ExportReader, FakeExportReader),
+    (ExportStore, FakeExportStore),
     (Clock, FixedClock),
 ], ids=lambda kind: kind.__name__)
 def test_each_fake_has_every_method_of_its_port(port, fake):
@@ -841,6 +850,53 @@ def test_a_test_can_make_the_fake_display_images_fail_for_one_image(store, error
         display.display_png(store.project("tiny"), store.task("tiny", "img_a"))
     assert display.display_png(store.project("tiny"), store.task("tiny", "img_b"))        # the others go on
     assert display.calls == [("tiny", "img_a"), ("tiny", "img_b")]                    # the failed call is noted too
+
+
+# --------------------------------------------------------------------------- the export
+
+
+def empty_snapshot(name):
+    project = Project.new(name, f"{name}/images", None, None, (), {}, NOW)
+    return ExportSnapshot(project=project, include_unfinished=False, labels=(), images=(), annotations=())
+
+
+def test_the_fake_export_reader_answers_with_its_snapshot_and_knows_only_its_projects():
+    snapshot = empty_snapshot("tiny")
+    reader = FakeExportReader({"tiny": snapshot})
+
+    assert reader.read("tiny", include_unfinished=True) is snapshot
+    assert (reader.exists("tiny"), reader.exists("TINY"), reader.exists("plain")) == (True, False, False)
+    with pytest.raises(UnknownProject):
+        reader.read("plain", include_unfinished=False)
+    assert reader.calls == [("tiny", True), ("plain", False)]                  # the failed call is noted too
+
+
+def test_the_fake_export_store_names_files_as_the_real_one_and_never_overwrites():
+    store = FakeExportStore()
+
+    first = store.write("tiny", {"n": 1}, NOW)
+    second = store.write("tiny", {"n": 2}, NOW)
+    other = store.write("plain", {"n": 3}, NOW)
+
+    assert (first["file"], second["file"], other["file"]) == (
+        "tiny-coco-20261011-090000Z.json", "tiny-coco-20261011-090000Z-2.json", "plain-coco-20261011-090000Z.json")
+    assert first["created_at"] == "2026-10-11T09:00:00.000+00:00"
+    assert store.files["tiny"][first["file"]][0] == {"n": 1}                  # the first is as it was
+    assert [item["file"] for item in store.list("tiny")] == [second["file"], first["file"]]     # newest first
+    assert store.list("nothing") == []
+    assert store.path("tiny", second["file"]).name == second["file"]
+    with pytest.raises(UnknownExport):
+        store.path("plain", second["file"])                                   # another project's file
+
+
+def test_the_fake_export_store_can_be_told_to_fail():
+    store = FakeExportStore()
+    store.failure = OSError("disk")
+
+    with pytest.raises(OSError, match="disk"):
+        store.write("tiny", {}, NOW)
+
+    assert store.written == [] and store.files == {}
 
 
 # --------------------------------------------------------------------------- the clock

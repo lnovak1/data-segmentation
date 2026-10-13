@@ -174,6 +174,7 @@ CASES = [
     ("domain", "import sqlalchemy", "sqlalchemy"),
     ("domain", "from sqlalchemy.orm import Session", "sqlalchemy.orm"),
     ("domain", "from PIL import Image", "PIL"),
+    ("domain", "import pycocotools.mask", "pycocotools.mask"),
     ("domain", "import yaml", "yaml"),
     ("domain", "from fastapi import FastAPI", "fastapi"),
     ("domain", "from annotator.application import use_cases", "annotator.application"),
@@ -195,6 +196,7 @@ CASES = [
     ("application", "from annotator.settings import Settings", "annotator.settings"),
     ("application", "import sqlalchemy", "sqlalchemy"),
     ("application", "from PIL import Image", "PIL"),
+    ("application", "import pycocotools.mask", "pycocotools.mask"),     # the export's use case is handed build_coco
     # --- infrastructure: the application, the domain, settings and the libraries that reach out
     ("infrastructure", "import sqlalchemy as sa", None),
     ("infrastructure", "from sqlalchemy.dialects import postgresql", None),
@@ -226,6 +228,7 @@ CASES = [
     ("interfaces", "import sqlalchemy", "sqlalchemy"),
     ("interfaces", "from PIL import Image", "PIL"),
     ("interfaces", "import numpy", "numpy"),
+    ("interfaces", "import pycocotools", "pycocotools"),
 ]
 
 
@@ -235,6 +238,17 @@ def test_the_checker_applies_the_table(tmp_path, layer, line, reported):
     make_tree(tmp_path, {f"annotator/{layer}/module.py": line + "\n"})
     expected = [] if reported is None else [f"annotator/{layer}/module.py: {reported}"]
     assert violations(tmp_path) == expected
+
+
+def test_pycocotools_is_imported_by_the_cocos_module_of_infrastructure_and_by_nothing_else():
+    # The run-length coding of the masks is the COCO export's business (spec 8.1). The use case that makes the
+    # export lives in ``application``, which may not import it, and is handed ``build_coco`` instead
+    # (``application/export.py`` says why); so the library has one user in the whole program.
+    users = sorted(file.relative_to(SOURCE_ROOT).as_posix()
+                   for file in SOURCE_ROOT.joinpath(PACKAGE).rglob("*.py")
+                   if any(module.split(".")[0] == "pycocotools" for module in imported_modules(file, SOURCE_ROOT)))
+
+    assert users == ["annotator/infrastructure/coco.py"]
 
 
 def test_imports_inside_functions_and_type_checking_blocks_count(tmp_path):

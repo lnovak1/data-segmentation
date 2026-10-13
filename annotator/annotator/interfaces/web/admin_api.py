@@ -15,10 +15,13 @@ beside the expert's, to ``create_app`` (``app.py``), which mounts it under ``/ap
     PATCH  /api/admin/projects/{p}              {queue_order?, archived?} -> the project's summary
     POST   /api/admin/projects/{p}/refresh      -> {added, missing, requeued, problems}
     DELETE /api/admin/projects/{p}              -> the deleted project's summary, as it was
+    POST   /api/admin/projects/{p}/exports      {include_unfinished} -> {file, images, annotations, bytes}
+    GET    /api/admin/projects/{p}/exports      [{file, created_at, bytes}], newest first
+    GET    /api/admin/projects/{p}/exports/{f}  the file, as an attachment
 
 The login, ``POST /api/admin/login``, is the app's own route (``app.py``), beside the expert's login and the health
-check: the admin logs in there, and every route above needs the cookie it sets. The exports and the backups have
-routes of their own, which come with their steps of the rebuild.
+check: the admin logs in there, and every route above needs the cookie it sets. The backups have routes of their
+own, which come with their step of the rebuild.
 
 * **data** is what the new-project form offers in its dropdowns: the folders below the data root that hold pictures
   (with how many) and its ``.json`` files, as the data folder lists them (``DataFolder.listing``).
@@ -49,6 +52,15 @@ routes of their own, which come with their steps of the rebuild.
   an empty list when no file was skipped; its lines, like those of a report, are sentences in English for the admin.
 * **delete** removes a project that has no work in it (the images, boxes and labels it owns go with it). A project
   with work is 409 ``in_use``: archive it instead.
+* **exports** write a project's annotations as one COCO file and give the files back (``application/export.py``,
+  ``infrastructure/coco.py``). ``POST`` makes a new file in ``exports/<project>/`` and answers with its name, how many
+  images and annotations it holds and its size in bytes. ``include_unfinished`` (default false) puts every image of
+  the project in, each with its status; false, only the images that are done. It reads the database as it was at one
+  moment, so it can be pressed while the expert works, and it never overwrites an earlier file. ``GET`` lists the
+  project's files, newest first, each with the UTC second in its name as ``created_at``. The last route sends one
+  file with ``Content-Disposition: attachment``. ``{f}`` is checked against the pattern of an export's name and
+  against what the project's folder holds, and is never joined into a path as it came (spec 7.2). An archived project
+  can be exported.
 
 **Who may ask.** Everything under ``/api/admin/`` needs the admin's cookie; the expert's is no cookie at all, and a
 stranger is refused the same way (401). The check is the middleware's (``RequireLogin`` in ``app.py``), before FastAPI
@@ -62,7 +74,7 @@ method of ``services.projects`` and returns what that method gave. The rules are
 is the use case's, and the errors are not caught here: the table in ``errors.py`` turns each into its answer. The
 admin's are::
 
-    404 unknown_project    patch, refresh or delete of a name that no project has
+    404 unknown_project    patch, refresh, delete or export of a name that no project has
     409 project_problems   create or refresh found problems; the body has ``report`` (create's is the check's report;
                            refresh's has the ``problems`` that stopped it, as in "the queue file cannot be read")
     409 in_use             delete of a project that has annotations or verdicts
@@ -75,6 +87,10 @@ admin's are::
     422 invalid_path       refresh of a project whose images folder cannot be read: it is gone, or a link has made it
                            lead outside the data root. (A path in a *request for a new project* is told in the
                            report instead, with the other problems of the request.)
+    404 not_found          a download of a file that is none of the project's exports (a name that is not an export's, a
+                           way up, or a name that looks right and is not in the folder)
+    500 export_failed      the exports folder cannot be written or read (permissions on the host, a full disk); the
+                           message has the system's own words and never a path
 
 A project name in the address is checked before it is looked up (``shared.py``): one with the character NUL, which
 PostgreSQL cannot keep, is "no such project".
@@ -84,6 +100,7 @@ waits for the lock of a project that the expert is changing holds up no other re
 """
 
 from fastapi import APIRouter
+from fastapi.responses import FileResponse
 
 from annotator.application.projects import ProjectRequest
 from annotator.interfaces.web.shared import AppServices, ProjectName, StrictBody
@@ -118,6 +135,13 @@ class ProjectPatch(StrictBody):
 
     queue_order: list[str] | None = None
     archived: bool | None = None
+
+
+class ExportBody(StrictBody):
+    """What to export. ``include_unfinished`` is the checkbox of the screen: false (the default) exports the images
+    that are done, true every image. Strict, so that ``"yes"`` and ``1`` are refused and not read as true."""
+
+    include_unfinished: bool = False
 
 
 # --------------------------------------------------------------------------- the routes
@@ -163,3 +187,26 @@ def refresh_project(project: ProjectName, services: AppServices) -> dict:
 def delete_project(project: ProjectName, services: AppServices) -> dict:
     """Delete a project that has no work in it (409 ``in_use`` otherwise); returns the project as it was."""
     return services.projects.delete(project)
+
+
+@router.post("/projects/{project}/exports")
+def export_project(project: ProjectName, body: ExportBody, services: AppServices) -> dict:
+    """Write the project's COCO file; answers ``{file, images, annotations, bytes}`` (500 ``export_failed``: the disk said no)."""
+    return services.exports.export(project, include_unfinished=body.include_unfinished)
+
+
+@router.get("/projects/{project}/exports")
+def read_exports(project: ProjectName, services: AppServices) -> list[dict]:
+    """The project's exports, newest first: ``[{file, created_at, bytes}]``. Empty for a project that has made none."""
+    return services.exports.list(project)
+
+
+@router.get("/projects/{project}/exports/{file}")
+def download_export(project: ProjectName, file: str, services: AppServices) -> FileResponse:
+    """One of the project's exports, as a download. 404 ``not_found`` for a name that is not one of them.
+
+    The name is checked and found among the folder's files by the use case (``services.exports.path``) before a path is
+    made of it. ``filename`` makes the answer an attachment named like the file, so the browser saves it and does not
+    show it; like every answer under ``/api/``, it says ``Cache-Control: no-store``.
+    """
+    return FileResponse(services.exports.path(project, file), media_type="application/json", filename=file)

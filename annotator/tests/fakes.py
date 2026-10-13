@@ -23,6 +23,10 @@ What is here::
     FakeDisplayImages(cache)        the display images (``DisplayImages``): makes no picture, answers with the
                                     path the real one would use, and can be told to fail for an image
     FixedClock(now)                 says the same moment until the test moves it (``advance(seconds)``)
+    FakeExportReader(snapshots)     the export's reader (``ExportReader``): answers with the snapshot a test gave
+                                    it for the project, and notes what it was asked
+    FakeExportStore()               the export's files (``ExportStore``): keeps the documents in a dictionary,
+                                    names them as the real store does, and can be told to fail
     tiny_data_folder()              a FakeDataFolder holding the tiny dataset of ``annotator.devdata``
     seeded(store)                   put the projects ``tiny`` and ``plain`` in the store, committed
     store, data, clock, display     pytest fixtures: an empty store, the tiny data folder, a clock at NOW,
@@ -79,6 +83,7 @@ real unit of work (``test_infrastructure_unit_of_work.py``).
 
 import copy
 import itertools
+import json
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -86,7 +91,8 @@ from types import TracebackType
 
 import pytest
 
-from annotator.application.ports import FolderScan, ImageFile, NewBox, NewImage, RegisteredImage
+from annotator.application.errors import UnknownExport
+from annotator.application.ports import ExportSnapshot, FolderScan, ImageFile, NewBox, NewImage, RegisteredImage
 from annotator.application.views import format_time
 from annotator.domain.boxes import ReferenceBox
 from annotator.domain.errors import (
@@ -589,6 +595,70 @@ class FixedClock:
     def advance(self, seconds: float) -> None:
         """Let ``seconds`` pass."""
         self._now += timedelta(seconds=seconds)
+
+
+class FakeExportReader:
+    """The export's reader, without a database (port: ``ExportReader``).
+
+    ``snapshots`` maps the name of a project to the snapshot it answers with; a name that is not a key is no
+    project (``UnknownProject``). The scope is not applied: the snapshot is answered as it is, and ``calls`` lists
+    ``(project name, include_unfinished)`` of each ``read``, the failed ones too, so a test sees what was asked.
+    (What the real reader leaves out of a scope is tested against PostgreSQL, ``test_infrastructure_coco.py``.)
+    """
+
+    def __init__(self, snapshots: dict[str, ExportSnapshot]):
+        self.snapshots = snapshots
+        self.calls: list[tuple[str, bool]] = []
+
+    def read(self, project_name: str, *, include_unfinished: bool) -> ExportSnapshot:
+        self.calls.append((project_name, include_unfinished))
+        if project_name not in self.snapshots:
+            raise UnknownProject(project_name)
+        return self.snapshots[project_name]
+
+    def exists(self, project_name: str) -> bool:
+        return project_name in self.snapshots
+
+
+class FakeExportStore:
+    """The files of the exports, kept in a dictionary (port: ``ExportStore``).
+
+    ``files`` maps a project's name to ``{file name: (document, moment)}`` in the order written, and ``written``
+    lists ``(project name, document, now)`` for each ``write``. A file is named as the real store names it
+    (``<project>-coco-<YYYYmmdd-HHMMSS>Z.json``, and ``-2``, ``-3``... when the name is taken), and nothing is ever
+    overwritten. A test that sets ``failure`` makes ``write`` raise it, as a folder that cannot be written does.
+    """
+
+    def __init__(self):
+        self.files: dict[str, dict[str, tuple[dict, datetime]]] = {}
+        self.written: list[tuple[str, dict, datetime]] = []
+        self.failure: Exception | None = None
+
+    def write(self, project_name: str, data: dict, now: datetime) -> dict:
+        if self.failure is not None:
+            raise self.failure
+        self.written.append((project_name, data, now))
+        taken = self.files.setdefault(project_name, {})
+        stem = f"{project_name}-coco-{now:%Y%m%d-%H%M%S}Z"
+        name = f"{stem}.json"
+        for number in itertools.count(2):
+            if name not in taken:
+                break
+            name = f"{stem}-{number}.json"
+        taken[name] = (data, now)
+        return {"file": name, "created_at": format_time(now.replace(microsecond=0)),
+                "bytes": len(json.dumps(data).encode("utf-8"))}
+
+    def path(self, project_name: str, file: str) -> Path:
+        if file not in self.files.get(project_name, {}):
+            raise UnknownExport(project_name, file)
+        return Path("exports") / project_name / file
+
+    # Last, because inside the class body the name "list" means this method from here on.
+    def list(self, project_name: str) -> list[dict]:
+        return [{"file": name, "created_at": format_time(now.replace(microsecond=0)),
+                 "bytes": len(json.dumps(data).encode("utf-8"))}
+                for name, (data, now) in reversed(self.files.get(project_name, {}).items())]
 
 
 def tiny_data_folder() -> FakeDataFolder:

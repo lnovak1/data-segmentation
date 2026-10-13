@@ -4,9 +4,9 @@
  * The admin page (web/admin/index.html) is made of screens that draw page elements, and those are checked in a
  * browser. What it decides on the way is plain data in, plain data out, and is tested here: which screen an address
  * asks for, how the queue order is moved, what a new-project request is made of, whether the report allows Create,
- * which buttons a project's card has, how a size is written, what kind a backup is, and which sentence a failed
- * request gets. There is one test for each function, and one that loads the screens, to see that every module they
- * import is there.
+ * which buttons a project's card has, what an export request is made of, how a size is written, what kind a
+ * backup is, and which sentence a failed request gets. There is one test for each function, and one that loads
+ * the screens, to see that every module they import is there.
  * Run them with `node --test annotator/tests/js/`.
  */
 import test from "node:test";
@@ -22,6 +22,7 @@ import {
   adminHashFor,
   backupKind,
   canCreate,
+  exportBody,
   formatBytes,
   moveItem,
   parseAdminHash,
@@ -185,13 +186,29 @@ test("canCreate is false when there is no report, or one that cannot be trusted"
 // --------------------------------------------------------------------------- projectActions
 
 test("projectActions lists the buttons of a project's card, in order, by what they do", () => {
-  assert.deepEqual(projectActions({ archived: false, can_delete: true }), ["settings", "refresh", "archive", "delete"]);
-  assert.deepEqual(projectActions({ archived: true, can_delete: true }), ["settings", "refresh", "unarchive", "delete"]);
+  assert.deepEqual(projectActions({ archived: false, can_delete: true }),
+    ["settings", "refresh", "export", "archive", "delete"]);
+  assert.deepEqual(projectActions({ archived: true, can_delete: true }),
+    ["settings", "refresh", "export", "unarchive", "delete"]);
 });
 
 test("projectActions: Delete is shown only when it is allowed", () => {
-  assert.deepEqual(projectActions({ archived: false, can_delete: false }), ["settings", "refresh", "archive"]);
-  assert.deepEqual(projectActions({ archived: true, can_delete: false }), ["settings", "refresh", "unarchive"]);
+  assert.deepEqual(projectActions({ archived: false, can_delete: false }),
+    ["settings", "refresh", "export", "archive"]);
+  assert.deepEqual(projectActions({ archived: true, can_delete: false }),
+    ["settings", "refresh", "export", "unarchive"]);
+});
+
+test("projectActions: Export is always there, between Refresh and Archive, also for an archived project", () => {
+  // An archived project keeps all its work, and a finished study is archived and then exported.
+  for (const archived of [true, false]) {
+    for (const can_delete of [true, false]) {
+      const buttons = projectActions({ archived, can_delete });
+      assert.equal(buttons[2], "export", JSON.stringify(buttons));
+      assert.equal(buttons.indexOf("export"), buttons.indexOf("refresh") + 1);
+      assert.ok(buttons.indexOf("export") < buttons.findIndex((name) => name === "archive" || name === "unarchive"));
+    }
+  }
 });
 
 test("projectActions: an archived project is offered Unarchive and never Archive, and a live one the reverse", () => {
@@ -214,8 +231,8 @@ test("projectActions: Settings and Refresh are always there, first, and no butto
 });
 
 test("projectActions reads a summary that does not say as: not archived, and not to be deleted", () => {
-  assert.deepEqual(projectActions({}), ["settings", "refresh", "archive"]);
-  assert.deepEqual(projectActions({ archived: null, can_delete: null }), ["settings", "refresh", "archive"]);
+  assert.deepEqual(projectActions({}), ["settings", "refresh", "export", "archive"]);
+  assert.deepEqual(projectActions({ archived: null, can_delete: null }), ["settings", "refresh", "export", "archive"]);
 });
 
 test("projectActions reads the summary the server really sends", () => {
@@ -225,15 +242,15 @@ test("projectActions reads the summary the server really sends", () => {
     images_total: 3, images_done: 0, images_missing: 0, boxes_total: 3, boxes_resolved: 0, annotations: 0,
     last_activity: null, can_delete: true,
   };
-  assert.deepEqual(projectActions(summary), ["settings", "refresh", "archive", "delete"]);
+  assert.deepEqual(projectActions(summary), ["settings", "refresh", "export", "archive", "delete"]);
   assert.deepEqual(projectActions({ ...summary, can_delete: false, archived: true }),
-    ["settings", "refresh", "unarchive"]);
+    ["settings", "refresh", "export", "unarchive"]);
 });
 
 test("the projects list has a button for every name that projectActions can give, and for no other", () => {
   // projects.js draws a card's buttons from `projectActions`, with one builder for each name in its `BUTTONS`. A name
-  // with no builder would stop the list from drawing (the step that adds the export button must add both), and a
-  // builder that no name asks for is dead code. The screen cannot be run here, so its source is read.
+  // with no builder would stop the list from drawing, and a builder that no name asks for is dead code. The screen
+  // cannot be run here, so its source is read.
   const source = readFileSync(join(ADMIN_JS, "projects.js"), "utf8");
   const built = [...source.matchAll(/^ {4}(\w+): \(project\) =>/gm)].map((found) => found[1]);
   const named = new Set();
@@ -243,8 +260,27 @@ test("the projects list has a button for every name that projectActions can give
     }
   }
 
-  assert.ok(built.length >= 5, `only ${built.length} builders were found: is the scan looking at the right lines?`);
+  assert.ok(built.length >= 6, `only ${built.length} builders were found: is the scan looking at the right lines?`);
   assert.deepEqual([...named].sort(), built.sort());
+});
+
+// --------------------------------------------------------------------------- exportBody
+
+test("exportBody names the one field the server reads, include_unfinished", () => {
+  assert.deepEqual(exportBody(true), { include_unfinished: true });
+  assert.deepEqual(exportBody(false), { include_unfinished: false });
+});
+
+test("exportBody always sends a boolean: the server is strict, and 'yes' or 1 would be a 422", () => {
+  // `false` for anything that is not true, and `true` only for true itself (a checkbox's `checked` is a boolean, but
+  // a body is built from state that a bug could leave undefined, and a request that says nothing means no).
+  for (const value of [undefined, null, 0, "", "no", NaN]) {
+    assert.deepEqual(exportBody(value), { include_unfinished: false }, String(value));
+  }
+  for (const value of ["true", 1, "yes", [], {}]) {
+    assert.deepEqual(exportBody(value), { include_unfinished: false }, `${JSON.stringify(value)} is not true`);
+  }
+  assert.deepEqual(exportBody(), { include_unfinished: false });
 });
 
 // --------------------------------------------------------------------------- formatBytes
@@ -316,7 +352,8 @@ test("adminErrorText says what a code means for a project, where the expert's pa
 });
 
 test("adminErrorText has a sentence for each code of the admin API, in both languages", () => {
-  const codes = ["project_problems", "invalid_path", "invalid_request", "unsupported_media_type", "network"];
+  const codes = ["project_problems", "invalid_path", "invalid_request", "unsupported_media_type", "network",
+    "export_failed", "not_found"];
   for (const error of codes) {
     for (const language of ["pt", "en"]) {
       const text = textFor(language, error === "network" ? 0 : 422, { error, message: "details from the server" });
@@ -331,6 +368,30 @@ test("adminErrorText carries the server's message where the sentence asks for it
   assert.match(textFor("pt", 422, { error: "invalid_path", message: "'x' leads outside" }), /'x' leads outside/);
   const invalid = { error: "invalid_request", message: "body.name: Field required" };
   assert.match(textFor("en", 422, invalid), /body\.name: Field required/);
+});
+
+test("adminErrorText tells a failed export with the system's own words, in both languages", () => {
+  // The server's message ends with the reason the operating system gave, and never with a path.
+  const failed = { error: "export_failed", message: "the export could not be written: Permission denied" };
+  for (const language of ["pt", "en"]) {
+    assert.match(textFor(language, 500, failed), /Permission denied/, language);
+    assert.doesNotMatch(textFor(language, 500, failed), /Algo deu errado|Something went wrong/, language);
+  }
+  assert.match(textFor("pt", 500, failed), /exporta/i);
+  assert.match(textFor("en", 500, failed), /export/i);
+});
+
+test("adminErrorText says 'not found' with the server's own words about what was not found", () => {
+  // `not_found` is the code of any file the admin asks for that is not there (an export now, a backup later), so the
+  // sentence is general and the server's message says which: it is carried, and the general sentence is not used.
+  const missing = { error: "not_found", message: "there is no export named 'x.json' among the exports of 'dev'" };
+  for (const language of ["pt", "en"]) {
+    const text = textFor(language, 404, missing);
+    assert.match(text, /there is no export named 'x\.json'/, language);
+    assert.doesNotMatch(text, /Algo deu errado|Something went wrong|^admin\./, language);
+  }
+  assert.match(textFor("pt", 404, missing), /encontrado/i);
+  assert.match(textFor("en", 404, missing), /not found/i);
 });
 
 test("adminErrorText falls back to the page's own sentences for the other codes", () => {

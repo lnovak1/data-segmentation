@@ -7,7 +7,8 @@ What is checked here is the start-up, in the order ``main`` runs it:
 * ``serve`` waits for the database, builds its tables, prints the banner and hands the app to the web server, on
   0.0.0.0:8765;
 * an error of a command (a rule that refused it) is one line on stderr and status 1;
-* ``export``, ``backup`` and ``restore`` are there, with their arguments, and say that they are not available yet.
+* ``export`` writes the project's COCO file and prints its path (and fails in one line when it cannot);
+* ``backup`` and ``restore`` are there, with their arguments, and say that they are not available yet.
 
 Most tests call ``main(argv)`` directly: it is quick, and ``capsys`` reads what it prints. ``main`` reads the
 settings from the environment, as the program does in its container, so each test sets the environment it wants
@@ -19,7 +20,9 @@ The text of the banner has its own tests (``test_banner.py``).
 """
 
 import functools
+import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -133,15 +136,90 @@ def test_the_commands_take_the_arguments_of_the_spec():
     assert parser.parse_args(["restore", "backups/x.dump"]).yes is False
 
 
-@pytest.mark.parametrize("argv", [["export", "CariesXrays"], ["backup"], ["restore", "backups/x.dump"]])
-def test_export_backup_and_restore_are_not_available_yet(argv, capsys):
-    # (The steps of the rebuild that bring these commands replace their handlers, and their case here.)
+@pytest.mark.parametrize("argv", [["backup"], ["restore", "backups/x.dump"]])
+def test_backup_and_restore_are_not_available_yet(argv, capsys):
+    # (The step of the rebuild that brings these commands replaces their handlers, and their case here.)
     arguments = build_parser().parse_args(argv)
 
     assert arguments.handler(arguments, None) == 1
     captured = capsys.readouterr()
     assert "not available yet" in captured.err and argv[0] in captured.err
     assert captured.err.count("\n") == 1 and captured.out == ""
+
+
+# --------------------------------------------------------------------------- export
+
+
+def export_environment(monkeypatch, database_url, test_settings, tmp_path):
+    """The settings of ``main`` for an export of the projects that the ``tiny`` fixture made in the test database.
+
+    The exports go to ``tmp_path/exports``, which is also where the fixtures' own settings put them.
+    """
+    environment = environment_for(database_url, tmp_path)
+    environment["ANNOTATOR_DATA_ROOT"] = str(test_settings.data_root)
+    use_environment(monkeypatch, environment)
+
+
+def test_export_command_prints_the_path(database_url, tiny, test_settings, tmp_path, monkeypatch, capsys):
+    export_environment(monkeypatch, database_url, test_settings, tmp_path)
+
+    code = main(["export", "tiny"])
+
+    captured = capsys.readouterr()
+    assert code == 0 and captured.err == ""
+    path = Path(captured.out.strip())
+    assert captured.out == f"{path}\n"                               # the path and nothing else, for a script
+    assert path.parent == tmp_path / "exports" / "tiny" and path.is_file()
+    assert re.fullmatch(r"tiny-coco-\d{8}-\d{6}Z\.json", path.name)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert (document["info"]["project"], document["info"]["scope"], document["images"]) == ("tiny", "finished", [])
+
+
+def test_export_command_with_include_unfinished_exports_every_image(database_url, tiny, test_settings, tmp_path,
+                                                                    monkeypatch, capsys):
+    export_environment(monkeypatch, database_url, test_settings, tmp_path)
+
+    assert main(["export", "tiny", "--include-unfinished"]) == 0
+
+    document = json.loads(Path(capsys.readouterr().out.strip()).read_text(encoding="utf-8"))
+    assert document["info"]["scope"] == "all"
+    assert [image["image_key"] for image in document["images"]] == ["img_a", "img_b", "img_c"]
+
+
+def test_export_command_never_overwrites_an_earlier_export(database_url, tiny, test_settings, tmp_path, monkeypatch,
+                                                           capsys):
+    export_environment(monkeypatch, database_url, test_settings, tmp_path)
+
+    assert main(["export", "tiny"]) == 0
+    assert main(["export", "tiny"]) == 0
+
+    first, second = (Path(line) for line in capsys.readouterr().out.splitlines())
+    assert first != second and first.is_file() and second.is_file()
+
+
+def test_export_command_of_a_project_that_does_not_exist_is_one_line_on_stderr_and_exit_1(
+        database_url, tiny, test_settings, tmp_path, monkeypatch, capsys):
+    export_environment(monkeypatch, database_url, test_settings, tmp_path)
+
+    assert main(["export", "nope"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: ") and captured.err.count("\n") == 1 and "nope" in captured.err
+    assert captured.out == "" and not (tmp_path / "exports").exists()
+
+
+def test_export_command_that_cannot_write_is_one_line_exit_1_with_the_systems_words(
+        database_url, tiny, test_settings, tmp_path, monkeypatch, capsys, unwritable):
+    export_environment(monkeypatch, database_url, test_settings, tmp_path)
+    (tmp_path / "exports").mkdir()
+    unwritable(tmp_path / "exports")
+
+    assert main(["export", "tiny"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: ") and captured.err.count("\n") == 1
+    assert "Permission denied" in captured.err and str(tmp_path) not in captured.err
+    assert captured.out == ""
 
 
 # --------------------------------------------------------------------------- what stops the start-up
