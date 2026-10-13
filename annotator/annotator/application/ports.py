@@ -1,7 +1,7 @@
 """Ports: what the use cases need from the outside world, written as Protocols.
 
 Each port is an interface that the application owns and infrastructure implements
-(``application/__init__.py`` says why). There are three kinds.
+(``application/__init__.py`` says why). There are four kinds.
 
 * **Repositories**, one per aggregate: ``ProjectRepository``, ``LabelCatalogRepository`` and
   ``ImageTaskRepository``. A repository hands out an aggregate whole and takes it back whole; the
@@ -21,15 +21,21 @@ Each port is an interface that the application owns and infrastructure implement
   lock and answered as plain dictionaries, ready to be sent as JSON. A command never decides
   anything from them: what a command needs in order to decide, it reads through a repository,
   under the lock, where the answer cannot change before the command is done.
+* **The outside world that is not the database**: ``DataFolder``, the folder where the datasets
+  live (it lists what is there, looks at the pictures and reads the JSON files), and ``Clock``, which
+  says what time it is. The domain never reads the clock, and a use case does not read the disk
+  itself: it asks these two, so that a test can answer with a made-up folder and a fixed moment.
 
 The data shapes
 ---------------
 
-Three small frozen dataclasses carry what is not an aggregate::
+Five small frozen dataclasses carry what is not an aggregate::
 
     NewImage(key, file_name, width, height, position)         an image file to register
     NewBox(box_id, image_key, bbox, position)                 a reference box to register
     RegisteredImage(key, file_name, position, file_missing)   what a project knows of an image file
+    ImageFile(key, file_name, width, height)                  a picture found in a folder
+    FolderScan(images, problems)                              what looking at a folder found
 
 Images and boxes are registered when a project is created (and new images on a refresh),
 thousands at a time, so they go in through ``add_images`` and ``add_boxes`` in bulk rather than as
@@ -49,10 +55,19 @@ Times
 Every ``datetime`` that crosses a port knows its time zone and is in UTC. The answers of
 ``Queries`` are for screens, so they hold times as text in the JSON time format:
 ``2026-10-11T14:03:22.123+00:00``.
+
+Paths
+-----
+
+The paths that ``DataFolder`` is asked about are the ones a project stores: relative to the data
+root, written with ``/``, like ``tiny/images`` or ``tiny/boxes.json``. A path that leads outside the
+root is refused with the domain's ``InvalidPath``; the adapter must not trust that the caller has
+checked (``domain.projects.check_data_path`` is the first fence, and the adapter the second).
 """
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from types import TracebackType
 from typing import Protocol
 
@@ -108,6 +123,36 @@ class RegisteredImage:
     file_name: str
     position: QueuePosition
     file_missing: bool
+
+
+@dataclass(frozen=True)
+class ImageFile:
+    """A picture found in an images folder: its key, its file name and the size stored in the file.
+
+    ``key`` is the file name without its extension (``000001`` for ``000001.png``), ``width`` and
+    ``height`` are read from the file's header, in the pixels of the file as it is: an EXIF
+    orientation tag is not applied. This is what a scan gives, before the picture is registered
+    (then it becomes a ``NewImage``, with a place in the queue).
+    """
+
+    key: str
+    file_name: str
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class FolderScan:
+    """What looking at an images folder found: the pictures that can be used, and what is wrong.
+
+    ``images`` are the pictures that can be registered, sorted by key. ``problems`` are lines for a
+    person, each about one file (or one clash of files): two files that would be the same image, a
+    file that is not a readable picture, a picture with more than 8 bits per pixel. A file that is
+    in ``problems`` is not in ``images``.
+    """
+
+    images: list[ImageFile]
+    problems: list[str]
 
 
 # --------------------------------------------------------------------------- the repositories
@@ -315,3 +360,53 @@ class Queries(Protocol):
         * ``can_delete`` is true while the project has no annotation, not even a deleted one, and
           no box verdict.
         """
+
+
+# --------------------------------------------------------------------------- the data folder and the clock
+
+
+class DataFolder(Protocol):
+    """The data root: the folder where the datasets live, which the program reads and never writes.
+
+    Every path is relative to the root, written with ``/`` (``tiny/images``). The folder is read-only
+    in the container, and the adapter keeps every path inside it (``infrastructure/data_folder.py``
+    says how).
+    """
+
+    def listing(self) -> dict:
+        """What the admin can pick from, up to three levels below the root, hidden entries skipped.
+
+        ``{"folders": [{"path", "images"}], "json_files": [path]}``: the folders that directly hold
+        pictures, with how many, and the ``.json`` files. Paths use ``/`` and both lists are sorted by
+        path. Nothing is listed for a folder that cannot be read.
+        """
+
+    def scan_images(self, images_dir: str) -> FolderScan:
+        """Look at the pictures of a folder: their keys, file names and sizes, and what is wrong.
+
+        Only the files directly in the folder count, with the extension ``.png``, ``.jpg`` or
+        ``.jpeg`` in any case; hidden files and subfolders are left alone. Only the header of each
+        picture is read, never its pixels. Raises ``InvalidPath`` for a path that leads outside the
+        root, a folder that does not exist, and one that cannot be read.
+        """
+
+    def read_json(self, path: str) -> object:
+        """The parsed content of a JSON file, with objects in the order the file lists them.
+
+        Raises ``InvalidPath`` for a path that leads outside the root or is not a file, and
+        ``ValueError`` for a file that cannot be read or is not JSON; the message names the file.
+        """
+
+    def folder_problem(self, images_dir: str) -> str | None:
+        """What is wrong with the folder, as a sentence, or ``None`` when it can be read.
+
+        It does not raise: the expert's requests ask it for every project, to tell a broken project
+        from a healthy one.
+        """
+
+
+class Clock(Protocol):
+    """The time, asked for instead of read, so that a test can fix it."""
+
+    def now(self) -> datetime:
+        """The current moment, as a ``datetime`` that knows its time zone, in UTC."""

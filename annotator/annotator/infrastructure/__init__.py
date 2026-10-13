@@ -21,6 +21,9 @@ What is here so far::
     unit_of_work.py  one transaction per use case, and the lock that makes writes to a project
                      take turns
     queries.py       the read-only lists and counts that the screens show
+    data_folder.py   the data root on the disk: lists it, scans the pictures of a folder, reads its JSON
+                     files, and keeps every path inside the root
+    clock.py         the real clock, in UTC
 
 Nothing in this layer reads the environment: the settings arrive as arguments (see
 ``annotator.settings``), so the same code runs against the real database and the test one.

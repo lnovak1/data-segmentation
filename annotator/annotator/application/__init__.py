@@ -12,7 +12,9 @@ aggregates it needs, calls their methods and saves them::
         work.labels.save(catalog)
         work.commit()
 
-The use cases arrive in the next steps of the rebuild; what is here so far is what they stand on.
+The use cases arrive step by step in the rebuild. The first ones are here: project set-up, which
+creates, checks, changes, refreshes and deletes projects (``projects.py``). The next steps add the
+expert's work, on labels, images and annotations.
 
 Ports: asking without knowing who answers
 -----------------------------------------
@@ -44,8 +46,22 @@ A port is a ``typing.Protocol``: a class that lists methods and that nobody inhe
 counts as a ``LabelCatalogRepository`` if it has those methods with those parameters, whatever its
 class. (This is *structural typing*: duck typing with the contract written down.)
 
+Errors and views
+----------------
+
+A use case answers with plain values, and fails with an error. The *views* (``views.py``) are the
+plain dictionaries, made only of what JSON can carry, that a use case hands to the screens; their
+shapes are part of the API. The *errors* (``errors.py``) are the ways a use case can fail that are not
+a broken rule of the domain, such as a request that has problems. The domain's errors and these stay
+two families, so that the web interface keeps one table of answers for each.
+
 What is here so far::
 
-    ports.py   the repositories, the unit of work and the read queries, as Protocols, and the
-               small frozen dataclasses that travel through them (NewImage, NewBox, RegisteredImage)
+    ports.py     the repositories, the unit of work, the read queries, the data folder and the clock,
+                 as Protocols, and the small frozen dataclasses that travel through them (NewImage,
+                 NewBox, RegisteredImage, ImageFile, FolderScan)
+    errors.py    ApplicationError and its subclasses (ProjectProblems, ProjectBroken, ImageFileMissing,
+                 UnreadableImage, UnsupportedImage, CropTooLarge, LabelTaken, LabelTooSimilar)
+    views.py     format_time, the JSON time format, and the views of project set-up
+    projects.py  ProjectSetup, the use cases that check, create, update, refresh and delete projects
 """
