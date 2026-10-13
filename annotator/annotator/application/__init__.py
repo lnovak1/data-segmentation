@@ -73,4 +73,6 @@ What is here so far::
                  and picture, and its status (open, skip, finish, heartbeat)
     annotating.py
                  Annotating, the drawings: create, update, delete, links, mask, and the verdicts on boxes
+    services.py  Services, the four use cases above and the health question in one object, which is
+                 what the interfaces are given (the web app is made from it)
 """
