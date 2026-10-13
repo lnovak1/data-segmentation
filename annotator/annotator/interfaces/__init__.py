@@ -17,9 +17,9 @@ them over.
 
 What is here so far::
 
-    web/       the web application: the error table, the sessions, the logins, the app itself, and the
-               expert's routes (the API that the iPad calls)
-    cli.py     the commands of ``python -m annotator``: serve, and export, backup and restore to come
+    web/       the web application: the error table, the sessions, the logins, the app itself, the
+               expert's routes (the API that the iPad calls) and the admin's (the API of the admin screen)
+    cli.py     the commands of ``python -m annotator``: serve, export, backup and restore
     banner.py  what ``serve`` prints when it starts: the iPad's address and its QR code, the admin
-               screen, the projects
+               screen, the projects, the last backup
 """

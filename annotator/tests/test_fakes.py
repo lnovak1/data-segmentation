@@ -2,7 +2,7 @@
 
 The use cases are tested against these fakes, and not against PostgreSQL (``test_application_*.py``),
 so a fake is worth having only if it behaves like the real thing wherever a use case could tell the
-difference. These tests pin that down, in six groups:
+difference. These tests pin that down, in eight groups:
 
 * **The ports.** Each fake has every method of its port, with the same parameters: nothing checks a
   Protocol while the program runs, and a fake that drifted would make the use cases pass their tests
@@ -23,6 +23,8 @@ difference. These tests pin that down, in six groups:
   test runs the same day's work through the fakes and through PostgreSQL and compares every answer.
 * **The export.** ``FakeExportReader`` answers with the snapshot it was given, and ``FakeExportStore`` names the
   files as the real store does (``-2``, ``-3``... for a name that is taken) and never overwrites.
+* **The backups.** ``FakeBackupRunner`` writes its dump where it is told and, like the real runner, never overwrites
+  a file; it notes everything it is asked, in order, and can be told that a server holds the lock or that it fails.
 
 What the fakes cannot show: they give each unit of work a snapshot, and two units open together do not
 wait for each other. Waiting for the lock, and the isolation of PostgreSQL, are tested with the real
@@ -35,7 +37,9 @@ from pathlib import Path
 import pytest
 
 from annotator.application.errors import ImageFileMissing, UnknownExport, UnreadableImage, UnsupportedImage
+from annotator.application.errors import BackupFailed
 from annotator.application.ports import (
+    BackupRunner,
     Clock,
     DataFolder,
     DisplayImages,
@@ -68,6 +72,7 @@ from annotator.infrastructure.png_codec import decode_mask_png
 
 from domain_support import NOW, at, draw, rectangle
 from fakes import (  # noqa: F401  (clock, data and store are pytest fixtures)
+    FakeBackupRunner,
     FakeDataFolder,
     FakeDisplayImages,
     FakeExportReader,
@@ -113,6 +118,7 @@ def json_time(seconds):
     (DisplayImages, FakeDisplayImages),
     (ExportReader, FakeExportReader),
     (ExportStore, FakeExportStore),
+    (BackupRunner, FakeBackupRunner),
     (Clock, FixedClock),
 ], ids=lambda kind: kind.__name__)
 def test_each_fake_has_every_method_of_its_port(port, fake):
@@ -897,6 +903,101 @@ def test_the_fake_export_store_can_be_told_to_fail():
         store.write("tiny", {}, NOW)
 
     assert store.written == [] and store.files == {}
+
+
+# --------------------------------------------------------------------------- the backups
+
+
+def test_the_fake_backup_runner_writes_its_dump_where_it_is_told_and_never_overwrites(tmp_path):
+    runner = FakeBackupRunner()
+    target = tmp_path / "backups" / "manual-20261012-181500Z.dump"                    # the folder is not there yet
+
+    runner.dump(target)
+
+    assert target.read_bytes() == runner.content and runner.dumped == [target]
+    with pytest.raises(FileExistsError):                                           # as the real runner does
+        runner.dump(target)
+    assert target.read_bytes() == runner.content and runner.dumped == [target]        # as it was; the failed call is not a dump
+
+
+def test_the_fake_backup_runner_notes_what_it_is_asked_in_order(tmp_path):
+    runner = FakeBackupRunner()
+    runner.dump(tmp_path / "a.dump")
+    with runner.hold_server_lock() as free:
+        runner.restore(tmp_path / "a.dump")
+
+    assert free is True and runner.restored == [tmp_path / "a.dump"]
+    assert runner.events == ["dump a.dump", "lock", "restore a.dump", "unlock"]
+
+
+def test_the_fake_server_lock_is_free_unless_a_test_says_that_a_server_runs():
+    runner = FakeBackupRunner()
+    assert runner.server_running() is False
+    with runner.hold_server_lock() as free:
+        assert free is True
+
+    runner.running = True
+
+    assert runner.server_running() is True
+    with runner.hold_server_lock() as free:
+        assert free is False
+    assert runner.events == ["lock", "unlock", "lock refused"]                  # nothing to let go of when it was refused
+
+
+def test_the_fake_server_lock_is_let_go_when_the_block_fails():
+    runner = FakeBackupRunner()
+
+    with pytest.raises(RuntimeError):
+        with runner.hold_server_lock():
+            raise RuntimeError("the server stopped")
+
+    assert runner.events == ["lock", "unlock"]
+
+
+def test_the_fake_backup_runner_holds_a_project_unless_a_test_says_the_database_is_empty():
+    runner = FakeBackupRunner()
+    assert runner.holds_a_project() is True                                      # most tests are about a database with work
+
+    runner.has_project = False
+
+    assert runner.holds_a_project() is False
+    assert runner.events == []                                                   # a question is not an event
+
+
+def test_the_fake_backup_runner_can_be_told_that_the_question_fails():
+    runner = FakeBackupRunner()
+    runner.project_check_failure = OSError("the database does not answer")
+
+    with pytest.raises(OSError, match="does not answer"):
+        runner.holds_a_project()
+
+
+def test_the_fake_backup_runner_can_be_told_to_fail_in_a_dump_or_in_a_restore(tmp_path):
+    runner = FakeBackupRunner()
+    runner.dump_failure = BackupFailed("the backup could not be made: pg_dump is not installed")
+
+    with pytest.raises(BackupFailed, match="not installed"):
+        runner.dump(tmp_path / "a.dump")
+    runner.restore(tmp_path / "a.dump")                                         # a restore is another failure to tell
+
+    runner.dump_failure, runner.restore_failure = None, BackupFailed("the backup could not be put back: no")
+    runner.dump(tmp_path / "b.dump")
+    with pytest.raises(BackupFailed, match="put back"):
+        runner.restore(tmp_path / "b.dump")
+
+    assert runner.dumped == [tmp_path / "b.dump"] and runner.restored == [tmp_path / "a.dump"]
+    assert [path.name for path in tmp_path.iterdir()] == ["b.dump"]               # a failed dump writes nothing
+
+
+def test_something_can_happen_in_the_fake_runner_just_before_a_dump(tmp_path):
+    # How a test makes another writer take the name between the look and the write.
+    runner = FakeBackupRunner()
+    runner.before_dump = lambda target: target.write_bytes(b"somebody else")
+
+    with pytest.raises(FileExistsError):
+        runner.dump(tmp_path / "a.dump")
+
+    assert (tmp_path / "a.dump").read_bytes() == b"somebody else" and runner.dumped == []
 
 
 # --------------------------------------------------------------------------- the clock

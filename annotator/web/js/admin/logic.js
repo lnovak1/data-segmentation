@@ -14,6 +14,7 @@
  *     exportBody(unfinished)   the body of an export request: {include_unfinished: false}
  *     formatBytes(n)           a size for a person to read: 1536 -> "1.5 KB"
  *     backupKind(file)         "auto", "manual" or "pre-restore", from the name of a backup file
+ *     backupKindText(kind)     the words for a kind of backup, in the current language: "Manual"
  *     adminErrorText(error)    the sentence for a request that failed, in the admin's words
  *
  * **The addresses.** Like the iPad's page, this one is a single HTML file, and the screen showing is written in the
@@ -247,6 +248,20 @@ function shortNumber(value) {
 export function backupKind(file) {
   const found = typeof file === "string" ? /^(auto|manual|pre-restore)-.+\.dump$/.exec(file) : null;
   return found ? found[1] : null;
+}
+
+/**
+ * The words for a kind of backup, in the current language: "Automático" / "Automatic", "Manual", "Antes de restaurar" /
+ * "Before a restore". The server says the kind (`GET /api/admin/backups`); a kind this page has no words for (a newer
+ * server) is shown as the server wrote it, and nothing at all as an empty text, never as the bare key of a missing text.
+ *
+ * @param {unknown} kind
+ * @returns {string}
+ */
+export function backupKindText(kind) {
+  if (typeof kind !== "string") return "";
+  const key = `admin.backups.kind.${kind}`;
+  return hasKey(key) ? t(key) : kind;
 }
 
 /**

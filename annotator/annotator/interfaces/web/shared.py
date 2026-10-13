@@ -28,8 +28,11 @@ For example, a route asks for them by naming them in its signature::
 **A project name in the address is checked before it is looked up.** PostgreSQL keeps no text with the character
 NUL, and a query that names one is refused with an error, which would be answered as a failure of the server
 (500): see ``text.py``. No project can have such a name, so a name with a NUL is simply "no such project" (404),
-the answer of every name that does not exist, and the database is not asked. Apart from that a name is only ever
-looked up (in the database), never joined into the name of a file.
+the answer of every name that does not exist, and the database is not asked. Apart from that a name is looked up in
+the database. It is also the name of the project's folder of exports (``exports/<project>/``), and that is the one place
+where a name becomes part of a path: the export store checks it against the rule for a project's name
+(``check_project_name``: letters, digits, ``_`` and ``-``, no dot, no slash) before it makes the path, whatever this module
+did, so a name like ``..`` can never lead out of the exports folder (``infrastructure/coco.py``).
 
 **The bodies are strict.** *Strict* is what refuses a float (``5.0``) or a text (``"5"``) where a whole number is
 wanted, a number where text is wanted and ``1`` or ``"true"`` where a boolean is wanted. The default, *lax*, would

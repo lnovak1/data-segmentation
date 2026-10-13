@@ -21,12 +21,15 @@ without a single setting and without a database. Then come the steps of the star
     2. connect to PostgreSQL, trying for 30 s   bootstrap.prepare_database
     3. build the tables, the first time         bootstrap.prepare_database (alembic upgrade head)
        ... build the use cases over the database and the folders, and run the command ...
+    4. take the server's lock                   cli.serve (exits with 2 if another server holds it)
+    5. make an automatic backup                 cli.serve (a failure is one warning; the server starts all the same;
+                                                skipped while the database holds no project yet)
     6. print the banner                         cli.serve
     7. serve on 0.0.0.0:8765, one worker        cli.serve
 
-Steps 1 to 3 are the same for every command: each one needs the settings and a database with its tables. Steps 6
-and 7 are ``serve``'s own. Steps 4 and 5 come with the backups, in a later step of the rebuild: holding the server's
-lock (so that a restore cannot run under a running server) and making an automatic backup.
+Steps 1 to 3 are the same for every command: each one needs the settings and a database with its tables. Steps 4 to 7
+are ``serve``'s own. The lock, taken in step 4 and held until the server stops, is what lets a restore know that a
+server is running (``restore`` refuses while it is held, and holds it itself while it works).
 
 What goes wrong is one line
 ---------------------------

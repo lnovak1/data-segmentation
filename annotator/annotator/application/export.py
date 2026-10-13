@@ -22,7 +22,7 @@ The three steps
 
     snapshot = reader.read(project, include_unfinished=...)    1. look at the database, at one moment
     document = build(snapshot, now)                            2. turn what was read into the COCO document
-    written  = store.write(project, document, now)             3. put the document in a file, whole or not at all
+    written  = store.write(project, document, now)             3. put the document in a file, which appears whole
 
 * **The reader** (``ExportReader``) reads the project's labels, images, boxes and annotations in one transaction
   that sees the world as it was when it began. While it reads, the expert goes on saving: a drawing saved halfway

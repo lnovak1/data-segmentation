@@ -2,9 +2,9 @@
  * Tests for web/js/admin/actions.js: what the admin can do to a project, which two screens offer (the list, on each
  * card, and the project's own screen) and which is therefore written once.
  *
- * The requests (Refresh, Archive/Unarchive, Delete, and the export's: make one, list them, the address of a download)
- * are tested against a `fetch` that is a fake (helpers.mjs): what is sent, with the JSON body that the admin's server
- * insists on, and what comes back. `runAction`, which wraps
+ * The requests (Refresh, Archive/Unarchive, Delete, the export's: make one, list them, the address of a download, and
+ * the backups': make one, list them) are tested against a `fetch` that is a fake (helpers.mjs): what is sent, with the
+ * JSON body that the admin's server insists on, and what comes back. `runAction`, which wraps
  * a button's work (busy, a failure told, a stale screen read again), is given a button and a notice that are plain
  * objects, since all it does to them is set a few properties and call two methods. The elements that these pieces
  * draw are checked in a browser. Run the tests with `node --test annotator/tests/js/`.
@@ -23,10 +23,13 @@ import { STRINGS, setLang } from "../../web/js/i18n.js";
 import {
   archiveNotice,
   archiveProject,
+  backUpNow,
+  backupNotice,
   deleteProject,
   exportDownloadPath,
   exportNotice,
   exportProject,
+  listBackups,
   listExports,
   refreshProject,
   runAction,
@@ -292,6 +295,97 @@ test("exportNotice says what the export made, with the counts and the size, in b
   assert.match(portuguese, /Exportação/);
   assert.match(english, /Export/);
   assert.notEqual(portuguese, english);
+});
+
+// --------------------------------------------------------------------------- backUpNow, listBackups, backupNotice
+
+test("backUpNow asks for a backup with an empty JSON body, which the admin's server insists on", async (context) => {
+  const answer = { file: "manual-20261012-181500Z.dump", kind: "manual", created_at: "2026-10-12T18:15:00.000+00:00", bytes: 1893224 };
+  const net = fakeFetch(() => jsonResponse(answer));
+  context.after(net.restore);
+  const controller = new AbortController();
+
+  const made = await backUpNow({ signal: controller.signal });
+
+  assert.deepEqual(made, answer);
+  const { url, init } = net.calls[0];
+  assert.equal(url, "/api/admin/backups");
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers["Content-Type"], "application/json");
+  assert.equal(init.body, "{}");                                            // nothing to say: the server decides the kind
+  assert.equal(init.signal, controller.signal);
+});
+
+test("backUpNow lets a failure through, for the screen to tell in a line (the disk or pg_dump said no, no network)", async () => {
+  for (const [status, body] of [
+    [500, { error: "backup_failed", message: "the backup could not be made: pg_dump is not installed" }],
+    [500, { error: "backup_failed", message: "the backup could not be written: Permission denied" }],
+    [401, { error: "unauthorized", message: "log in first" }],
+  ]) {
+    const net = fakeFetch(() => jsonResponse(body, status));
+    try {
+      await assert.rejects(backUpNow(), (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, status);
+        assert.equal(error.body.error, body.error);
+        return true;
+      }, `${status} ${body.error}`);
+    } finally {
+      net.restore();
+    }
+  }
+});
+
+test("backUpNow lets a network that is down through, as an ApiError with status 0", async (context) => {
+  const net = fakeFetch(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  context.after(net.restore);
+
+  await assert.rejects(backUpNow(), (error) => error instanceof ApiError && error.status === 0);
+});
+
+test("listBackups reads the backups with a GET, which has no body to say it is JSON", async (context) => {
+  const listed = [
+    { file: "manual-20261012-181500Z.dump", kind: "manual", created_at: "2026-10-12T18:15:00.000+00:00", bytes: 2048 },
+    { file: "auto-20261012-090000Z.dump", kind: "auto", created_at: "2026-10-12T09:00:00.000+00:00", bytes: 1893 },
+  ];
+  const net = fakeFetch(() => jsonResponse(listed));
+  context.after(net.restore);
+  const controller = new AbortController();
+
+  const answer = await listBackups({ signal: controller.signal });
+
+  assert.deepEqual(answer, listed);                                         // in the server's order: newest first
+  const { url, init } = net.calls[0];
+  assert.equal(url, "/api/admin/backups");
+  assert.equal(init.method, "GET");
+  assert.equal(init.body, undefined);
+  assert.equal(init.signal, controller.signal);
+});
+
+test("listBackups lets a failure through", async (context) => {
+  const net = fakeFetch(() => jsonResponse({ error: "backup_failed", message: "the backups could not be read: Permission denied" }, 500));
+  context.after(net.restore);
+
+  await assert.rejects(listBackups(), (error) => error instanceof ApiError && error.status === 500);
+});
+
+test("backupNotice says which file was made and how big, in both languages", (context) => {
+  context.after(() => setLang("pt"));
+  const made = { file: "manual-20261012-181500Z.dump", kind: "manual", created_at: "2026-10-12T18:15:00.000+00:00", bytes: 1_893_224 };
+
+  setLang("pt");
+  const portuguese = backupNotice(made);
+  setLang("en");
+  const english = backupNotice(made);
+
+  for (const text of [portuguese, english]) {
+    assert.ok(text.includes("manual-20261012-181500Z.dump") && text.includes("1.9 MB"), text);
+    assert.doesNotMatch(text, /[{}]/, text);                                // every placeholder was filled
+  }
+  assert.match(portuguese, /Backup pronto/);
+  assert.match(english, /Backup ready/);
 });
 
 // --------------------------------------------------------------------------- runAction

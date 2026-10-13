@@ -136,14 +136,15 @@ Good to know:
   opens the project's own screen, where its queue order is changed (it takes effect at once) and
   where the same Refresh, Export, Archive and Delete are. Delete is offered only while the project
   has no annotation and no decision on a box (and asks first): archive a project that has, and the
-  expert no longer sees it. Export is described in "Exporting a training set". The sentences of the
-  problems and warnings of a check or a refresh come from the server, in English.
+  expert no longer sees it. Export is described in "Exporting a training set". Under the projects, the
+  **Backups** card has the button **Back up now** and the list of the backups ("Backups and restore").
+  The sentences of the problems and warnings of a check or a refresh come from the server, in English.
 - **New pictures in a project's folder** are seen after **Refresh**, on the admin screen.
 - **Keep the Mac awake** and plugged in while the expert works: if it sleeps, saves fail with "Sem
   conexão com o servidor". `caffeinate -i`, left running in a Terminal window, keeps it awake
   until Ctrl+C.
 - **To stop the annotator:** `docker compose stop`; `docker compose up -d` starts it again. Never
-  add `-v` to `docker compose down`: it deletes the database (see "Backups").
+  add `-v` to `docker compose down`: it deletes the database (see "Backups and restore").
 
 ## Before the expert starts
 
@@ -231,13 +232,12 @@ docker compose start annotator
 
 | Command | What it does |
 |---|---|
-| `serve` | wait for the database, build its tables the first time, print the banner, and serve on port 8765 |
+| `serve` | wait for the database, build its tables the first time, take the server's lock, make an automatic backup (not while the database holds no project yet), print the banner, and serve on port 8765 |
 | `export PROJECT [--include-unfinished]` | write the project's COCO file into `exports/PROJECT/` and print its path |
 | `backup` | back the database up into `backups/` and print the file's path |
-| `restore FILE [--yes]` | put a backup back in place of the database, after a backup of what is there (it asks you to type `RESTORE`, unless `--yes`) |
+| `restore FILE [--yes]` | put a backup back in place of the database, after a backup of what is there (it asks you to type `RESTORE`, unless `--yes`); the server must be stopped |
 
-`backup` and `restore` come with the next step of the rebuild; until then they say "not
-available yet". Every command has `--help`:
+Every command has `--help`:
 
 ```bash
 docker compose exec annotator python -m annotator --help
@@ -285,10 +285,13 @@ names that exact file.
 - **One moment.** The file shows the project as it was when the export began, even if the expert
   saved drawings while it ran. An image is not "done" in one part of the file and "in progress" in
   another.
-- **Whole, or not there.** The file is written under a hidden temporary name and then renamed, so a
-  file with an export's name is always complete. If the folder cannot be written, the export says
-  so with the system's reason (`Permission denied`, `No space left on device`) and leaves nothing
-  behind.
+- **Whole when it appears.** The file is written under a hidden temporary name and is given its own
+  name only when it is complete, in one step (a hard link), so a file with an export's name is
+  complete. The few folders that cannot make hard links (some folders shared with a virtual machine)
+  work another way: the name is taken first, empty, and the finished file is renamed over it, so for
+  the length of one rename an export can look empty. If you ever find an empty one, make the export
+  again. If the folder cannot be written, the export says so with the system's reason
+  (`Permission denied`, `No space left on device`) and leaves nothing behind.
 - **Private.** `exports/` is not committed (`.gitignore`): it holds data derived from patients.
 
 **What is in it.** The standard COCO keys, plus fields that standard tools ignore (spec 8.1 lists
@@ -340,14 +343,97 @@ If an export fails with `Permission denied` on Linux, the `exports` folder belon
 makes a folder that does not exist, as root): `mkdir exports` and `sudo chown 1000 exports`, and
 export again. On a Mac with Docker Desktop this does not happen.
 
-## Backups
+## Backups and restore
 
-The expert's annotations are in the database, in the Docker volume `pgdata`, and nowhere else.
-The backups (an automatic one at every start of the server, and one whenever it is asked for)
-come with a later step of the rebuild. Until then nothing copies the database, so:
+The expert's annotations are in the database, in the Docker volume `pgdata`, and nowhere else. A
+**backup** is a file with a complete copy of the database (every project, label, annotation and
+mask) in the `backups/` folder of the repository, so that the volume is not the only place the
+work exists.
 
-- **never run `docker compose down -v`**: `-v` deletes the volumes, and the database with them.
-  (`docker compose down`, without `-v`, keeps them.)
+**Never run `docker compose down -v`.** The `-v` deletes the volumes, and the database with them.
+(`docker compose down` without `-v`, and `docker compose stop`, keep it.) If it happens anyway, the
+backups in `./backups` are still there: see "After `down -v`" below.
+
+### The backups
+
+| Kind | File | Made | Kept |
+|---|---|---|---|
+| automatic | `auto-<YYYYmmdd-HHMMSS>Z.dump` | every time the server starts, unless the database holds no project yet | the newest 10 |
+| manual | `manual-<YYYYmmdd-HHMMSS>Z.dump` | by **Back up now** on the admin screen, or by the `backup` command | always |
+| before a restore | `pre-restore-<YYYYmmdd-HHMMSS>Z.dump` | by `restore`, just before it changes anything | always |
+
+The time in a name is UTC. A name that is taken gets `-2`, `-3`... after the time: **the program
+never overwrites a backup**, and it deletes only the automatic ones beyond the newest 10 (and never
+the one it has just made, whatever the clock says). A backup is made while the expert works: it shows
+the database as it was at one moment. Like an export, a backup appears whole: it is written under a
+hidden temporary name and given its own name when it is complete.
+
+- **The banner says when the last one was made** (`docker compose logs annotator`):
+  `último backup: 2026-10-12 18:15 UTC`, or `nenhum` when there is none. An old date, or `nenhum`
+  on a server that has been running, means the automatic backups are not working: the line above
+  the banner says why (the backup failed, with the reason; or the database holds no project yet,
+  see "After `down -v`"). A failed automatic backup never stops the server, but nothing was saved.
+- **Back up now.** On the admin screen (`http://localhost:8765/admin/`), under the projects, press
+  **Back up now**. The card lists the backups, newest first, with their kind, time and size. Or, from
+  a terminal, the command prints the path of the file:
+
+  ```bash
+  docker compose exec annotator python -m annotator backup
+  ```
+
+- **Copy `backups/` to another disk**, for example after each working day: the folder is on the
+  same disk as Docker's data, and a disk that fails takes both. (The server can also write straight
+  to another disk: put that folder in `.env` as `ANNOTATOR_BACKUPS_HOST_DIR`, and run
+  `docker compose up -d` again.) The backups hold the expert's masks, which are derived from
+  patients: keep them private (`backups/` and `*.dump` are not committed: `.gitignore`).
+- On Linux, if a backup fails with `Permission denied`, the `backups` folder belongs to root (Docker
+  makes a folder that does not exist, as root): `mkdir backups` and `sudo chown 1000 backups`. On a
+  Mac with Docker Desktop this does not happen.
+
+### Restoring a backup
+
+A restore puts a backup back **in place of everything in the database**. The server must be stopped,
+so the command runs in a fresh container of the service:
+
+```bash
+docker compose stop annotator
+docker compose run --rm annotator restore backups/manual-20261012-181500Z.dump
+docker compose start annotator
+```
+
+`FILE` is a file of the `backups/` folder, named as above (`backups/<file>`, or just `<file>`). The
+command does these things, in this order, and stops at the first that fails:
+
+1. It checks that **no server is running** (the server holds a lock on the database; if it is
+   held, the command says to stop the server first).
+2. It checks that the **file is a backup in `backups/`**, not some other file.
+3. It asks you to **type `RESTORE`**. Anything else, an empty line or Ctrl+C stops it with nothing
+   changed. `--yes` skips the question (for a script).
+4. It makes a **`pre-restore-` backup** of the database as it is now: the way back if the restore was
+   a mistake.
+5. It restores in a **single transaction**: all of it, or none of it. If anything fails, it says why
+   in one line and the database is exactly as it was.
+6. It tells you to run `docker compose start annotator`.
+
+Everything comes back as it was when the backup was made: the projects, the annotations and their
+history, the masks, and the key that signs the logins (the iPad stays signed in). To check what a
+backup holds without restoring it, list it:
+`docker compose exec annotator pg_restore --list backups/manual-20261012-181500Z.dump`.
+
+### After `down -v`
+
+The database is empty, but the backups are in `./backups`, outside Docker. Run `docker compose up -d`
+once (it makes an empty database and starts the server), then stop the server and restore the newest
+backup as above.
+
+**The empty stack does not push the good backups out.** While the database holds **no project at
+all** (archived projects count), the server **skips its automatic backup**: nothing is dumped and
+nothing is deleted, so starting the empty stack once, ten times, or in a crash loop leaves every
+automatic backup you have. The log says `the automatic backup was skipped because the database holds
+no project yet`, and the banner shows the date of the newest backup that exists. Manual backups, and
+the `pre-restore-` backup of a restore, are always made. **Restore before you create a project
+again:** with a project in it the database is no longer empty, the automatic backups start again,
+and after ten starts they would replace the good ones. If in doubt, copy `backups/` somewhere first.
 
 ## Run the tests
 
@@ -357,9 +443,11 @@ node --test annotator/tests/js/
 ```
 
 The first checks the server, the commands and the icons; the second the page's plain JavaScript
-(coordinate maths, lasso fill, the drawing-mode state machine, the texts) with no browser. The
-second needs Node.js 22.7 or later (20.19 or later also works). What only the iPad can answer is in
-the manual [checklist](docs/ipad_checklist.md).
+(coordinate maths, lasso fill, the drawing-mode state machine, the texts) with no browser. The tests
+of the backups run `pg_dump` and `pg_restore`: on a Mac without the PostgreSQL 18 client tools they
+fail, saying so, until you leave them out with `pytest -m "not pg_tools"` (the Docker image of the
+tests has the tools). The second command needs Node.js 22.7 or later (20.19 or later also works).
+What only the iPad can answer is in the manual [checklist](docs/ipad_checklist.md).
 
 ## Development (no iPad, no real data)
 

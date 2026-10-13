@@ -27,6 +27,9 @@ What is here::
                                     it for the project, and notes what it was asked
     FakeExportStore()               the export's files (``ExportStore``): keeps the documents in a dictionary,
                                     names them as the real store does, and can be told to fail
+    FakeBackupRunner()              the database copier (``BackupRunner``): writes a few bytes where it is told
+                                    (and never overwrites, like the real one), notes what it is asked, in order,
+                                    can be told that a server holds the lock, that the database is empty, or to fail
     tiny_data_folder()              a FakeDataFolder holding the tiny dataset of ``annotator.devdata``
     seeded(store)                   put the projects ``tiny`` and ``plain`` in the store, committed
     store, data, clock, display     pytest fixtures: an empty store, the tiny data folder, a clock at NOW,
@@ -84,7 +87,8 @@ real unit of work (``test_infrastructure_unit_of_work.py``).
 import copy
 import itertools
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import TracebackType
@@ -659,6 +663,79 @@ class FakeExportStore:
         return [{"file": name, "created_at": format_time(now.replace(microsecond=0)),
                  "bytes": len(json.dumps(data).encode("utf-8"))}
                 for name, (data, now) in reversed(self.files.get(project_name, {}).items())]
+
+
+class FakeBackupRunner:
+    """The database copier, without a database (port: ``BackupRunner``).
+
+    ``dump(target)`` writes ``content`` into ``target`` and, like the real runner, never overwrites: a file that is
+    there is a ``FileExistsError``, and nothing is written. The folder is made if it is missing. ``restore`` only notes
+    the file it was given. What a test can look at and change:
+
+    * ``dumped`` and ``restored``: the files of each successful call, in order;
+    * ``events``: everything that happened, in order, as text: ``"dump <name>"``, ``"restore <name>"``, ``"lock"`` and
+      ``"unlock"`` for a lock that was taken and let go, ``"lock refused"`` for one that was not available. A failed
+      call is noted too (``"dump <name>"``), so a test sees what was attempted;
+    * ``running``: true when another server holds the lock (``hold_server_lock`` gives ``False``, ``server_running``
+      says ``True``);
+    * ``dump_failure`` and ``restore_failure``: an error for ``dump`` or ``restore`` to raise (a ``BackupFailed``, as the
+      real runner does, or anything else a test wants to see survive);
+    * ``before_dump``: a function called with the target at the start of every ``dump``, for something to happen
+      "meanwhile" (another writer takes the name);
+    * ``has_project``: whether the database holds a project (``holds_a_project``); true by default, since most tests
+      are about a database with work in it, and false for the empty database that the automatic backup skips. Asking
+      is not an event, so it is not in ``events``;
+    * ``project_check_failure``: an error for ``holds_a_project`` to raise.
+    """
+
+    def __init__(self, content: bytes = b"PGDMP a fake dump"):
+        self.content = content
+        self.dumped: list[Path] = []
+        self.restored: list[Path] = []
+        self.events: list[str] = []
+        self.running = False
+        self.dump_failure: Exception | None = None
+        self.restore_failure: Exception | None = None
+        self.before_dump: Callable[[Path], None] | None = None
+        self.has_project = True
+        self.project_check_failure: Exception | None = None
+
+    def dump(self, target: Path) -> None:
+        self.events.append(f"dump {target.name}")
+        if self.dump_failure is not None:
+            raise self.dump_failure
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if self.before_dump is not None:
+            self.before_dump(target)
+        with open(target, "xb") as stream:                      # "x": fails if the file exists, as the real runner does
+            stream.write(self.content)
+        self.dumped.append(target)
+
+    def restore(self, source: Path) -> None:
+        self.events.append(f"restore {source.name}")
+        if self.restore_failure is not None:
+            raise self.restore_failure
+        self.restored.append(source)
+
+    @contextmanager
+    def hold_server_lock(self) -> Iterator[bool]:
+        if self.running:
+            self.events.append("lock refused")
+            yield False
+            return
+        self.events.append("lock")
+        try:
+            yield True
+        finally:
+            self.events.append("unlock")
+
+    def server_running(self) -> bool:
+        return self.running
+
+    def holds_a_project(self) -> bool:
+        if self.project_check_failure is not None:
+            raise self.project_check_failure
+        return self.has_project
 
 
 def tiny_data_folder() -> FakeDataFolder:

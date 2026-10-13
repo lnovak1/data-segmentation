@@ -17,6 +17,7 @@ import pytest
 from annotator.application import errors
 from annotator.application.errors import (
     ApplicationError,
+    BackupFailed,
     CropTooLarge,
     ExportFailed,
     ImageFileMissing,
@@ -24,6 +25,8 @@ from annotator.application.errors import (
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    ServerRunning,
+    UnknownBackup,
     UnknownExport,
     UnreadableImage,
     UnsupportedImage,
@@ -44,11 +47,12 @@ def every_error():
         ImageFileMissing("tiny/images/img_a.png"), UnreadableImage(), UnsupportedImage(),
         CropTooLarge(), LabelTaken(CARIES), LabelTooSimilar([CARIES, CARIE]),
         ExportFailed(), UnknownExport("tiny", "x.json"),
+        BackupFailed(), UnknownBackup("manual-20261012-181500Z.dump"), ServerRunning(),
     ]
 
 
 def test_the_list_above_has_every_error_class_of_the_module():
-    # So that a class added to the module (the later steps add more) without a test here is noticed.
+    # So that a class added to the module without a test here is noticed.
     classes = {value for value in vars(errors).values()
                if isinstance(value, type) and issubclass(value, ApplicationError)}
     assert {type(error) for error in every_error()} == classes - {ApplicationError}
@@ -74,6 +78,7 @@ def test_errors_that_name_something_carry_it():
     assert LabelTooSimilar([CARIES, CARIE]).candidates == [CARIES, CARIE]
     unknown = UnknownExport("tiny", "../x")
     assert (unknown.project, unknown.file) == ("tiny", "../x")
+    assert UnknownBackup("../x").file == "../x"
 
 
 def test_the_messages_name_what_they_are_about():
@@ -86,6 +91,7 @@ def test_the_messages_name_what_they_are_about():
         "the name is very close to the existing label(s) 'caries', 'carie'")
     assert str(UnknownExport("tiny", "x.json")) == (
         "there is no export named 'x.json' among the exports of the project 'tiny'")
+    assert str(UnknownBackup("x.dump")) == "there is no backup named 'x.dump' in the backups folder"
 
 
 def test_project_problems_says_how_many_problems_and_shows_the_first_few():
@@ -103,6 +109,8 @@ def test_an_error_without_a_message_says_which_problem_it_is_about():
     assert "8-bit" in str(UnsupportedImage())
     assert "display image" in str(CropTooLarge())
     assert str(ExportFailed()) == "the export could not be written"
+    assert str(BackupFailed()) == "the backup could not be made"
+    assert "docker compose stop annotator" in str(ServerRunning())          # what to do about it
     assert str(ApplicationError()) == "the request could not be carried out"
 
 
@@ -110,4 +118,5 @@ def test_a_message_given_when_raising_replaces_the_general_one():
     assert str(CropTooLarge("the drawing is 5000 x 100 pixels, larger than the display image")) == (
         "the drawing is 5000 x 100 pixels, larger than the display image")
     assert str(ExportFailed("the export could not be written: Permission denied")).endswith("Permission denied")
+    assert str(BackupFailed("the backup could not be made: pg_dump is not installed")).endswith("is not installed")
     assert str(UnsupportedImage("deep.png has 16 bits per pixel")) == "deep.png has 16 bits per pixel"

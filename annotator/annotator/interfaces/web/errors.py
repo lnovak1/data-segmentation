@@ -33,14 +33,15 @@ too big                 413     mask_too_large
 wrong kind of body      415     unsupported_media_type (an admin request that changes something does not
                                 say it is JSON; ``RequireLogin`` in app.py sends it, not a route)
 conflicts               409     version_conflict, exists, near_match, in_use, limit,
-                                unresolved_boxes, project_problems
+                                unresolved_boxes, project_problems, server_running
 not logged in           401     unauthorized, wrong_passcode
 too many login          429     too_many_attempts (the line of login attempts is full; the
 attempts at once                body has ``retry_after``, in seconds)
 wrong method            405     method_not_allowed (any other status that routing itself
                                 raises is ``http_error``)
-the disk said no        500     export_failed (an export could not be written or listed:
-                                the body's message has the system's own words)
+the disk said no        500     export_failed (an export could not be written or listed) and
+                                backup_failed (a backup could not be made, listed or put back):
+                                the body's message has the system's own words
 a bug                   500     internal_error
 ======================  ======  ===========================================================
 
@@ -51,9 +52,13 @@ table says 404 and the routes with such numbers in their bodies turn it into a 4
 where the body is read).
 
 ``not_found`` is the code of a routing 404 (an address that is no route) and also of ``UnknownExport``, a file that is
-none of the project's exports (``admin_api.py``): both say "there is nothing at this address". ``export_failed`` is a
-500 with a code of its own because it is not a bug: the folder of the exports cannot be written (the permissions of
-``./exports`` on the host, a full disk), the admin can fix it, and the page says so in words.
+none of the project's exports (``admin_api.py``), and of ``UnknownBackup``, a file that is none of the backups: all say
+"there is nothing at this address". ``export_failed`` and ``backup_failed`` are 500s with codes of their own because
+they are not bugs: the folder of the exports or of the backups cannot be written (the permissions of ``./exports`` or
+``./backups`` on the host, a full disk), or ``pg_dump`` cannot reach the database; the admin can fix it, and the page says
+so in words. ``server_running`` (409) is a restore asked while a server holds the database; the admin screen has no restore
+(it is a command, which needs the server stopped), so no route raises it, and it has its row so that the day one does it is
+told as what it is and not as a failure of the server.
 
 Two codes serve two kinds of thing, and say which by the route they come from: ``exists`` is a label with that name
 (expert API) or a project with that name (admin API), and ``in_use`` is a label that annotations use or a project
@@ -76,6 +81,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from annotator.application.errors import (
+    BackupFailed,
     CropTooLarge,
     ExportFailed,
     ImageFileMissing,
@@ -83,6 +89,8 @@ from annotator.application.errors import (
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    ServerRunning,
+    UnknownBackup,
     UnknownExport,
     UnreadableImage,
     UnsupportedImage,
@@ -161,6 +169,7 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (UnknownLabel, 404, "unknown_label", None),
     (ImageFileMissing, 404, "file_missing", None),
     (UnknownExport, 404, "not_found", None),
+    (UnknownBackup, 404, "not_found", None),
     # input that cannot be accepted
     (EmptyMask, 422, "empty_mask", None),
     (InvalidMask, 422, "invalid_mask", None),
@@ -187,6 +196,10 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (ProjectProblems, 409, "project_problems", lambda error: {"report": error.report}),
     # the disk said no to an export (the message has the system's words, and no path)
     (ExportFailed, 500, "export_failed", None),
+    # ... or to a backup, or pg_dump did (the message ends with the reason, without a path or a password); and a
+    # restore that waits for the server to be stopped
+    (BackupFailed, 500, "backup_failed", None),
+    (ServerRunning, 409, "server_running", None),
 )
 
 # The statuses that routing and the static files raise by themselves, with the codes they get.

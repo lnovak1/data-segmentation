@@ -21,6 +21,7 @@ import {
   adminErrorText,
   adminHashFor,
   backupKind,
+  backupKindText,
   canCreate,
   exportBody,
   formatBytes,
@@ -327,6 +328,25 @@ test("backupKind is null for a file that is no backup of ours", () => {
   }
 });
 
+// --------------------------------------------------------------------------- backupKindText
+
+test("backupKindText names each kind of backup in both languages", () => {
+  try {
+    setLang("pt");
+    assert.deepEqual(["auto", "manual", "pre-restore"].map(backupKindText), ["Automático", "Manual", "Antes de restaurar"]);
+    setLang("en");
+    assert.deepEqual(["auto", "manual", "pre-restore"].map(backupKindText), ["Automatic", "Manual", "Before a restore"]);
+  } finally {
+    setLang("pt");
+  }
+});
+
+test("backupKindText shows a kind it does not know as it is, instead of a bare key", () => {
+  assert.equal(backupKindText("weekly"), "weekly");
+  assert.equal(backupKindText(undefined), "");
+  assert.equal(backupKindText(null), "");
+});
+
 // --------------------------------------------------------------------------- adminErrorText
 
 /** The sentence for an error as the server sends it, in `language`. */
@@ -353,7 +373,7 @@ test("adminErrorText says what a code means for a project, where the expert's pa
 
 test("adminErrorText has a sentence for each code of the admin API, in both languages", () => {
   const codes = ["project_problems", "invalid_path", "invalid_request", "unsupported_media_type", "network",
-    "export_failed", "not_found"];
+    "export_failed", "backup_failed", "server_running", "not_found"];
   for (const error of codes) {
     for (const language of ["pt", "en"]) {
       const text = textFor(language, error === "network" ? 0 : 422, { error, message: "details from the server" });
@@ -381,8 +401,29 @@ test("adminErrorText tells a failed export with the system's own words, in both 
   assert.match(textFor("en", 500, failed), /export/i);
 });
 
+test("adminErrorText tells a failed backup with the tool's or the system's own words, in both languages", () => {
+  // The server's message ends with the reason: what pg_dump said, or what the operating system said, with no path.
+  for (const reason of ["pg_dump: error: connection to server at \"db\" failed", "Permission denied"]) {
+    const failed = { error: "backup_failed", message: `the backup could not be made: ${reason}` };
+    for (const language of ["pt", "en"]) {
+      const text = textFor(language, 500, failed);
+      assert.ok(text.includes(reason), `${language}: ${text}`);
+      assert.doesNotMatch(text, /Algo deu errado|Something went wrong/, language);
+    }
+  }
+  assert.match(textFor("pt", 500, { error: "backup_failed", message: "x" }), /backup/i);
+  assert.match(textFor("en", 500, { error: "backup_failed", message: "x" }), /backup/i);
+});
+
+test("adminErrorText says what to do about a server that runs when a restore needs it stopped", () => {
+  const running = { error: "server_running", message: "the server is running: stop it first" };
+  for (const language of ["pt", "en"]) {
+    assert.match(textFor(language, 409, running), /docker compose stop annotator/, language);
+  }
+});
+
 test("adminErrorText says 'not found' with the server's own words about what was not found", () => {
-  // `not_found` is the code of any file the admin asks for that is not there (an export now, a backup later), so the
+  // `not_found` is the code of any file the admin asks for that is not there (an export, a backup), so the
   // sentence is general and the server's message says which: it is carried, and the general sentence is not used.
   const missing = { error: "not_found", message: "there is no export named 'x.json' among the exports of 'dev'" };
   for (const language of ["pt", "en"]) {

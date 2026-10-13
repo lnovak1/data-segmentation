@@ -251,6 +251,17 @@ def test_pycocotools_is_imported_by_the_cocos_module_of_infrastructure_and_by_no
     assert users == ["annotator/infrastructure/coco.py"]
 
 
+def test_subprocess_is_imported_by_the_backup_runner_and_by_nothing_else():
+    # Starting a program (``pg_dump``, ``pg_restore``) is the outside world's business. The standard library is allowed
+    # to every layer, so the table above cannot say that the application must not do it; this does. The use case of the
+    # backups (``application/backups.py``) is handed a runner and asks it, as the export is handed ``build_coco``.
+    users = sorted(file.relative_to(SOURCE_ROOT).as_posix()
+                   for file in SOURCE_ROOT.joinpath(PACKAGE).rglob("*.py")
+                   if any(module.split(".")[0] == "subprocess" for module in imported_modules(file, SOURCE_ROOT)))
+
+    assert users == ["annotator/infrastructure/pg_backup.py"]
+
+
 def test_imports_inside_functions_and_type_checking_blocks_count(tmp_path):
     make_tree(tmp_path, {"annotator/domain/hidden.py": (
         "from typing import TYPE_CHECKING\n"

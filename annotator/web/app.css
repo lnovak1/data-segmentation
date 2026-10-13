@@ -1386,6 +1386,44 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* The backups of the database (the card under the projects): one row for each, as the exports are listed. */
+.backup-earlier {
+  margin: 24px 0 6px;
+}
+
+.backup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The same width for every kind, in both languages ("Antes de restaurar" is the longest), so that the names line up. */
+.backup-kind {
+  flex: none;
+  width: 11em;
+  text-align: center;
+}
+
+.backup-name {
+  flex: 1 1 280px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.backup-meta {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The button that deletes: the colour of a danger, but as quiet as the others until it is pressed. */
 .btn-danger {
   border-color: var(--danger);

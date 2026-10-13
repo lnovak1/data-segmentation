@@ -24,8 +24,9 @@ client::
         LabelTooSimilar    the name is close to existing labels (views of them, for the screen)
         ExportFailed       an export could not be written or listed: the disk said no (carries its words)
         UnknownExport      a file that is not one of a project's exports
-
-The later steps of the rebuild add more.
+        BackupFailed       a backup could not be made, read or put back: the disk or pg_dump said no (carries its words)
+        UnknownBackup      a file that is not one of the backups in the backups folder
+        ServerRunning      a restore was asked while the server is running
 
 **The message is a sentence for a person**, as with the domain's errors: ``str(error)`` is what the API
 sends as the ``message`` of its answer. **The details are attributes**: ``ProjectProblems(report).report``,
@@ -167,3 +168,40 @@ class UnknownExport(ApplicationError):
         super().__init__(f"there is no export named {file!r} among the exports of the project {project!r}")
         self.project = project
         self.file = file
+
+
+class BackupFailed(ApplicationError):
+    """A backup could not be made, listed or put back: the disk or the database tools said no.
+
+    A folder that cannot be written (the permissions of ``./backups`` on the host), a full disk, a ``pg_dump`` that
+    cannot reach the database or is not installed, a ``pg_restore`` that stopped at an error. The message is a sentence
+    for a person and ends with the reason, in the words of the operating system or of the tool (the last line of what
+    ``pg_dump`` or ``pg_restore`` said), without the path of this computer and never with a password: ``the backup could
+    not be made: pg_dump: error: connection to server at "db" failed: FATAL: password authentication failed``. Whatever
+    was made on the way has been removed, so a failed backup leaves nothing behind, and a failed restore has changed
+    nothing (``pg_restore`` runs as one transaction). The database itself is never touched by a backup.
+    """
+
+    default_message = "the backup could not be made"
+
+
+class UnknownBackup(ApplicationError):
+    """A file that is not one of the backups: its name is not a backup's, or it is not in the backups folder.
+
+    ``file`` is what was asked for, as it was asked. It is quoted in the message as it came (it came from the command
+    line, and may be anything); no path of this computer is ever in the message.
+    """
+
+    def __init__(self, file: str):
+        super().__init__(f"there is no backup named {file!r} in the backups folder")
+        self.file = file
+
+
+class ServerRunning(ApplicationError):
+    """A restore was asked while the server is running (it holds the server's lock on the database).
+
+    The restore replaces every table, and a server working on them meanwhile would be working on a database that
+    changes under it. So the restore waits for the server to be stopped, and says how.
+    """
+
+    default_message = "the server is running: stop it first with docker compose stop annotator, then restore again"

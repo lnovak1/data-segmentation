@@ -18,10 +18,11 @@ beside the expert's, to ``create_app`` (``app.py``), which mounts it under ``/ap
     POST   /api/admin/projects/{p}/exports      {include_unfinished} -> {file, images, annotations, bytes}
     GET    /api/admin/projects/{p}/exports      [{file, created_at, bytes}], newest first
     GET    /api/admin/projects/{p}/exports/{f}  the file, as an attachment
+    POST   /api/admin/backups                   -> {file, kind, created_at, bytes}
+    GET    /api/admin/backups                   [{file, kind, created_at, bytes}], newest first
 
 The login, ``POST /api/admin/login``, is the app's own route (``app.py``), beside the expert's login and the health
-check: the admin logs in there, and every route above needs the cookie it sets. The backups have routes of their
-own, which come with their step of the rebuild.
+check: the admin logs in there, and every route above needs the cookie it sets.
 
 * **data** is what the new-project form offers in its dropdowns: the folders below the data root that hold pictures
   (with how many) and its ``.json`` files, as the data folder lists them (``DataFolder.listing``).
@@ -61,6 +62,16 @@ own, which come with their step of the rebuild.
   file with ``Content-Disposition: attachment``. ``{f}`` is checked against the pattern of an export's name and
   against what the project's folder holds, and is never joined into a path as it came (spec 7.2). An archived project
   can be exported.
+* **backups** copy the whole database into a file of ``backups/`` and list the files (``application/backups.py``,
+  ``infrastructure/pg_backup.py``). ``POST`` makes a *manual* backup with ``pg_dump``, which reads a consistent snapshot
+  and waits for nobody, so the button can be pressed while the expert works; it answers with the file's name, its kind
+  (``manual``), the UTC second in its name as ``created_at`` and its size in bytes. The request has no fields to fill in:
+  the body is there to say that it is JSON (the middleware insists), and what it holds is not read, so a client cannot
+  ask for another kind of backup (an ``auto`` one prunes the older automatic ones). ``GET`` lists the files of every
+  kind (``auto``, ``manual``, ``pre-restore``, from the prefix of the name), newest first. There is no download of a backup
+  and no restore here: a backup holds the whole database, patient-derived masks included, and stays in the folder of
+  the computer; a restore replaces every table, so it is a command that runs with the server stopped
+  (``python -m annotator restore``).
 
 **Who may ask.** Everything under ``/api/admin/`` needs the admin's cookie; the expert's is no cookie at all, and a
 stranger is refused the same way (401). The check is the middleware's (``RequireLogin`` in ``app.py``), before FastAPI
@@ -91,6 +102,9 @@ admin's are::
                            way up, or a name that looks right and is not in the folder)
     500 export_failed      the exports folder cannot be written or read (permissions on the host, a full disk); the
                            message has the system's own words and never a path
+    500 backup_failed      the backups folder cannot be written or read, or ``pg_dump`` failed (it cannot reach the
+                           database, it is not installed...); the message ends with the reason, in the words of the system
+                           or of the tool, and never has a path or a password
 
 A project name in the address is checked before it is looked up (``shared.py``): one with the character NUL, which
 PostgreSQL cannot keep, is "no such project".
@@ -210,3 +224,20 @@ def download_export(project: ProjectName, file: str, services: AppServices) -> F
     show it; like every answer under ``/api/``, it says ``Cache-Control: no-store``.
     """
     return FileResponse(services.exports.path(project, file), media_type="application/json", filename=file)
+
+
+@router.post("/backups")
+def back_up_now(services: AppServices) -> dict:
+    """Back the database up now, as a manual backup; answers ``{file, kind, created_at, bytes}``.
+
+    The request has no body model on purpose: nothing in it is read (see "backups" in the module docstring). 500
+    ``backup_failed`` when the disk or ``pg_dump`` says no, with their words and no path. It takes the seconds that
+    ``pg_dump`` takes, in a thread of FastAPI's pool, so the other requests are not held up.
+    """
+    return services.backups.backup("manual")
+
+
+@router.get("/backups")
+def read_backups(services: AppServices) -> list[dict]:
+    """The backups, newest first: ``[{file, kind, created_at, bytes}]``. Empty before the first one is made."""
+    return services.backups.list()

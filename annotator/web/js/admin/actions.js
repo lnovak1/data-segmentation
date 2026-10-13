@@ -13,6 +13,8 @@
  *     exportDownloadPath(name, file)   the address of one export (a link: the browser saves it)
  *     archiveProject(name, archived)   PATCH {archived}   -> the project's summary
  *     deleteProject(name)              DELETE             -> the project as it was
+ *     backUpNow(options)               POST /api/admin/backups -> {file, kind, created_at, bytes}
+ *     listBackups(options)             GET  /api/admin/backups -> [{file, kind, created_at, bytes}], newest first
  *     runAction(button, work, ...)     what a button does around a request: busy, a failure told, a stale screen
  *     confirmDelete(host, name, ok)    the sheet that asks before a delete
  *     noticeLine()                     the line at the top of a screen: what was done, or (red) what went wrong
@@ -22,6 +24,7 @@
  *     sentenceList(sentences)          the server's sentences (in English), as a list that can be copied
  *     archiveNotice(summary)           "Project “dev” archived."
  *     exportNotice(result)             "Export ready: 250 images and 412 annotations (1.9 MB)."
+ *     backupNotice(made)               "Backup ready: manual-20261012-181500Z.dump (1.9 MB)."
  *
  * Which buttons a project has, and when, is logic.js's (`projectActions`); this module is what they do.
  *
@@ -137,6 +140,46 @@ export function archiveProject(name, archived, { signal } = {}) {
  */
 export function deleteProject(name, { signal } = {}) {
   return api(apiPath("admin", "projects", name), { method: "DELETE", json: {}, signal });
+}
+
+/**
+ * Back the database up now, as a manual backup (`POST /api/admin/backups`).
+ *
+ * The server copies the whole database with `pg_dump`, which reads one consistent snapshot and waits for nobody, so this
+ * can be asked while the expert works. It takes the seconds `pg_dump` takes. The body says nothing (`{}`): it is only
+ * there to say that the request is JSON, and the server decides the kind of the backup, so that no page can ask for an
+ * automatic one (which prunes the older ones).
+ *
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{file: string, kind: string, created_at: string, bytes: number}>} the new file's name (not a path),
+ *   its kind ("manual"), the UTC second in its name as a JSON time, and its size
+ * @throws {import("../api.js").ApiError} when it fails; 500 `backup_failed` is a folder the server cannot write, or a
+ *   `pg_dump` that failed, with the reason in the message
+ */
+export function backUpNow({ signal } = {}) {
+  return api(apiPath("admin", "backups"), { method: "POST", json: {}, signal });
+}
+
+/**
+ * The backups of every kind, newest first (`GET /api/admin/backups`).
+ *
+ * @param {{signal?: AbortSignal}} [options]
+ * @returns {Promise<{file: string, kind: string, created_at: string, bytes: number}[]>} `kind` is "auto", "manual" or
+ *   "pre-restore"; `created_at` is the second in the file's name, as a JSON time
+ */
+export function listBackups({ signal } = {}) {
+  return api(apiPath("admin", "backups"), { signal });
+}
+
+/**
+ * The line that says what a backup made, in the current language:
+ * "Backup ready: manual-20261012-181500Z.dump (1.9 MB)."
+ *
+ * @param {{file: string, bytes: number}} made as `backUpNow` gives it
+ * @returns {string}
+ */
+export function backupNotice(made) {
+  return t("admin.backups.done", { file: made.file, size: formatBytes(made.bytes) });
 }
 
 /**

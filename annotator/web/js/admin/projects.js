@@ -36,39 +36,58 @@
  * every export is a file of its own, which nothing overwrites.
  *
  * The button at the top, New project, opens the form (new-project.js).
+ *
+ * **The backups card** is under the projects. Backups are about the whole database, not about a project, so they have
+ * no place on a project's card or on its own screen; the list is the admin's home, and the one place that belongs to
+ * all of it. The card has the button **Back up now** (a manual backup, `POST /api/admin/backups`, which takes the
+ * seconds `pg_dump` takes and can be pressed while the expert works), a short text on what is kept and where, and the
+ * backups of every kind, newest first: their kind (automatic, manual, before a restore), the time in the browser's own
+ * zone, their size and their file name. There is no download and no restore here: a backup holds the whole database
+ * and stays in the computer's `backups/` folder, and a restore runs only with the server stopped, so it is a command
+ * (the README's "Backups and restore"). A list that cannot be read (the folder is not readable) does not stop the
+ * screen: its card says why, as the export card of the project's screen does.
  */
 
-import { api, apiPath } from "../api.js";
+import { api, apiPath, isUnauthorized } from "../api.js";
 import { formatDateTime, t } from "../i18n.js";
 import { el, progressBlock } from "../ui.js";
 import {
   archiveNotice,
   archiveProject,
+  backUpNow,
+  backupNotice,
   confirmDelete,
   deleteProject,
   exportProject,
+  listBackups,
   noticeLine,
   refreshProject,
   runAction,
   showExportOutcome,
   showRefreshOutcome,
 } from "./actions.js";
-import { adminHashFor, projectActions } from "./logic.js";
+import { adminErrorText, adminHashFor, backupKindText, formatBytes, projectActions } from "./logic.js";
 
 /** @param {{root: HTMLElement, signal: AbortSignal}} context */
 export async function projectsScreen({ root, signal }) {
   /** The projects as the server last said it. */
   let projects = await api(apiPath("admin", "projects"), { signal });
+  /** The backups as the server last said them, newest first; `backupsProblem` is why they could not be read. */
+  let backups = [];
+  let backupsProblem = null;
+  await loadBackups();
 
   const notice = noticeLine();
   const grid = el("div", {});
+  const backupsHost = el("div", {});
   root.replaceChildren(
     el("div", { class: "page" },
       el("header", { class: "page-header" },
         el("h1", {}, t("admin.projects.title")),
         el("a", { class: "btn btn-primary header-action", href: adminHashFor.new() }, t("admin.projects.new"))),
       notice.element,
-      grid));
+      grid,
+      backupsHost));
 
   /** The list, drawn again from what the screen knows. */
   function draw() {
@@ -91,6 +110,53 @@ export async function projectsScreen({ root, signal }) {
    */
   function run(button, work, busyText) {
     return runAction(button, work, { signal, notice, busyText, reload });
+  }
+
+  // ----------------------------------------------------------------------- the backups card
+
+  /**
+   * Read the backups again. A list that cannot be read (the backups folder is not readable, say) does not stop the screen:
+   * the card says why, and the projects work. A lost session or a left screen is not that, and goes up as it always does
+   * (main.js knows what to do with each).
+   */
+  async function loadBackups() {
+    try {
+      backups = await listBackups({ signal });
+      backupsProblem = null;
+    } catch (error) {
+      if (signal.aborted || error?.name === "AbortError" || isUnauthorized(error)) throw error;
+      backups = [];
+      backupsProblem = adminErrorText(error);
+    }
+  }
+
+  /** The card, drawn again from what the screen knows. */
+  function drawBackups() {
+    const button = el("button", { class: "btn btn-primary", type: "button" }, t("admin.backups.button"));
+    button.addEventListener("click", () => run(button, async () => {
+      const made = await backUpNow({ signal });
+      await loadBackups();                                  // the new file is the first of the list
+      notice.say(backupNotice(made));
+      drawBackups();
+    }, t("admin.backups.backingUp")));
+
+    backupsHost.replaceChildren(el("section", { class: "card section backups" },
+      el("h2", {}, t("admin.backups.title")),
+      el("p", { class: "muted" }, t("admin.backups.help")),
+      el("div", { class: "actions" }, button),
+      el("h3", { class: "backup-earlier" }, t("admin.backups.earlier")),
+      backupsProblem ? el("p", { class: "error", role: "alert" }, backupsProblem) : null,
+      backups.length > 0
+        ? el("ul", { class: "backup-list" }, backups.map(backupRow))
+        : backupsProblem ? null : el("p", { class: "muted" }, t("admin.backups.none"))));
+  }
+
+  /** One backup: its kind, its name, and when and how big (the time in the browser's own zone). */
+  function backupRow(item) {
+    return el("li", { class: "backup-row" },
+      el("span", { class: "badge backup-kind" }, backupKindText(item.kind)),
+      el("span", { class: "backup-name selectable" }, item.file),
+      el("span", { class: "backup-meta muted" }, `${formatDateTime(item.created_at)} · ${formatBytes(item.bytes)}`));
   }
 
   // ----------------------------------------------------------------------- a project's card
@@ -160,6 +226,7 @@ export async function projectsScreen({ root, signal }) {
   };
 
   draw();       // last: it needs BUTTONS, a constant, which is only there once the line that makes it has run
+  drawBackups();
 }
 
 /**

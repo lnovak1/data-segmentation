@@ -6,7 +6,7 @@ port of ``application/ports.py`` or a function that the use case ``Exports`` (``
 
     SqlExportReader(engine)      reads the project's work in one transaction: a snapshot of one moment
     build_coco(snapshot, now)    turns the snapshot into the document, a dictionary of JSON values; pure
-    FileExportStore(folder)      writes the document as a file, whole or not at all, and finds it again
+    FileExportStore(folder)      writes the document as a file that appears whole, and finds it again
 
 The format
 ----------
@@ -69,22 +69,26 @@ The file
 --------
 
 ``exports/<project>/<project>-coco-<YYYYmmdd-HHMMSS>Z.json``, in UTC, UTF-8 (the names of labels keep their
-accents), indented so that a person can look inside. Two things are promised and kept:
+accents), indented so that a person can look inside. Two things are promised and kept, by the helper that the backups
+use as well (``files.py``, which explains how in full):
 
-* **It is whole or it is not there.** A program that reads a file while another writes it sees half of it. So the
-  document is written to a temporary name in the same folder, and then renamed to its own name with ``os.replace``,
-  which the operating system does in one step. The temporary file is hidden (it starts with a dot) and is removed
-  if anything goes wrong, so a folder holds exports and nothing else.
+* **It appears whole.** A program that reads a file while another writes it sees half of it. So the document is
+  written to a hidden temporary file in the same folder, and the file is given its real name only when it is
+  complete: by a hard link (``os.link``), which adds the name to a file that already holds every byte, so the name
+  never exists with half a file behind it. The temporary name is then removed, so a folder holds exports and nothing
+  else. On a file system that cannot make hard links (some folders shared with a virtual machine), the name is claimed
+  empty and the finished file renamed over it; there, for the length of one rename, a name can exist with nothing
+  behind it, and the export is whole a moment later.
 * **It is never overwritten.** The training config names the exact file it reads, which is what keeps the results
   reproducible. Two exports in one second would get the same name; the second is named ``...Z-2.json``, then
-  ``-3``, and so on. The name is *taken* by creating the file with the flag that fails if it exists
-  (``O_EXCL``) before the rename puts the document in its place, so two exports at the same moment (the admin's
-  button and the command, say) cannot choose the same name: asking whether a name is free and then using it would
-  leave a gap between the two in which the other one could do the same.
+  ``-3``, and so on. The name is *taken* in the same step that gives it (the link fails if the name exists; the claim
+  fails if it exists), so two exports at the same moment (the admin's button and the command, say) cannot choose the
+  same name: asking whether a name is free and then using it would leave a gap between the two in which the other one
+  could do the same.
 
 The program never removes an export either: there is no delete in this module. (The bytes are not forced onto the
-disk with ``fsync`` before the rename: an export can be made again from the database, which is the source of truth,
-and a power cut that left a short file would show at once, since a cut-off JSON file does not load.)
+disk with ``fsync`` before the name is given: an export can be made again from the database, which is the source of
+truth, and a power cut that left a short file would show at once, since a cut-off JSON file does not load.)
 
 When the disk says no
 ---------------------
@@ -97,13 +101,11 @@ device") and never with the path, which is a path of the container. Whatever was
 import json
 import os
 import re
-import uuid
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from itertools import count
 from pathlib import Path
 
 import numpy as np
@@ -121,6 +123,7 @@ from annotator.domain.masks import Mask
 from annotator.domain.projects import check_project_name
 from annotator.infrastructure import mappers
 from annotator.infrastructure.data_folder import why
+from annotator.infrastructure.files import numbered_names, write_then_publish
 from annotator.infrastructure.orm import (
     AnnotationRow,
     BoxDecisionRow,
@@ -145,10 +148,8 @@ FORMAT_VERSION = "1"
 EXPORT_NAME = re.compile(
     r"[A-Za-z0-9_-]{1,64}-coco-(?P<stamp>[0-9]{8}-[0-9]{6})Z(?:-(?P<number>[0-9]+))?\.json")
 
-# How the moment in a name is written (UTC), and the mode of a new file: readable by everyone, as the person who
-# reads the exports is not the user the server runs as.
+# How the moment in a name is written (UTC).
 STAMP_FORMAT = "%Y%m%d-%H%M%S"
-FILE_MODE = 0o644
 
 
 # --------------------------------------------------------------------------- the masks
@@ -412,20 +413,11 @@ def _moment_of(stamp: str) -> datetime | None:
         return None
 
 
-def _remove(path: Path) -> None:
-    """Remove a file we made if it is there; say nothing if we cannot. It is cleaning up after a failure, and the
-    failure that made us clean is the one to report."""
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 class FileExportStore:
     """The exports, as files in ``<exports folder>/<project>/`` (port: ``ExportStore``).
 
     The folder of a project is made the first time something is written to it. See the module docstring for the
-    name of a file, the atomic write and why nothing is overwritten.
+    name of a file, how it appears whole and why nothing is overwritten.
     """
 
     def __init__(self, exports_dir: Path):
@@ -434,41 +426,22 @@ class FileExportStore:
     def write(self, project_name: str, data: dict, now: datetime) -> dict:
         """Write the document as a new file of the project's folder and return ``{"file", "created_at", "bytes"}``.
 
-        Four steps: the document becomes UTF-8 text (before any file is made, so that a document that is not JSON is
-        refused with nothing on the disk); the text is written to a hidden temporary file; the first free name is
-        taken by creating it; and the temporary file is renamed over that name. ``created_at`` is the second in the
-        name, as the listing says it. Raises ``UnknownProject`` for a name no project can have, ``ValueError`` for
-        a document that is not JSON, and ``ExportFailed`` if the disk says no; then nothing is left behind.
+        Three steps: the document becomes UTF-8 text (before any file is made, so that a document that is not JSON is
+        refused with nothing on the disk); the text is written to a hidden temporary file; and the file is given the
+        first free name (``files.write_then_publish``). ``created_at`` is the second in the name, as the listing says
+        it. Raises ``UnknownProject`` for a name no project can have, ``ValueError`` for a document that is not JSON,
+        and ``ExportFailed`` if the disk says no; then nothing is left behind.
         """
         folder = self._folder(project_name)
         payload = (json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
         moment = now.astimezone(timezone.utc).replace(microsecond=0)
         stem = f"{project_name}-coco-{moment.strftime(STAMP_FORMAT)}Z"
-        temporary = folder / f".{stem}.{uuid.uuid4().hex}.tmp"
-        taken: Path | None = None
-        published = False
         try:
-            folder.mkdir(parents=True, exist_ok=True)
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(payload)
-            for number in count(1):
-                name = f"{stem}.json" if number == 1 else f"{stem}-{number}.json"
-                try:
-                    os.close(os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE))
-                except FileExistsError:                  # taken, by an export or by anything else: the next one
-                    continue
-                taken = folder / name
-                break
-            os.replace(temporary, taken)
-            published = True
+            final = write_then_publish(folder, numbered_names(stem, ".json"),
+                                       lambda temporary: temporary.write_bytes(payload))
         except OSError as error:
             raise ExportFailed(f"the export could not be written: {why(error)}") from error
-        finally:
-            _remove(temporary)                           # gone already, after a rename that worked
-            if taken is not None and not published:
-                _remove(taken)                           # the name we held and did not use
-        return {"file": taken.name, "created_at": format_time(moment), "bytes": len(payload)}
+        return {"file": final.name, "created_at": format_time(moment), "bytes": len(payload)}
 
     def path(self, project_name: str, file: str) -> Path:
         """The place of one of the project's exports. Raises ``UnknownProject`` and ``UnknownExport``.

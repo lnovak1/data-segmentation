@@ -1,7 +1,7 @@
 """Ports: what the use cases need from the outside world, written as Protocols.
 
 Each port is an interface that the application owns and infrastructure implements
-(``application/__init__.py`` says why). There are four kinds.
+(``application/__init__.py`` says why). There are six kinds.
 
 * **Repositories**, one per aggregate: ``ProjectRepository``, ``LabelCatalogRepository`` and
   ``ImageTaskRepository``. A repository hands out an aggregate whole and takes it back whole; the
@@ -32,6 +32,9 @@ Each port is an interface that the application owns and infrastructure implement
   at one moment; ``CocoBuilder``, which turns that snapshot into the COCO document; and ``ExportStore``, which
   keeps the documents as files and hands them out again. The three steps of an export, and the use case that
   strings them together, are in ``export.py``.
+* **The backups**: ``BackupRunner``, which copies the whole database into a file with ``pg_dump``, puts a copy back
+  with ``pg_restore``, and holds or looks at the lock that says a server is using the database. What is done with it
+  (the names of the files, how many are kept, the order of a restore) is the use case's, in ``backups.py``.
 
 The data shapes
 ---------------
@@ -86,6 +89,7 @@ root: the data root is never written.
 """
 
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -607,8 +611,10 @@ class ExportStore(Protocol):
         """Write the document as a new file and return ``{"file", "created_at", "bytes"}``.
 
         The file is named after the project and the UTC second of ``now`` (``CariesXrays-coco-20261012-153000Z.json``);
-        a name that is taken gets ``-2``, ``-3``... and a file that exists is never overwritten. It is written whole
-        or not at all. Raises ``ExportFailed`` if the disk says no, and then nothing is left behind.
+        a name that is taken gets ``-2``, ``-3``... and a file that exists is never overwritten. The file appears whole:
+        it is written under a hidden temporary name and given its own when it is complete (``infrastructure/files.py``
+        says how, and names the one case, a folder that cannot make hard links, where the name shows empty for the
+        length of one rename). Raises ``ExportFailed`` if the disk says no, and then nothing is left behind.
         """
 
     def path(self, project_name: str, file: str) -> Path:
@@ -624,4 +630,62 @@ class ExportStore(Protocol):
 
         ``created_at`` is the second in the file's name, in the JSON time format. A project with none has an empty
         list. Raises ``ExportFailed`` if the folder cannot be read.
+        """
+
+
+# --------------------------------------------------------------------------- the backups
+
+
+class BackupRunner(Protocol):
+    """The work of a backup that needs the outside world: ``pg_dump``, ``pg_restore`` and the server's lock.
+
+    ``Backups`` (``backups.py``) decides what is done and when: the names of the files, how many are kept, the order of
+    a restore. This does the copying, tells a restore whether a server is running, and tells the automatic backup whether
+    there is any work in the database to save. The copy is a file in the
+    format of ``pg_dump --format=custom``, which holds every table with its rows and the masks in them, and ``restore``
+    can read it back whole or not at all.
+
+    **The server's lock.** A server that runs holds a lock on the database for as long as it lives (a PostgreSQL
+    *advisory lock*: a lock that has no table or row, only a number that every program that cares agrees to respect).
+    A restore replaces every table, so it must not run under a server that is working on them; it looks at the lock,
+    and takes it itself while it works, so that no server can start in the middle of it either.
+    """
+
+    def dump(self, target: Path) -> None:
+        """Write a complete copy of the database as the file ``target``, which must not exist yet.
+
+        ``target`` is in the backups folder; the folder is made if it is not there. The file appears under its name
+        only when it is whole, and an existing file is never replaced: if ``target`` exists, ``FileExistsError`` is
+        raised and the caller tries another name. The database keeps serving meanwhile (``pg_dump`` reads a consistent
+        snapshot). Raises ``BackupFailed`` when the copy cannot be made (the tool fails or is not installed, the disk
+        says no); the message is a sentence for a person without the path of this computer or a password, and
+        nothing is left behind.
+        """
+
+    def restore(self, source: Path) -> None:
+        """Replace everything in the database with the copy in the file ``source``, all of it or none of it.
+
+        The tables are dropped and made again from the copy in a single transaction: if anything goes wrong, nothing
+        has changed. Raises ``BackupFailed`` (the file is not a backup, the tool fails). The caller has checked that
+        no server is running, and holds the lock (``hold_server_lock``).
+        """
+
+    def hold_server_lock(self) -> AbstractContextManager[bool]:
+        """Try to take the server's lock for the length of a ``with`` block; the block is given whether it was taken.
+
+        ``with runner.hold_server_lock() as taken:`` gives ``True`` and holds the lock until the block ends, also when
+        it ends by an error, or ``False`` when another program holds it (nothing is held then). The lock is on a
+        connection of its own, made for this and kept outside the pool of the program's connections: a pooled
+        connection goes back to the pool and keeps its locks, and the lock would outlive the block.
+        """
+
+    def server_running(self) -> bool:
+        """Whether some program holds the server's lock right now. Looking takes nothing, so it disturbs nobody."""
+
+    def holds_a_project(self) -> bool:
+        """Whether the database holds at least one project, archived ones included (an archived project keeps its work).
+
+        It is what the automatic backup asks before it dumps anything: a database with no project at all has no work to
+        lose, and an automatic backup of it would only take the place of a good one (``Backups`` keeps the newest ten).
+        Looking changes nothing and takes no lock.
         """

@@ -64,8 +64,10 @@ with warnings.catch_warnings():
     warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
     from fastapi.testclient import TestClient
 
+from annotator.application.backups import Backups
 from annotator.application.errors import (
     ApplicationError,
+    BackupFailed,
     CropTooLarge,
     ExportFailed,
     ImageFileMissing,
@@ -73,6 +75,8 @@ from annotator.application.errors import (
     LabelTooSimilar,
     ProjectBroken,
     ProjectProblems,
+    ServerRunning,
+    UnknownBackup,
     UnknownExport,
     UnreadableImage,
     UnsupportedImage,
@@ -184,6 +188,12 @@ MISTAKES = [
     ("unknown_export", lambda: UnknownExport("tiny", "x.json"), 404, "not_found", {}),
     ("export_failed", lambda: ExportFailed("the export could not be written: Permission denied"), 500,
      "export_failed", {}),
+    # the backups': a disk or a tool that said no (500, with the words), a restore that waits for the server to be
+    # stopped (409), and a file that is not one of the backups (the same generic "not_found" as an export)
+    ("backup_failed", lambda: BackupFailed("the backup could not be made: pg_dump is not installed"), 500,
+     "backup_failed", {}),
+    ("server_running", ServerRunning, 409, "server_running", {}),
+    ("unknown_backup", lambda: UnknownBackup("x.dump"), 404, "not_found", {}),
 ]
 MAKE_MISTAKE = {name: make for name, make, *_ in MISTAKES}
 
@@ -423,14 +433,16 @@ def test_services_hold_the_four_use_cases_and_the_health_question(services, heal
     assert services.is_healthy() is True
     health.answers = False
     assert services.is_healthy() is False
-    # A Services made without them has no export and no backups. (The composition root wires the export,
-    # ``bootstrap.build_services``: ``test_infrastructure_coco.py`` runs it. The backups come with a later step.)
+    # A Services made without them has no export and no backups. (The composition root wires both,
+    # ``bootstrap.build_services``: ``test_infrastructure_coco.py`` and ``test_infrastructure_pg_backup.py`` run it.)
     assert services.exports is None and services.backups is None
 
 
-def test_the_export_use_case_is_typed_in_the_services():
-    # ``exports`` is the export's use case or nothing; ``backups`` waits for its step of the rebuild.
-    assert typing.get_type_hints(Services)["exports"] == Exports | None
+def test_the_export_and_backup_use_cases_are_typed_in_the_services():
+    # Each is its use case or nothing: a Services made for a test of the web layer over fakes has neither.
+    hints = typing.get_type_hints(Services)
+    assert hints["exports"] == Exports | None
+    assert hints["backups"] == Backups | None
 
 
 def test_the_health_question_cannot_be_forgotten(services):

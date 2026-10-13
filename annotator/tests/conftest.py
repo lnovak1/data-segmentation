@@ -27,6 +27,14 @@ A test that uses any of them is marked ``postgres``. Without the server such a t
 not skipped: a skipped test looks like a passing run), unless it is left out with
 ``pytest -m "not postgres"``.
 
+The tests of the backups run the real ``pg_dump`` and ``pg_restore``. They ask for one more fixture::
+
+    pg_tools            nothing to use: it fails the test when pg_dump or pg_restore is not installed
+
+and are marked ``pg_tools``, with the same rule: fail, never skip, unless left out with ``pytest -m "not pg_tools"``.
+The Docker image of the tests has the tools (it is built with postgresql-client-18); the Mac usually has not.
+``settings_for_database(url)`` makes the settings that tell the tools, and the lock, where a database is.
+
 The tests of the web app run the whole program over that database: the real use cases and the
 real adapters, wired by the composition root (``annotator.bootstrap``) exactly as the program
 wires them. The last fixtures of this file build that stack, again inside ``tmp_path``::
@@ -55,10 +63,12 @@ module; inside a fixture, it fails only the tests that use it. (``annotator.sett
 ``annotator.devdata``, small and needed by most tests, are imported at the top.)
 """
 
+import dataclasses
 import functools
 import io
 import os
 import secrets
+import shutil
 import stat
 import warnings
 from collections.abc import Callable, Iterator
@@ -197,15 +207,46 @@ NO_TEST_DATABASE = (
     '  or leave those tests out:  pytest -m "not postgres"')
 
 
+# The tools that the backups run, and the fixture that tests which run them ask for. As with the database, a test that
+# needs them fails (it is not skipped) when they are missing; ``pytest -m "not pg_tools"`` leaves those tests out.
+PG_TOOLS = ("pg_dump", "pg_restore")
+PG_TOOLS_FIXTURES = frozenset({"pg_tools"})
+
+NO_PG_TOOLS = (
+    "{missing} not found, so the tests of the backups, which run the PostgreSQL client tools, cannot run.\n"
+    "  They are in the Docker image of the tests (it has postgresql-client-18):\n"
+    "      docker compose --profile test run --rm --build tests\n"
+    "  or install the PostgreSQL 18 client tools here (they must be of the same major version as the server),\n"
+    '  or leave those tests out:  pytest -m "not pg_tools"')
+
+
 def pytest_collection_modifyitems(items) -> None:
-    """Mark as ``postgres`` every test that uses a PostgreSQL fixture, directly or through another.
+    """Mark as ``postgres`` every test that uses a PostgreSQL fixture, and as ``pg_tools`` every test that uses the
+    ``pg_tools`` fixture, directly or through another.
 
     ``item.fixturenames`` lists the fixtures a test needs *including* the ones that its fixtures
     need in turn, so a test that asks for a fixture built on ``db`` is marked too.
     """
     for item in items:
-        if POSTGRES_FIXTURES & set(item.fixturenames):
+        names = set(item.fixturenames)
+        if POSTGRES_FIXTURES & names:
             item.add_marker(pytest.mark.postgres)
+        if PG_TOOLS_FIXTURES & names:
+            item.add_marker(pytest.mark.pg_tools)
+
+
+def require_pg_tools() -> None:
+    """Fail the running test, with the way out in the message, unless ``pg_dump`` and ``pg_restore`` are installed."""
+    missing = [tool for tool in PG_TOOLS if shutil.which(tool) is None]
+    if missing:
+        pytest.fail(NO_PG_TOOLS.format(missing=" and ".join(missing) + (" is" if len(missing) == 1 else " are")),
+                    pytrace=False)
+
+
+@pytest.fixture
+def pg_tools() -> None:
+    """Ask for this in a test that runs ``pg_dump`` or ``pg_restore``: it fails the test when they are missing."""
+    require_pg_tools()
 
 
 def server_url() -> URL:
@@ -316,6 +357,27 @@ def empty_database_url() -> Iterator[str]:
         yield url
 
 
+def settings_for_database(url, **replacements) -> Settings:
+    """The settings of a program that uses the database at ``url`` (a SQLAlchemy ``URL`` or a string), as ``load_settings``
+    makes them; ``replacements`` replace fields of the result (``dataclasses.replace``).
+
+    The runner of the backups tells ``pg_dump`` and ``pg_restore`` where the database is from these (the host, port,
+    user, password and name of the database), so a test that uses it puts the database it is about here: the test
+    server's address is not the one the defaults of the settings name (``db``).
+    """
+    url = make_url(url) if isinstance(url, str) else url
+    settings = load_settings({
+        "ANNOTATOR_PASSCODE": TEST_PASSCODE,
+        "ANNOTATOR_ADMIN_PASSCODE": TEST_ADMIN_PASSCODE,
+        "POSTGRES_PASSWORD": url.password,
+        "ANNOTATOR_DB_HOST": url.host,
+        "ANNOTATOR_DB_PORT": str(url.port),
+        "ANNOTATOR_DB_NAME": url.database,
+        "ANNOTATOR_DB_USER": url.username,
+    })
+    return dataclasses.replace(settings, **replacements)
+
+
 # --------------------------------------------------------------------------- the app, over PostgreSQL
 #
 # The program as it runs, made small: a data folder in tmp_path, the test database, and the use
@@ -352,8 +414,10 @@ def test_settings(tmp_path: Path, data_root: Path) -> Settings:
     The expert's passcode is ``1234`` and the admin's ``admin-pass``. The four folders are inside
     ``tmp_path``: ``data/`` (``data_root``) and ``exports/``, ``backups/`` and ``cache/``, which do
     not exist yet (the program makes them when it first writes there). The settings of the database
-    keep their defaults and are never used to connect: the tests hand the engine of the test
-    database to the program themselves (``services``).
+    keep their defaults, which name the Compose service (``db``), and are not used to connect: the
+    tests hand the engine of the test database to the program themselves, and ``services`` puts the
+    test database's address in a copy of these settings for the one thing that needs it, the tools
+    of the backups (``pg_dump`` and ``pg_restore`` take the address as options, not from an engine).
     """
     return load_settings({
         "ANNOTATOR_PASSCODE": TEST_PASSCODE,
@@ -369,10 +433,18 @@ def test_settings(tmp_path: Path, data_root: Path) -> Settings:
 @pytest.fixture
 def services(db: Engine, test_settings: Settings) -> "Services":
     """The use cases over the test database and the test's data folder, wired as the program wires
-    them (``bootstrap.build_services``). ``db`` has emptied the tables: there is no project yet."""
+    them (``bootstrap.build_services``). ``db`` has emptied the tables: there is no project yet.
+
+    The settings that the use cases are built from say where the test database is: the program gives them
+    the same address as its engine (``bootstrap.prepare_database`` makes the engine from them), and the
+    backups' tools read it from them."""
     from annotator.bootstrap import build_services  # imported here: see the module docstring
 
-    return build_services(test_settings, db)
+    url = db.url
+    pointing_at_the_test_database = dataclasses.replace(
+        test_settings, db_host=url.host, db_port=url.port, db_name=url.database, db_user=url.username,
+        db_password=url.password)
+    return build_services(pointing_at_the_test_database, db)
 
 
 @pytest.fixture

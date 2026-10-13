@@ -41,8 +41,9 @@
  * Whatever is done, the screen shows what the server answered: the summary that comes back replaces the one it had.
  * A failure is a red line at the top, in the admin's words (`adminErrorText`).
  *
- * **For the steps that add to this screen** (the backups, ...): a card is a function that returns an element, and
- * `draw` lists them. Add the function and its place in `draw`. (The export's card, `exportCard`, is one.)
+ * **For a change that adds to this screen:** a card is a function that returns an element, and `draw` lists them. Add
+ * the function and its place in `draw`. (The export's card, `exportCard`, is one.) The backups are not here: they belong
+ * to the whole database and not to a project, and their card is under the list of projects (projects.js).
  *
  * This module also exports `orderEditor`, which new-project.js uses.
  */

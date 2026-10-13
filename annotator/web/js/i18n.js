@@ -350,6 +350,18 @@ export const STRINGS = {
     "admin.export.download": "Baixar",
     "admin.export.downloadOf": "Baixar {file}",
 
+    // admin: the backups, a card under the list of projects (js/admin/projects.js)
+    "admin.backups.title": "Backups",
+    "admin.backups.help": "Uma cópia de todo o banco de dados: projetos, anotações e máscaras. O servidor faz uma sozinho toda vez que inicia, e guarda as 10 automáticas mais recentes. Os backups manuais e os feitos antes de uma restauração nunca são apagados. Os arquivos ficam na pasta backups/ do computador: copie-a de vez em quando para outro disco. Para restaurar um backup, veja “Backups e restauração” no README: é um comando, com o servidor parado.",
+    "admin.backups.button": "Fazer backup agora",
+    "admin.backups.backingUp": "Fazendo backup…",
+    "admin.backups.done": "Backup pronto: {file} ({size}).",
+    "admin.backups.earlier": "Backups feitos",
+    "admin.backups.none": "Nenhum backup ainda.",
+    "admin.backups.kind.auto": "Automático",
+    "admin.backups.kind.manual": "Manual",
+    "admin.backups.kind.pre-restore": "Antes de restaurar",
+
     // admin: the sentences for the admin API's error codes (see adminErrorText in js/admin/logic.js)
     "admin.error.network": "O servidor não respondeu. Ele está rodando? Confira com: docker compose ps",
     "admin.error.exists": "Já existe um projeto com esse nome (maiúsculas e minúsculas contam como o mesmo nome).",
@@ -359,6 +371,8 @@ export const STRINGS = {
     "admin.error.invalid_request": "O pedido não é válido: {message}",
     "admin.error.unsupported_media_type": "O servidor recusou o pedido: {message}",
     "admin.error.export_failed": "A pasta de exportações não pôde ser usada. Detalhe do servidor: {message}",
+    "admin.error.backup_failed": "O backup não pôde ser feito ou lido. Detalhe do servidor: {message}",
+    "admin.error.server_running": "O servidor está rodando, então a restauração não pode ser feita. Pare-o antes: docker compose stop annotator",
     "admin.error.not_found": "Não foi encontrado (atualize a tela): {message}",
   },
 
@@ -682,6 +696,18 @@ export const STRINGS = {
     "admin.export.download": "Download",
     "admin.export.downloadOf": "Download {file}",
 
+    // admin: the backups, a card under the list of projects (js/admin/projects.js)
+    "admin.backups.title": "Backups",
+    "admin.backups.help": "A copy of the whole database: projects, annotations and masks. The server makes one by itself every time it starts, and keeps the 10 newest automatic ones. Manual backups, and those made before a restore, are never deleted. The files are in the computer's backups/ folder: copy it to another disk now and then. To restore a backup, see “Backups and restore” in the README: it is a command, run with the server stopped.",
+    "admin.backups.button": "Back up now",
+    "admin.backups.backingUp": "Backing up…",
+    "admin.backups.done": "Backup ready: {file} ({size}).",
+    "admin.backups.earlier": "Backups made",
+    "admin.backups.none": "No backups yet.",
+    "admin.backups.kind.auto": "Automatic",
+    "admin.backups.kind.manual": "Manual",
+    "admin.backups.kind.pre-restore": "Before a restore",
+
     // admin: the sentences for the admin API's error codes (see adminErrorText in js/admin/logic.js)
     "admin.error.network": "The server did not answer. Is it running? Check with: docker compose ps",
     "admin.error.exists": "A project with this name already exists (names that differ only in case are the same name).",
@@ -691,6 +717,8 @@ export const STRINGS = {
     "admin.error.invalid_request": "The request is not valid: {message}",
     "admin.error.unsupported_media_type": "The server refused the request: {message}",
     "admin.error.export_failed": "The exports folder could not be used. Server detail: {message}",
+    "admin.error.backup_failed": "The backup could not be made or read. Server detail: {message}",
+    "admin.error.server_running": "The server is running, so a restore cannot be done. Stop it first: docker compose stop annotator",
     "admin.error.not_found": "Not found (refresh the screen): {message}",
   },
 };

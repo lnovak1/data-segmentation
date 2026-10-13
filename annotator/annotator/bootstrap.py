@@ -9,10 +9,11 @@ the computer's clock for the time. That somebody is this module, and it is the o
 
     settings ─┬─ LocalDataFolder(data_root) ──────────────┐
               ├─ CachedDisplayImages(data_root, cache) ───┤
-              └─ FileExportStore(exports_dir) ────────────┤
+              ├─ FileExportStore(exports_dir) ────────────┤
+              └─ PgBackupRunner(settings, engine) ────────┤
     engine ───┬─ unit_of_work_factory(engine) ────────────┤
               ├─ SqlQueries(engine) ──────────────────────┼─► ProjectSetup, LabelService, ImageWork, Annotating,
-              └─ SqlExportReader(engine) ─────────────────┤   Exports
+              └─ SqlExportReader(engine) ─────────────────┤   Exports, Backups
                  PngMaskCodec(), SystemClock(), build_coco ┘                        │
                                                                                    ▼
                        Services(..., is_healthy) ─► create_app(services, ..., routers=[expert, admin])
@@ -32,6 +33,11 @@ once, in plain sight, and everything else stays ignorant of it: the use cases ar
 test builds its own ``Services`` and hands it to ``create_app``. The price is that this module imports every layer,
 which no other module may do; ``tests/test_architecture.py`` checks the four layer folders and leaves this file
 (and ``__main__.py``, which runs it) out on purpose.
+
+**The backups need both the settings and the engine.** ``PgBackupRunner`` starts ``pg_dump`` and ``pg_restore``, which are
+told where the database is from the settings (host, port, user, name and password), and reads the server's lock through the
+engine. ``Backups`` is handed the folder the files go to (``settings.backups_dir``) and the clock, and nothing else: it
+never learns that the copies are made by ``pg_dump``.
 
 **A function is handed over too.** ``Exports`` needs the function that makes the COCO document from a snapshot, and
 that function needs ``pycocotools``, which the application layer may not import. So the composition root passes it in,
@@ -57,6 +63,7 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 
 from annotator.application.annotating import Annotating
+from annotator.application.backups import Backups
 from annotator.application.export import Exports
 from annotator.application.labels import LabelService
 from annotator.application.projects import ProjectSetup
@@ -68,6 +75,7 @@ from annotator.infrastructure.data_folder import LocalDataFolder
 from annotator.infrastructure.database import database_answers, database_url, make_engine, wait_for_database
 from annotator.infrastructure.display_images import CachedDisplayImages
 from annotator.infrastructure.migrate import upgrade
+from annotator.infrastructure.pg_backup import PgBackupRunner
 from annotator.infrastructure.png_codec import PngMaskCodec
 from annotator.infrastructure.queries import SqlQueries
 from annotator.infrastructure.unit_of_work import unit_of_work_factory
@@ -97,9 +105,10 @@ def build_services(settings: Settings, engine: Engine) -> Services:
 
     Each use case is given what its constructor asks for, and nothing more: the admin's ``ProjectSetup`` does not
     need the display images, and only ``Annotating`` decodes masks; ``Exports`` has its own reader and store and the
-    function that builds the document (see the module docstring). ``is_healthy`` is the question the health
-    check asks (``GET /api/health``): whether the database answers right now. It is a function of the engine and
-    not the engine itself, so that the web layer, which asks it, never learns that there is a database.
+    function that builds the document, and ``Backups`` its runner and the folder of the backups (see the module
+    docstring). ``is_healthy`` is the question the health check asks (``GET /api/health``): whether the database
+    answers right now. It is a function of the engine and not the engine itself, so that the web layer, which asks
+    it, never learns that there is a database.
     """
     units = unit_of_work_factory(engine)         # a new unit of work, one transaction, at each call
     queries = SqlQueries(engine)
@@ -114,6 +123,7 @@ def build_services(settings: Settings, engine: Engine) -> Services:
         annotating=Annotating(units, queries, data, codec, clock),
         is_healthy=lambda: database_answers(engine),
         exports=Exports(SqlExportReader(engine), FileExportStore(settings.exports_dir), clock, build_coco),
+        backups=Backups(PgBackupRunner(settings, engine), settings.backups_dir, clock),
     )
 
 

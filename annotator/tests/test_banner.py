@@ -10,14 +10,18 @@ They are grouped by what they check: the QR code (three tests that come from the
 
 import inspect
 import re
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import qrcode
 from fastapi import FastAPI
 
-from annotator.interfaces.banner import print_banner, qr_text, render_banner
+from annotator.application.backups import Backups
+from annotator.interfaces.banner import backup_time_text, print_banner, qr_text, render_banner
 from annotator.interfaces.cli import Runtime, build_parser, serve
 from annotator.settings import load_settings
+
+from fakes import FakeBackupRunner, FixedClock
 
 PUBLIC_URL = "http://192.168.0.10:8765"
 
@@ -122,8 +126,23 @@ def test_with_no_project_yet_the_banner_says_where_to_make_one():
 
 
 def test_the_banner_shows_the_last_backup_it_is_given():
-    assert re.search(r"\n\s+último backup: 2026-10-12 18:15\n", banner_for(last_backup="2026-10-12 18:15"))
-    assert "último backup" not in banner_for(last_backup=None)      # nothing to tell of
+    assert re.search(r"\n\s+último backup: 2026-10-12 18:15 UTC\n", banner_for(last_backup="2026-10-12 18:15 UTC"))
+
+
+def test_the_banner_says_nenhum_when_there_is_no_backup_yet():
+    # A missing line could be read as "all is well"; v1's banner made a missing or old date the sign that the automatic
+    # backup was not working, and the sign has to be there to be read (ruling R31).
+    text = banner_for(last_backup=None)
+
+    assert re.search(r"\n\s+último backup: nenhum\n", text)
+    assert text.index("Projects:") < text.index("último backup") < text.index("To stop it")      # in its place
+
+
+def test_a_time_in_the_banner_is_the_utc_minute_with_the_zone_named():
+    # `docker compose logs` has no time zone of its own, so the zone is said.
+    assert backup_time_text("2026-10-12T18:15:42.999+00:00") == "2026-10-12 18:15 UTC"
+    assert backup_time_text("2026-10-12T15:15:00.000-03:00") == "2026-10-12 18:15 UTC"      # the same instant, in UTC
+    assert backup_time_text(None) is None                                                   # no backup: nothing to write
 
 
 def test_the_banner_ends_with_how_to_stop_it():
@@ -131,12 +150,14 @@ def test_the_banner_ends_with_how_to_stop_it():
     assert banner_for(public_url=None, projects=[]).rstrip().endswith("docker compose stop")
 
 
-def test_the_banner_never_shows_a_passcode(capsys):
+def test_the_banner_never_shows_a_passcode(capsys, tmp_path):
     # serve has every setting at hand, passcodes included; what it prints must not hold any of them.
     secrets = {"ANNOTATOR_PASSCODE": "expert-passcode-4821", "ANNOTATOR_ADMIN_PASSCODE": "admin-passcode-9932",
                "POSTGRES_PASSWORD": "database-password-7710"}
     settings = load_settings({**secrets, "ANNOTATOR_PUBLIC_URL": PUBLIC_URL})
-    services = SimpleNamespace(work=SimpleNamespace(projects=lambda: PROJECTS))
+    backups = Backups(FakeBackupRunner(), tmp_path / "backups",
+                      FixedClock(datetime(2026, 10, 12, 18, 15, tzinfo=timezone.utc)))
+    services = SimpleNamespace(work=SimpleNamespace(projects=lambda: PROJECTS), backups=backups)
     runtime = Runtime(settings=settings, services=services, make_app=FastAPI)
 
     serve(build_parser().parse_args(["serve"]), runtime, run=lambda app, **options: None)
@@ -174,7 +195,7 @@ def test_print_banner_writes_the_banner_where_it_is_told_and_flushes():
 
     print_banner(public_url=PUBLIC_URL, port=8765, projects=PROJECTS, last_backup=None, stream=stream)
 
-    assert stream.text == banner_for()
+    assert stream.text == banner_for(colors=True)
     assert stream.flushed                    # the banner must reach the log at once, not when the server stops
 
 
@@ -184,11 +205,24 @@ def test_print_banner_writes_to_the_standard_output_by_default(capsys):
     assert "http://localhost:8765/admin/" in capsys.readouterr().out
 
 
-def test_print_banner_colours_the_qr_code_only_on_a_terminal():
+def test_print_banner_always_colours_the_qr_code():
+    # The banner is read through `docker compose logs`, where the output is not a terminal (isatty() is false) and the
+    # colour codes pass through to the terminal that shows the log. Without them the code is drawn with the light
+    # parts solid, which is the wrong way round on a light terminal and does not scan (ruling R24).
     on_terminal, in_a_log = Stream(is_terminal=True), Stream(is_terminal=False)
 
     for stream in (on_terminal, in_a_log):
         print_banner(public_url=PUBLIC_URL, port=8765, projects=[], last_backup=None, stream=stream)
 
-    assert "\x1b[48;5;232m" in on_terminal.text
-    assert "\x1b[" not in in_a_log.text      # in a file or a pipe the colour codes would be rubbish
+    assert "\x1b[48;5;232m" in on_terminal.text and "\x1b[48;5;232m" in in_a_log.text
+    assert on_terminal.text == in_a_log.text
+
+
+def test_print_banner_does_not_colour_the_text_around_the_qr_code():
+    stream = Stream()
+
+    print_banner(public_url=PUBLIC_URL, port=8765, projects=PROJECTS, last_backup="2026-10-12 18:15 UTC", stream=stream)
+
+    text_lines = [line for line in stream.text.splitlines() if "\x1b[" not in line]
+    assert any("último backup: 2026-10-12 18:15 UTC" in line for line in text_lines)      # plain, to be read in a log
+    assert any(PUBLIC_URL in line for line in text_lines)

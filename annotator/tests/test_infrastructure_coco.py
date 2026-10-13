@@ -27,6 +27,7 @@ import stat
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import numpy as np
 import pycocotools.mask as coco_mask
@@ -460,23 +461,88 @@ def test_a_project_folder_that_cannot_be_written_leaves_no_file_in_it(tmp_path, 
     assert [path.name for path in folder.iterdir()] == [SPEC_NAME]
 
 
-@pytest.mark.parametrize("when", ["the file is put in place", "the name is taken"])
+def refuse_hard_links(patched) -> None:
+    """Make ``os.link`` fail as it does on a file system without hard links (``patched`` is a ``monkeypatch``)."""
+    def refused(*arguments, **keywords):
+        raise OSError(errno.EPERM, os.strerror(errno.EPERM))
+
+    patched.setattr(os, "link", refused)
+
+
+@pytest.mark.parametrize("when", [
+    "the name is made by a link",
+    "the file is put over the name that was claimed",
+    "the name is claimed",
+])
 def test_a_failure_half_way_removes_what_it_made_and_says_what_the_system_said(tmp_path, monkeypatch, when):
+    # Three places where the disk can say no after the document was written under its temporary name. The last two are
+    # the way for a file system without hard links (the name is claimed empty, then the file is renamed over it); the
+    # last one fails only the claim: the temporary file is made as usual, and was written when the claim fails.
     store = FileExportStore(tmp_path / "exports")
     store.write("CariesXrays", {"earlier": True}, SPEC_NOW)
     folder = folder_of(tmp_path)
+    written_when_claimed = []
+    real_open = os.open
 
     def full_disk(*arguments, **keywords):
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(folder / "somewhere"))
 
+    def claim_fails(path, flags, *arguments, **keywords):
+        if str(path).endswith(".tmp"):
+            return real_open(path, flags, *arguments, **keywords)          # the temporary file is made as always
+        written_when_claimed.extend(item.stat().st_size for item in folder.glob(".*.tmp"))
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+
     with monkeypatch.context() as patched:
-        patched.setattr(os, "replace" if when == "the file is put in place" else "open", full_disk)
+        if when == "the name is made by a link":
+            patched.setattr(os, "link", full_disk)
+        else:
+            refuse_hard_links(patched)
+            if when == "the file is put over the name that was claimed":
+                patched.setattr(os, "replace", full_disk)
+            else:
+                patched.setattr(os, "open", claim_fails)
         with pytest.raises(ExportFailed) as caught:
             store.write("CariesXrays", {"a": 1}, SPEC_NOW + timedelta(seconds=5))
 
     assert "No space left on device" in str(caught.value) and str(tmp_path) not in str(caught.value)
     assert [path.name for path in folder.iterdir()] == [SPEC_NAME]    # neither a temporary file nor a held name
     assert json.loads((folder / SPEC_NAME).read_text(encoding="utf-8")) == {"earlier": True}
+    if when == "the name is claimed":
+        assert len(written_when_claimed) == 1 and written_when_claimed[0] > 0         # written, and then the claim failed
+
+
+def test_the_export_is_given_its_name_when_it_is_complete(tmp_path, monkeypatch):
+    # Complete at birth (the README says it): when the name appears, the file behind it holds the whole document, and
+    # the name was free a moment before. A reader that lists the folder cannot meet a name with half a file behind it.
+    store = FileExportStore(tmp_path / "exports")
+    document = {"images": [{"id": number} for number in range(300)]}
+    complete = (json.dumps(document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    seen = []
+    real_link = os.link
+
+    def watched_link(source, destination, *arguments, **keywords):
+        seen.append((Path(source).read_bytes() == complete, not os.path.lexists(destination)))
+        return real_link(source, destination, *arguments, **keywords)
+
+    monkeypatch.setattr(os, "link", watched_link)
+
+    store.write("CariesXrays", document, SPEC_NOW)
+
+    assert seen == [(True, True)]
+
+
+def test_exports_are_written_where_hard_links_are_refused_too(tmp_path, monkeypatch):
+    refuse_hard_links(monkeypatch)
+    store = FileExportStore(tmp_path / "exports")
+
+    first = store.write("CariesXrays", {"n": 1}, SPEC_NOW)
+    second = store.write("CariesXrays", {"n": 2}, SPEC_NOW)
+
+    assert first["file"] == SPEC_NAME and second["file"] == "CariesXrays-coco-20261012-153000Z-2.json"
+    assert [json.loads((folder_of(tmp_path) / item["file"]).read_text(encoding="utf-8"))
+            for item in (first, second)] == [{"n": 1}, {"n": 2}]
+    assert sorted(path.name for path in folder_of(tmp_path).iterdir()) == sorted([first["file"], second["file"]])
 
 
 def test_a_document_that_is_not_json_is_refused_before_anything_is_made(tmp_path):

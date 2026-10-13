@@ -25,6 +25,8 @@ and how to **stop** the server. For example::
           CariesXrays   3000 images (812 done), 4120 boxes (1203 resolved)
           Dentes        NOT AVAILABLE: 'dentes/images' is not a folder in the data folder
 
+      último backup: 2026-10-12 18:15 UTC
+
       To stop it: docker compose stop
 
 **Where the iPad's address comes from.** A program in a container cannot find it by itself. The container has
@@ -37,9 +39,21 @@ shows no QR code, since there is nothing to draw.
 **What it never shows: a passcode.** The passcodes are in ``.env``, chosen by the person, and a log is easy to copy
 into a message or a bug report. So they are never printed: ``render_banner`` is not even given them.
 
-**The last backup.** When the server has made backups, the banner says when the newest one was ("último backup"):
-an old time there means that the automatic backups are not working. The backups arrive with a later step of the
-rebuild; until then there is none to tell of, and the line is left out.
+**The last backup.** The server makes an automatic backup every time it starts, just before it prints the banner, and
+the banner says when the newest backup of any kind was made ("último backup"). The line is always there: with no backup
+at all it says ``nenhum`` (none). That matters because a banner that stays silent when something is wrong gets read as
+"all is well". An old date, or ``nenhum``, is how a person sees that the automatic backups are not working (the
+warning above the banner, if the backup failed this time, says why). The moment is shown as the UTC minute with the
+zone named (``backup_time_text``), since a log has no time zone of its own.
+
+**The QR code is always coloured.** A QR code is dark modules on a light ground, and a camera reads it that way round.
+The picture is drawn with block characters, and the solid parts of those are the *light* modules (margin included): that is
+the right way round on a terminal whose text is light on a dark background, and inverted on a light one, where many
+cameras do not read it. So every line brings its own colours (white on black, by ANSI codes), which are right on any
+terminal. The codes used to be written only when the output was a terminal. But the banner is read through
+``docker compose logs``, where the output is *not* a terminal (``isatty()`` is false) and the codes pass through to the
+terminal that shows the log: left out, the picture was inverted on a light terminal. The only place the codes would be
+rubbish is a file, or a viewer that does not understand them, and the banner is not kept in a file.
 
 ``render_banner`` makes the text. It is a pure function: the same arguments always give the same text, which makes
 it easy to test. ``print_banner`` writes it, and ``qr_text`` draws the QR code with characters.
@@ -48,6 +62,7 @@ it easy to test. ``print_banner`` writes it, and ``qr_text`` draws the QR code w
 import io
 import sys
 import textwrap
+from datetime import datetime, timezone
 from typing import TextIO
 
 import qrcode
@@ -66,8 +81,8 @@ def qr_text(url: str, *, colors: bool = False) -> str:
     parts, margin included, are the solid ones, which is the right way round on a terminal with
     light text on a dark background. With ``colors`` every line is also given its own colours (white
     on black, by the ANSI codes that terminals understand), which makes it right on a light
-    terminal too; use it only when the text goes to a terminal, since in a file or a pipe
-    the codes would be rubbish.
+    terminal too. The banner always asks for them (see the module docstring); the plain form is what
+    a test compares the colours against.
     """
     code = qrcode.QRCode(border=2)
     code.add_data(url)
@@ -89,8 +104,9 @@ def render_banner(*, public_url: str | None, port: int, projects: list[dict], la
     is the one the server listens on, which is the one of the admin screen's address. ``projects`` are the active
     projects as ``ImageWork.projects()`` lists them: ``{"name", "images_total", "images_done", "boxes_total",
     "boxes_resolved"}`` for one that works and ``{"name", "error"}`` for one that cannot be used now. ``last_backup``
-    is when the newest backup was, as the text to show, or ``None`` when there is none to tell of (then the line is
-    left out). ``colors`` gives the QR code its own colours, for a terminal (``qr_text``).
+    is when the newest backup was, as the text to show (``backup_time_text``), or ``None`` when there is none yet:
+    the line is always there and says ``nenhum`` then. ``colors`` gives the QR code its own colours (``qr_text``); the
+    program always asks for them (``print_banner``), and the text of a test does not.
     """
     lines = ["", "iPad annotator is running.", ""]
 
@@ -105,10 +121,20 @@ def render_banner(*, public_url: str | None, port: int, projects: list[dict], la
 
     admin = f"http://localhost:{port}/admin/"
     lines += ["", "  Admin screen, on this computer:", f"      {admin}", "", *_project_lines(projects, admin)]
-    if last_backup is not None:
-        lines += ["", f"  último backup: {last_backup}"]
+    lines += ["", f"  último backup: {'nenhum' if last_backup is None else last_backup}"]
     lines += ["", "  To stop it: docker compose stop", ""]
     return "\n".join(lines)
+
+
+def backup_time_text(moment: str | None) -> str | None:
+    """The time of a backup as the banner writes it: the UTC minute and the zone, ``2026-10-12 18:15 UTC``.
+
+    ``moment`` is a JSON time (``Backups.last_backup``: ``2026-10-12T18:15:00.000+00:00``, or any other offset, which
+    is turned into UTC), or ``None`` when there is no backup, which stays ``None``.
+    """
+    if moment is None:
+        return None
+    return datetime.fromisoformat(moment).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def print_banner(*, public_url: str | None, port: int, projects: list[dict], last_backup: str | None,
@@ -117,13 +143,14 @@ def print_banner(*, public_url: str | None, port: int, projects: list[dict], las
 
     The standard output is looked up when the banner is printed (``sys.stdout`` at that moment), not when this
     module is loaded, so that whoever replaces it in between (a test that reads what is printed) gets the banner.
-    The QR code is coloured only when ``stream`` is a terminal: in a container the output is the log, which is not
-    one. The text is flushed at once, so that it reaches the log now and not when the server stops.
+    The QR code is always coloured, whether ``stream`` is a terminal or not: in a container the output is the log, which
+    is not a terminal and which people read through ``docker compose logs`` on one that shows the codes (see "The QR
+    code is always coloured" in the module docstring). The text is flushed at once, so that it reaches the log now and
+    not when the server stops.
     """
     stream = sys.stdout if stream is None else stream
-    is_terminal = getattr(stream, "isatty", lambda: False)()
     stream.write(render_banner(public_url=public_url, port=port, projects=projects, last_backup=last_backup,
-                               colors=is_terminal))
+                               colors=True))
     stream.flush()
 
 

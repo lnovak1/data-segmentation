@@ -13,10 +13,10 @@ aggregates it needs, calls their methods and saves them::
         work.commit()
 
 The use cases come in two kinds. The admin's is project set-up, which checks, creates, changes, refreshes
-and deletes projects (``projects.py``), and the export of a project's annotations as a COCO file
-(``export.py``). The expert's is everything the iPad does, on labels, images and annotations (``labels.py``,
-``work.py`` and ``annotating.py``; the rules those three share are in ``expert.py``). The next step of the
-rebuild adds the backups.
+and deletes projects (``projects.py``), the export of a project's annotations as a COCO file
+(``export.py``) and the backups of the database (``backups.py``). The expert's is everything the iPad does, on
+labels, images and annotations (``labels.py``, ``work.py`` and ``annotating.py``; the rules those three share are in
+``expert.py``).
 
 Ports: asking without knowing who answers
 -----------------------------------------
@@ -59,16 +59,19 @@ two families, so that the web interface keeps one table of answers for each.
 What is here so far::
 
     ports.py     the repositories, the unit of work, the read queries, the data folder, the clock, the
-                 display images, the mask codec and the export's reader, builder and store, as Protocols,
-                 and the small frozen dataclasses that travel through them (NewImage, NewBox, RegisteredImage,
-                 ImageFile, FolderScan, and the export's ExportBox, ExportImage, ExportAnnotation, ExportSnapshot)
+                 display images, the mask codec, the export's reader, builder and store and the backups' runner,
+                 as Protocols, and the small frozen dataclasses that travel through them (NewImage, NewBox,
+                 RegisteredImage, ImageFile, FolderScan, and the export's ExportBox, ExportImage, ExportAnnotation,
+                 ExportSnapshot)
     errors.py    ApplicationError and its subclasses (ProjectProblems, ProjectBroken, ImageFileMissing,
                  UnreadableImage, UnsupportedImage, CropTooLarge, LabelTaken, LabelTooSimilar, ExportFailed,
-                 UnknownExport)
+                 UnknownExport, BackupFailed, UnknownBackup, ServerRunning)
     views.py     format_time, the JSON time format, the views of project set-up, and the views of the
                  expert's work (a label, an annotation, a box, an image)
     projects.py  ProjectSetup, the use cases that check, create, update, refresh and delete projects
     export.py    Exports, the use cases that write a project's COCO file, list the files and find one
+    backups.py   Backups, the use cases that back the database up, list the backups, keep the newest ten of the
+                 automatic ones, and restore one
     expert.py    find_project, and the rules every use case of the expert's work follows: finding the
                  project, the lock, one unit of work, errors
     labels.py    LabelService, the labels of a project: list, create, rename, delete
