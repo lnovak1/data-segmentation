@@ -8,7 +8,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ApiError, LOGIN_PATH, api, apiPath, isUnauthorized } from "../../web/js/api.js";
+import { ADMIN_LOGIN_PATH, ApiError, LOGIN_PATH, api, apiPath, isUnauthorized } from "../../web/js/api.js";
 import { captureEvents, fakeFetch, jsonResponse } from "./helpers.mjs";
 
 test("a GET gives back the parsed JSON, and sends the session cookie", async (context) => {
@@ -106,6 +106,46 @@ test("a 401 from the login is a wrong passcode, not a lost session: no event", a
     (error) => error.status === 401 && error.body.error === "wrong_passcode");
 
   assert.deepEqual(events.types, []);
+});
+
+test("a 401 from the admin login is a wrong passcode too: no event", async (context) => {
+  const net = fakeFetch(() =>
+    jsonResponse({ error: "wrong_passcode", message: "the passcode is wrong" }, 401));
+  const events = captureEvents();
+  context.after(net.restore);
+  context.after(events.restore);
+
+  assert.equal(ADMIN_LOGIN_PATH, "/api/admin/login");
+  await assert.rejects(api(ADMIN_LOGIN_PATH, { method: "POST", json: { passcode: "x" } }),
+    (error) => error.status === 401 && error.body.error === "wrong_passcode");
+
+  assert.deepEqual(events.types, []);
+});
+
+test("a 401 from any other admin address is a lost session: the event", async (context) => {
+  const net = fakeFetch(() =>
+    jsonResponse({ error: "unauthorized", message: "log in first: POST /api/admin/login" }, 401));
+  const events = captureEvents();
+  context.after(net.restore);
+  context.after(events.restore);
+
+  await assert.rejects(api("/api/admin/projects"), (error) => isUnauthorized(error));
+
+  assert.deepEqual(events.types, ["auth-required"]);
+});
+
+test("a write without anything to say still sends a JSON body, as the admin's server insists", async (context) => {
+  // Every admin write must say it is JSON (the server answers 415 otherwise): the admin page passes `json: {}`
+  // for a refresh or a delete, and api() sends the header with it.
+  const net = fakeFetch(() => jsonResponse({}));
+  context.after(net.restore);
+
+  await api("/api/admin/projects/dev", { method: "DELETE", json: {} });
+
+  const { init } = net.calls[0];
+  assert.equal(init.method, "DELETE");
+  assert.equal(init.headers["Content-Type"], "application/json");
+  assert.equal(init.body, "{}");
 });
 
 test("other errors do not announce auth-required", async (context) => {

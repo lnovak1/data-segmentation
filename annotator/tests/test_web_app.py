@@ -70,6 +70,7 @@ from annotator.application.errors import (
     LabelTaken,
     LabelTooSimilar,
     ProjectBroken,
+    ProjectProblems,
     UnreadableImage,
     UnsupportedImage,
 )
@@ -79,8 +80,15 @@ from annotator.domain.errors import (
     EmptyMask,
     InvalidLabelName,
     InvalidMask,
+    InvalidPath,
+    InvalidProjectName,
+    InvalidQueueOrder,
+    LabelExists,
     LabelInUse,
     LabelLimit,
+    LabelNearMatch,
+    ProjectExists,
+    ProjectHasWork,
     UnknownAnnotation,
     UnknownBox,
     UnknownImage,
@@ -125,6 +133,10 @@ def no_pause_after_a_wrong_passcode(monkeypatch):
 CARIE = {"label_id": 1, "name": "Cárie", "color": "#e6194b", "n_uses": 3}
 CARIES = {"label_id": 2, "name": "Cáries", "color": "#3cb44b", "n_uses": 0}
 
+# The report of a check that found a problem, as ``ProjectProblems`` carries it (``views.report_view``).
+PROBLEMS_REPORT = {"name": "tiny", "images": 0, "boxes": 0, "groups": [], "queue_order": [],
+                   "problems": ["images folder: 'tiny/nowhere' is not a folder in the data folder"], "warnings": []}
+
 # Every row of the error table (``errors.DOMAIN_ERRORS``): a name, how to make the error, the status and the
 # code of its answer and the keys the answer carries beside "error" and "message".
 MISTAKES = [
@@ -143,6 +155,11 @@ MISTAKES = [
     ("unreadable_image", UnreadableImage, 422, "unreadable_image", {}),
     ("unsupported_image", UnsupportedImage, 422, "unsupported_image", {}),
     ("crop_too_large", CropTooLarge, 422, "crop_too_large", {}),
+    # the admin's: a path the data folder refuses, and a project name or a queue order that breaks its rule
+    ("invalid_path", lambda: InvalidPath("'plain/images' is not a path inside the data folder"), 422,
+     "invalid_path", {}),
+    ("invalid_project_name", InvalidProjectName, 422, "invalid_request", {}),
+    ("invalid_queue_order", InvalidQueueOrder, 422, "invalid_request", {}),
     # the work was changed by someone else, or the rules do not allow it
     ("version_conflict", lambda: VersionConflict(3), 409, "version_conflict", {"current_version": 3}),
     ("exists", lambda: LabelTaken(CARIE), 409, "exists", {"label": CARIE}),
@@ -152,6 +169,12 @@ MISTAKES = [
     ("limit", LabelLimit, 409, "limit", {}),
     ("unresolved_boxes", lambda: UnresolvedBoxes(["img_a_b00", "img_a_b01"]), 409, "unresolved_boxes",
      {"box_ids": ["img_a_b00", "img_a_b01"]}),
+    # the admin's: a project that exists, a project with work in it (the codes of the labels' rows, for a project),
+    # and a request that has problems, which carries the report of the check
+    ("project_exists", lambda: ProjectExists("Tiny"), 409, "exists", {}),
+    ("project_has_work", ProjectHasWork, 409, "in_use", {}),
+    ("project_problems", lambda: ProjectProblems(PROBLEMS_REPORT), 409, "project_problems",
+     {"report": PROBLEMS_REPORT}),
 ]
 MAKE_MISTAKE = {name: make for name, make, *_ in MISTAKES}
 
@@ -1483,6 +1506,30 @@ def test_the_table_lists_only_specific_classes_of_the_two_families_of_errors():
         assert cls not in general, cls
         assert issubclass(cls, (DomainError, ApplicationError)), cls
     assert {type(make()) for _, make, *_ in MISTAKES} <= set(classes)     # every row tested above is in it
+
+
+# Errors that exist but are never answered as they are. The domain's two label errors carry ``Label`` objects, and
+# ``LabelService`` turns them into ``LabelTaken`` and ``LabelTooSimilar``, which carry the views the screen shows
+# (``application/labels.py``); those two have rows.
+NEVER_ANSWERED = {LabelExists, LabelNearMatch}
+
+
+def all_subclasses(cls) -> set[type]:
+    """Every class below ``cls``, however deep."""
+    return {found for child in cls.__subclasses__() for found in {child} | all_subclasses(child)}
+
+
+def test_every_error_of_the_program_has_a_row_in_the_table_or_is_named_as_never_answered():
+    # An error that somebody forgot to map would be answered as a failure of the server (500) when a use case
+    # raised it: this makes the day it is added the day it is noticed. (A class that a test makes up for itself
+    # is not the program's, hence the module.)
+    program_errors = {cls for cls in all_subclasses(DomainError) | all_subclasses(ApplicationError)
+                      if cls.__module__.startswith("annotator.")}
+    in_the_table = {row[0] for row in errors.DOMAIN_ERRORS}
+
+    assert program_errors, "no error classes found: is the search looking in the right place?"
+    assert program_errors - in_the_table - NEVER_ANSWERED == set()
+    assert NEVER_ANSWERED.isdisjoint(in_the_table)                        # a class is in one list or the other
 
 
 def test_the_use_cases_are_reached_through_the_services_of_the_app(logged_in, projects):

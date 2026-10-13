@@ -106,9 +106,11 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
    | Queue order | `test_expert_priority, test, val, train` |
 
    The paths are inside `data/`, the folder at the repository root that the data-preparation
-   plan fills; the server reads it and never writes to it. **Check** shows what the project would
-   be, and **Create** makes it. The queue begins with the 250 `test_expert_priority` images. (The
-   admin screen comes with the next step of the rebuild.)
+   plan fills; the server reads it and never writes to it. The form offers them in dropdowns.
+   **Check** shows what the project would be (how many images and boxes, the groups of the queue,
+   and every problem it finds), and **Create** makes it, once a check has found no problem. The
+   queue order starts as the queue file lists its groups: put them in the order above with the
+   ▲ and ▼ buttons, and check again. The queue begins with the 250 `test_expert_priority` images.
 
 5. **On the iPad**, open the public address: point the camera at the QR code of the banner and tap
    the banner it shows, or type the address in Safari. Enter a name and the expert's passcode.
@@ -128,6 +130,14 @@ Good to know:
   one attempt per second, and a wrong passcode is answered a second later. With more than ten
   attempts waiting, the app says "Aguarde um momento e tente novamente." (wait a moment and try
   again). The right passcode, with nobody else in line, is answered at once.
+- **The admin screen** (`http://localhost:8765/admin/`, in Portuguese or English: the PT / EN
+  buttons) lists the projects with their numbers. Each project has its buttons on the list:
+  **Settings**, **Refresh**, **Archive** (or **Unarchive**) and **Delete**. Settings opens the
+  project's own screen, where its queue order is changed (it takes effect at once) and where the
+  same Refresh, Archive and Delete are. Delete is offered only while the project has no annotation
+  and no decision on a box (and asks first): archive a project that has, and the expert no longer
+  sees it. The sentences of the problems and warnings of a check or a refresh come from the
+  server, in English.
 - **New pictures in a project's folder** are seen after **Refresh**, on the admin screen.
 - **Keep the Mac awake** and plugged in while the expert works: if it sleeps, saves fail with "Sem
   conexão com o servidor". `caffeinate -i`, left running in a Terminal window, keeps it awake
@@ -271,8 +281,7 @@ boxes and a queue file) and `data/dev-plain/` (pictures only), and then asks the
 the projects `dev` and `dev-plain` from them, through the admin API, as the admin screen does. It
 logs in with `ANNOTATOR_ADMIN_PASSCODE` from `.env`. A project that exists is left as it is, so it
 is safe to run again. `--data-only` writes the files and stops, with no server needed; `--data DIR`
-and `--url URL` point it elsewhere. (The admin API comes with the next step of the rebuild; until
-then the script writes the files and then says, in one line, that the server refused.)
+and `--url URL` point it elsewhere.
 
 Then open `http://localhost:8765/?desktop=1` and log in with the expert's passcode.
 

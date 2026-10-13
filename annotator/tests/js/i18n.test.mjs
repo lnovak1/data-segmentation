@@ -15,6 +15,7 @@ import { STRINGS, formatDateTime, getLang, hasKey, setLang, t } from "../../web/
 import { fakeStorage, setGlobal } from "./helpers.mjs";
 
 const WEB_JS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "web", "js");
+const WEB_JS_ADMIN = join(WEB_JS, "admin");
 
 /** The names of the {placeholders} in a text, sorted: "{done} of {total}" -> ["done", "total"]. */
 const placeholdersOf = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((found) => found[1]).sort();
@@ -163,15 +164,28 @@ test("formatDateTime writes a date the person can read, and hands back what it c
 // --------------------------------------------------------------------------- the code uses real keys
 
 test("every text asked for with t(\"...\") in the code exists", () => {
-  // A misspelled key is not an error at run time: the page just shows the key. So read the code.
+  // A misspelled key is not an error at run time: the page just shows the key. So read the code: the files of
+  // the iPad's page (web/js/) and those of the admin's (web/js/admin/).
   const asked = /\bt\(\s*(["'])([\w.]+)\1/g;
   const unknown = [];
-  for (const file of readdirSync(WEB_JS).filter((name) => name.endsWith(".js"))) {
-    if (file === "i18n.js") continue;                       // its comments quote examples
-    const source = readFileSync(join(WEB_JS, file), "utf8");
-    for (const found of source.matchAll(asked)) {
-      if (!(found[2] in STRINGS.pt)) unknown.push(`${file}: ${found[2]}`);
+  for (const [folder, prefix] of [[WEB_JS, ""], [WEB_JS_ADMIN, "admin/"]]) {
+    for (const file of readdirSync(folder).filter((name) => name.endsWith(".js"))) {
+      if (file === "i18n.js") continue;                     // its comments quote examples
+      const source = readFileSync(join(folder, file), "utf8");
+      for (const found of source.matchAll(asked)) {
+        if (!(found[2] in STRINGS.pt)) unknown.push(`${prefix}${file}: ${found[2]}`);
+      }
     }
   }
   assert.deepEqual(unknown, []);
+});
+
+test("the admin's files are among those that are read (a folder that is not there would pass for nothing)", () => {
+  const files = readdirSync(WEB_JS_ADMIN).filter((name) => name.endsWith(".js"));
+  assert.ok(files.includes("main.js") && files.includes("logic.js"), files.join(", "));
+  // ... and they do ask for texts, all of them admin.* ones (the shared ones, "common.back" and the like, are
+  // used with the same t("...") and are not excluded: the point is only that some are found).
+  const asked = /\bt\(\s*(["'])(admin\.[\w.]+)\1/g;
+  const found = files.flatMap((file) => [...readFileSync(join(WEB_JS_ADMIN, file), "utf8").matchAll(asked)]);
+  assert.ok(found.length > 20, `only ${found.length} admin texts are asked for`);
 });

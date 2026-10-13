@@ -26,14 +26,14 @@ not found               404     unknown_project, unknown_image, unknown_annotati
                                 unknown_box, unknown_label, file_missing, project_broken,
                                 not_found
 refused input           422     invalid_request, invalid_meta, invalid_annotator, invalid_label,
-                                empty_mask, invalid_mask, crop_too_large, unreadable_image,
-                                unsupported_image, and ``unknown_label`` / ``unknown_box`` when
-                                the number is in the *body*
+                                invalid_path, empty_mask, invalid_mask, crop_too_large,
+                                unreadable_image, unsupported_image, and ``unknown_label`` /
+                                ``unknown_box`` when the number is in the *body*
 too big                 413     mask_too_large
 wrong kind of body      415     unsupported_media_type (an admin request that changes something does not
                                 say it is JSON; ``RequireLogin`` in app.py sends it, not a route)
 conflicts               409     version_conflict, exists, near_match, in_use, limit,
-                                unresolved_boxes
+                                unresolved_boxes, project_problems
 not logged in           401     unauthorized, wrong_passcode
 too many login          429     too_many_attempts (the line of login attempts is full; the
 attempts at once                body has ``retry_after``, in seconds)
@@ -48,9 +48,17 @@ something that cannot be). The same exception class, ``UnknownLabel`` or ``Unkno
 table says 404 and the routes with such numbers in their bodies turn it into a 422 (the expert API does it
 where the body is read).
 
+Two codes serve two kinds of thing, and say which by the route they come from: ``exists`` is a label with that name
+(expert API) or a project with that name (admin API), and ``in_use`` is a label that annotations use or a project
+that has work in it. Each page has the sentence for the meaning it needs (the iPad's page ``error.exists``, the
+admin's ``admin.error.exists``). Two more are the admin's: ``project_problems`` (409) carries ``report``, the report
+of the check that found problems, and ``invalid_path`` (422) says that a project's images folder cannot be read
+(``admin_api.py`` has the cases).
+
 **Adding an error.** Give the new exception class a row in ``DOMAIN_ERRORS``: its status, its code, and
 (if the answer must carry more than the message) a function that takes the exception and gives the extra
-keys. Nothing else changes. The admin API's codes are added to the table in the same way.
+keys. Nothing else changes. (``tests/test_web_app.py`` fails for a class of the program that has no row and is
+not named there as one that is never answered as it is.)
 """
 
 from collections.abc import Callable
@@ -66,6 +74,7 @@ from annotator.application.errors import (
     LabelTaken,
     LabelTooSimilar,
     ProjectBroken,
+    ProjectProblems,
     UnreadableImage,
     UnsupportedImage,
 )
@@ -73,8 +82,13 @@ from annotator.domain.errors import (
     EmptyMask,
     InvalidLabelName,
     InvalidMask,
+    InvalidPath,
+    InvalidProjectName,
+    InvalidQueueOrder,
     LabelInUse,
     LabelLimit,
+    ProjectExists,
+    ProjectHasWork,
     UnknownAnnotation,
     UnknownBox,
     UnknownImage,
@@ -144,6 +158,11 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (UnreadableImage, 422, "unreadable_image", None),
     (UnsupportedImage, 422, "unsupported_image", None),
     (CropTooLarge, 422, "crop_too_large", None),
+    # input that cannot be accepted: the admin's (a project name or a queue order that breaks its rule is a
+    # request of the wrong shape, like any other; a path the data folder refuses has a code of its own)
+    (InvalidPath, 422, "invalid_path", None),
+    (InvalidProjectName, 422, "invalid_request", None),
+    (InvalidQueueOrder, 422, "invalid_request", None),
     # the work was changed by someone else, or the rules do not allow it
     (VersionConflict, 409, "version_conflict", lambda error: {"current_version": error.current_version}),
     (LabelTaken, 409, "exists", lambda error: {"label": error.label}),
@@ -151,6 +170,11 @@ DOMAIN_ERRORS: tuple[tuple[type[Exception], int, str, _Extra | None], ...] = (
     (LabelInUse, 409, "in_use", None),
     (LabelLimit, 409, "limit", None),
     (UnresolvedBoxes, 409, "unresolved_boxes", lambda error: {"box_ids": error.box_ids}),
+    # ... the admin's: a project that exists, a project that has work in it, and a request that has problems
+    # (the answer carries the report of the check, for the page to show every one of them)
+    (ProjectExists, 409, "exists", None),
+    (ProjectHasWork, 409, "in_use", None),
+    (ProjectProblems, 409, "project_problems", lambda error: {"report": error.report}),
 )
 
 # The statuses that routing and the static files raise by themselves, with the codes they get.

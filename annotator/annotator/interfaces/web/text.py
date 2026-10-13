@@ -10,12 +10,14 @@ the refusal of a request that is wrong (422), given before the database is asked
 
 The rule is written once, here, and the web layer applies it in three places::
 
-    RequestBody   the base of every body that the expert API reads (expert_api.py): no text in it may hold a
-                  NUL. A JSON body that has one is refused like any body of the wrong shape, 422 invalid_request,
-                  and the meta of a drawing (inside a multipart form) with 422 invalid_meta; both name the field.
+    RequestBody   the base of every body that the expert API and the admin API read (expert_api.py, admin_api.py,
+                  through the strict StrictBody of shared.py): no text in it may hold a NUL. A JSON body that has
+                  one is refused like any body of the wrong shape, 422 invalid_request, and the meta of a drawing
+                  (inside a multipart form) with 422 invalid_meta; both name the field.
     has_nul       the check itself, for text that is read outside a body model: the expert's name at the login
                   (app.py: 422 invalid_annotator, so no session cookie ever carries a NUL), and the ids of an
-                  address (expert_api.py: "no such one", 404, the answer of every id that does not exist)
+                  address (expert_api.py and shared.py: "no such one", 404, the answer of every id that does not
+                  exist)
 
 A passcode needs no rule of its own: it is compared and kept nowhere, so a NUL in it simply makes it a wrong
 passcode (401, after the same pause as any other).

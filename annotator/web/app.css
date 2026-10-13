@@ -442,7 +442,8 @@ p {
 }
 
 input[type="text"],
-input[type="password"] {
+input[type="password"],
+select {
   display: block;
   width: 100%;
   min-height: 54px;
@@ -455,7 +456,8 @@ input[type="password"] {
   font-size: 20px;
 }
 
-input:focus {
+input:focus,
+select:focus {
   border-color: var(--primary);
   outline: 3px solid var(--tint-pressed);
 }
@@ -1141,6 +1143,202 @@ input[type="range"] {
 .sheet .actions {
   justify-content: flex-end;
   margin-top: 20px;
+}
+
+/* --------------------------------------------------------------------------- the admin page */
+
+/*
+ * The admin page (web/admin/, js/admin/) is the same app seen from a computer, and uses the same pieces: the top bar,
+ * cards, buttons, fields, sheets. These are the few it adds: a drop-down list (above, with the fields), a list of facts,
+ * the report of a check, the queue order with its buttons, and a red button.
+ */
+
+.page-form {
+  max-width: 760px;
+}
+
+/* The button at the right end of a page's title: "Novo projeto". */
+.header-action {
+  margin-left: auto;
+}
+
+.field small {
+  display: block;
+  margin-top: 6px;
+}
+
+/* A line of news that stays at the top of the window while the page is scrolled (a project's screen). */
+.notice-sticky {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  box-shadow: 0 2px 10px rgba(15, 39, 66, 0.18);
+}
+
+/* A card with a title of its own (the cards of a project's screen). */
+.section > h2 {
+  margin-bottom: 10px;
+}
+
+/* A project on the list: its name, and a mark if it is archived. */
+.admin-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.admin-card-head h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-archived {
+  border-style: dashed;
+  background: #e4e8ee;
+}
+
+/* The buttons of a project on the list (Settings, Refresh, Archive, Delete): four fit a card better a little closer. */
+.card-actions {
+  gap: 10px 12px;
+}
+
+.card-actions .btn {
+  padding: 0 16px;
+}
+
+.badge-muted {
+  background: var(--muted);
+}
+
+/* A list of facts: a name and its value side by side ("Anotações   12"). */
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 20px;
+  margin: 14px 0 0;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts .warning {
+  color: var(--attention);
+}
+
+.facts-files {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* The report of a check, and of a refresh: the counts, then the problems (red) and the warnings (amber). */
+.report h3 {
+  margin-bottom: 8px;
+}
+
+.report-problems,
+.report-warnings {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-left: 6px solid var(--danger);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.report-problems h3 {
+  color: var(--danger);
+}
+
+.report-warnings {
+  border-left-color: var(--attention);
+}
+
+.report-warnings h3 {
+  color: var(--attention);
+}
+
+.report-list {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.report-list li {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+/* The queue order: a row for each group, with the buttons that move it up and down. */
+.order-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  margin-bottom: 10px;
+  padding: 6px 12px 6px 16px;
+  border: 2px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.order-position {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.order-name {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.order-count {
+  flex: none;
+}
+
+/* The sheet that says what a refresh found: a long list of skipped files scrolls, and does not leave the window. */
+.sheet.sheet-report {
+  max-height: min(88dvh, 820px);
+  overflow-y: auto;
+}
+
+/* A button that holds only a symbol (an arrow): as wide as it is high. */
+.btn-icon {
+  padding: 0;
+}
+
+/* The button that deletes: the colour of a danger, but as quiet as the others until it is pressed. */
+.btn-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn-danger:active {
+  background: #fbe4e6;
 }
 
 /* --------------------------------------------------------------------------- narrower windows */

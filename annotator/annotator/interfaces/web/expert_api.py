@@ -53,7 +53,8 @@ FastAPI calls before the route, with what the request holds, and whose answers i
 two check an id of the address (see below). ``Annotator`` is the expert the work is recorded for, whom
 ``RequireLogin`` (``app.py``) found in the session's cookie and put in ``request.state.annotator``. ``AppServices``
 are the use cases, which the app keeps in ``app.state.services`` (a ``Services``: ``work``, ``labels``,
-``annotating``).
+``annotating``). ``ProjectName``, ``Annotator`` and ``AppServices`` are the admin's routes' too, so they are written
+once, in ``shared.py``, and imported here and in ``admin_api.py``; ``ImageId`` and the other ids are the expert's own.
 
 Nothing else happens in a route. The rules are the domain's, the order of the work (find the project, take its
 lock, load, change, save, commit) is the use cases', and the errors are not caught here: the use cases raise them,
@@ -74,8 +75,9 @@ knows where a value came from:
   database), never joined into the name of a file.
 
 The same character is refused in the bodies, by their models rather than by the routes: every body is built on
-``RequestBody`` (``text.py``), and a NUL in any of its text is a body of the wrong shape, 422 ``invalid_request``
-(or ``invalid_meta``, in the meta of a drawing), answered before the database is asked.
+``RequestBody`` (``text.py``, through the strict ``StrictBody`` of ``shared.py``), and a NUL in any of its text is a
+body of the wrong shape, 422 ``invalid_request`` (or ``invalid_meta``, in the meta of a drawing), answered before the
+database is asked.
 
 **The order of the checks of a new drawing** is the first version's, so that a request that is wrong in two ways
 gets the answer it always got. First, is there such an image (``work.original_size``: 404, before the upload is
@@ -95,17 +97,17 @@ import re
 from contextlib import contextmanager
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from starlette.responses import Response
 
-from annotator.application.services import Services
-from annotator.domain.errors import UnknownBox, UnknownImage, UnknownLabel, UnknownProject
+from annotator.domain.errors import UnknownBox, UnknownImage, UnknownLabel
 from annotator.domain.labels import MAX_LABELS
 from annotator.interfaces.web.app import MAX_ANNOTATOR_LENGTH  # noqa: F401  (listed with the limits below)
 from annotator.interfaces.web.errors import ApiError, describe_problems
-from annotator.interfaces.web.text import RequestBody, has_nul
+from annotator.interfaces.web.shared import Annotator, AppServices, ProjectName, StrictBody
+from annotator.interfaces.web.text import has_nul
 
 # The most that a mask upload may be, in bytes. A drawing's PNG is a few kilobytes; a bigger one
 # is a mistake, and is refused without being decoded.
@@ -123,28 +125,14 @@ MAX_CLIENT_UUID_LENGTH = 100
 
 # --------------------------------------------------------------------------- what a request holds
 
-
-def app_services(request: Request) -> Services:
-    """The use cases of the app: what ``create_app`` was given, kept in ``app.state.services``."""
-    return request.app.state.services
-
-
-def current_annotator(request: Request) -> str:
-    """The annotator of the session: what ``RequireLogin`` found in the cookie."""
-    return request.state.annotator
-
-
-# No project name, image id or box id holds the character NUL, which PostgreSQL cannot keep, and a
-# query that names one is refused with an error, which would be answered as a failure of the server
-# (500): see text.py. An id of the address with a NUL is therefore looked up nowhere: it is "no such
-# one", raised here as the use case raises it for any other id that does not exist.
-
-
-def project_name(project: str) -> str:
-    """The project's name in the address; a name that no project can have is "no such project"."""
-    if has_nul(project):
-        raise UnknownProject(project)
-    return project
+# The use cases (``AppServices``), the expert (``Annotator``) and the project's name in the address
+# (``ProjectName``) are the same for the admin's routes, and are written once, in shared.py. The ids below
+# are the expert's own.
+#
+# No image id or box id holds the character NUL, which PostgreSQL cannot keep, and a query that names
+# one is refused with an error, which would be answered as a failure of the server (500): see text.py.
+# An id of the address with a NUL is therefore looked up nowhere: it is "no such one", raised here as the
+# use case raises it for any other id that does not exist (as shared.py does for a project's name).
 
 
 def image_id(image: str) -> str:
@@ -189,9 +177,6 @@ def label_number(label: str) -> int:
     return int(label)
 
 
-AppServices = Annotated[Services, Depends(app_services)]
-Annotator = Annotated[str, Depends(current_annotator)]
-ProjectName = Annotated[str, Depends(project_name)]
 ImageId = Annotated[str, Depends(image_id)]
 BoxId = Annotated[str, Depends(box_id)]
 AnnotationNumber = Annotated[int, Depends(annotation_number)]
@@ -199,7 +184,7 @@ LabelNumber = Annotated[int, Depends(label_number)]
 
 
 # The types of the numbers and ids in a request, with their limits (see MAX_OFFSET...). Whether
-# 5.0, "5" or true is accepted where a whole number is wanted is not decided here but by ``_Body``.
+# 5.0, "5" or true is accepted where a whole number is wanted is not decided here but by ``StrictBody`` (shared.py).
 Offset = Annotated[int, Field(ge=-MAX_OFFSET, le=MAX_OFFSET)]
 LabelId = Annotated[int, Field(ge=1, le=MAX_LABELS)]
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -208,46 +193,30 @@ Uuid = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
                                         max_length=MAX_CLIENT_UUID_LENGTH)]
 
 
-class _Body(RequestBody):
-    """What the bodies of the requests have in common: every field strict, extra keys ignored.
-
-    *Strict* is what refuses a float (``5.0``) or a string (``"5"``) where a whole number is
-    wanted, a number where text is wanted and ``1`` or ``"true"`` where a boolean is wanted. The
-    default, *lax*, would accept all of those and quietly turn them into what the field is.
-    Extra keys are ignored on purpose: the client may send a field that a route has no use for
-    (a ``client_uuid`` in an update, say) and that is no reason to refuse the request.
-
-    And no text in a body may hold the character NUL, which PostgreSQL cannot keep: that rule is
-    inherited from ``RequestBody`` (``text.py``), which every body of the API is built on.
-    """
-
-    model_config = ConfigDict(strict=True)
-
-
-class LabelBody(_Body):
+class LabelBody(StrictBody):
     name: str
     force: bool = False
 
 
-class RenameBody(_Body):
+class RenameBody(StrictBody):
     name: str
 
 
-class HeartbeatBody(_Body):
+class HeartbeatBody(StrictBody):
     seconds: Seconds
 
 
-class LinksBody(_Body):
+class LinksBody(StrictBody):
     base_version: int
     box_ids: list[str]
 
 
-class DecisionBody(_Body):
+class DecisionBody(StrictBody):
     decision: Literal["wrong_box", "cleared"]
     reason: str | None = Field(default=None, max_length=MAX_REASON_LENGTH)
 
 
-class NewAnnotationMeta(_Body):
+class NewAnnotationMeta(StrictBody):
     """The ``meta`` of a new annotation."""
 
     client_uuid: Uuid
@@ -259,7 +228,7 @@ class NewAnnotationMeta(_Body):
     stroke_count: Count = 0
 
 
-class AnnotationChanges(_Body):
+class AnnotationChanges(StrictBody):
     """The ``meta`` of an update: what is not given is not changed."""
 
     base_version: int

@@ -13,7 +13,10 @@ the computer's clock for the time. That somebody is this module, and it is the o
               └─ SqlQueries(engine) ──────────────────────┼─► ProjectSetup, LabelService, ImageWork, Annotating
                  PngMaskCodec(), SystemClock() ───────────┘                        │
                                                                                    ▼
-                       Services(..., is_healthy) ─► create_app(services, ..., routers=[expert_api.router])
+                       Services(..., is_healthy) ─► create_app(services, ..., routers=[expert, admin])
+
+(``expert`` and ``admin`` are the routers of ``expert_api`` and ``admin_api``: the routes the iPad calls and the
+routes the admin screen calls.)
 
 This is *dependency injection by hand*: no framework and no registry, only constructors called in order, each
 handed the objects the one before made. ``prepare_database`` makes the engine and gets the database ready,
@@ -60,7 +63,7 @@ from annotator.infrastructure.migrate import upgrade
 from annotator.infrastructure.png_codec import PngMaskCodec
 from annotator.infrastructure.queries import SqlQueries
 from annotator.infrastructure.unit_of_work import unit_of_work_factory
-from annotator.interfaces.web import expert_api
+from annotator.interfaces.web import admin_api, expert_api
 from annotator.interfaces.web.app import create_app
 from annotator.settings import Settings
 
@@ -105,12 +108,13 @@ def build_services(settings: Settings, engine: Engine) -> Services:
 
 
 def build_app(settings: Settings, services: Services, secret: bytes) -> FastAPI:
-    """The web app over ``services``: the expert's routes, the logins, the health check and the page's files.
+    """The web app over ``services``: the expert's and the admin's routes, the logins, the health check and the
+    page's files.
 
     The passcodes come from ``settings`` (the expert's and the admin's). ``secret`` signs the session cookies; it is
     kept in the database (``annotator.infrastructure.secrets.read_secret`` reads it), so that a restart of the
-    server logs nobody out. The routers are the expert's API (``interfaces/web/expert_api.py``); the admin's
-    joins it when it exists.
+    server logs nobody out. The routers are the expert's API (``interfaces/web/expert_api.py``, which the iPad calls)
+    and the admin's (``interfaces/web/admin_api.py``, which the admin screen at ``/admin/`` calls).
     """
     return create_app(services, passcode=settings.passcode, admin_passcode=settings.admin_passcode,
-                      secret=secret, routers=[expert_api.router])
+                      secret=secret, routers=[expert_api.router, admin_api.router])

@@ -1,0 +1,30 @@
+<!doctype html>
+<!--
+  The admin's page: where projects are made, looked after and, later, exported and backed up. It is served at
+  /admin/ and is the iPad page's sister (../index.html): the same two places, the top bar and the screen, that
+  js/admin/main.js fills, the same stylesheet and the same plain JavaScript modules, with no framework and no
+  build step. Nothing is loaded from another site. It is meant for a browser on the computer that runs the
+  server; it is not an app for the iPad, so it has no icon and no manifest.
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+
+  <title>Anotador de imagens — administração</title>
+  <link rel="stylesheet" href="../app.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar"></header>
+    <main id="screen"></main>
+  </div>
+
+  <noscript>
+    <p class="noscript">Este aplicativo precisa de JavaScript. / This app needs JavaScript.</p>
+  </noscript>
+
+  <script type="module" src="../js/admin/main.js"></script>
+</body>
+</html>

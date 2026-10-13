@@ -6,13 +6,10 @@ server to make the two projects from it, through the admin API, as the admin scr
 
 The second half talks HTTP through one function, ``call(method, path, body) -> (status, answer)``, which keeps the
 cookies between calls as a browser does. That is what makes it testable without a server: a test hands in its own
-``call``.
-
-**Until the admin API exists** (it comes with the next step of the rebuild), that ``call`` is ``AdminApiStub``
-below. It answers the three requests the script sends as the routes of the spec (section 7.2) will, and it makes the
-projects with the very use case the route will call (``ProjectSetup.create``, over the test database), so the
-projects these tests look at are real ones. The step that adds the routes replaces the stub with the app itself
-(a ``call`` over the ``app`` fixture's ``TestClient``), and the tests stay as they are.
+``call``. Here it is ``AdminApi`` below: a ``call`` over the **real admin API**, the ``app`` fixture's whole app (the
+routes of ``interfaces/web/admin_api.py``, the use cases and the test database) reached through a ``TestClient``. So
+the projects these tests look at are made by the very code that makes the real one, and a change of the admin API that
+the script cannot follow fails here.
 
 What is checked: the files; the two projects and their settings; a second run that changes nothing; a refusal of
 the server; where the admin passcode comes from (the environment, then ``.env``); the real ``call``, against a
@@ -30,13 +27,21 @@ import socketserver
 import subprocess
 import sys
 import threading
+import warnings
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
-from annotator.application.errors import ProjectProblems
-from annotator.application.projects import ProjectRequest
+with warnings.catch_warnings():
+    # Starlette 1.x would like its TestClient to run on the `httpx2` package and says so when it
+    # finds `httpx`, the package that pyproject.toml lists for the tests. The warning is about
+    # which package is installed, not about this code. Delete this block when the test
+    # dependency is changed to httpx2.
+    warnings.filterwarnings("ignore", message="Using `httpx` with `starlette.testclient`")
+    from fastapi.testclient import TestClient
+
+from annotator.interfaces.web import login
 
 from conftest import TEST_ADMIN_PASSCODE, TINY_QUEUE_ORDER
 
@@ -67,37 +72,32 @@ def no_real_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(script, "ENV_FILE", tmp_path / "no-such" / ".env")
 
 
-class AdminApiStub:
-    """A stand-in for the admin API (spec 7.2) until its routes exist: ``stub(method, path, body)``.
+@pytest.fixture(autouse=True)
+def no_pause_after_a_wrong_passcode(monkeypatch):
+    """A wrong passcode is answered after a pause (a second), and every login waits for its turn, a second after the
+    one before. The tests here are not about that, and the script logs in every time it runs, so the pause is taken
+    away; the pacing is tested where it is written (``test_web_app.py``)."""
+    monkeypatch.setattr(login, "WRONG_PASSCODE_DELAY", 0)
 
-    It knows the requests the script sends. ``POST /api/admin/login`` with the admin passcode starts the session
-    (a wrong one is a 401, as the real login), and every other request needs it. ``GET /api/admin/projects`` lists
-    the projects and ``POST /api/admin/projects`` makes one (201) or answers 409 ``project_problems`` with the
-    report, both through the use cases of ``services``. Anything else is a 404. ``calls`` lists every request.
+
+class AdminApi:
+    """The ``call`` of the script over the real admin API: ``admin_api(method, path, body) -> (status, answer)``.
+
+    It sends each request to the app through a ``TestClient``, a browser stand-in that keeps the cookies, so the
+    admin's cookie from the login of the first call goes with the others, as it does with the script's own
+    ``http_caller``. The answer is the status and the decoded JSON, an error's included. Each ``AdminApi`` is a
+    browser of its own (its own cookies, as a second run of the script is); they share the app and its database.
+    ``calls`` lists every request.
     """
 
-    def __init__(self, services):
-        self.services = services
-        self.logged_in = False
+    def __init__(self, app):
+        self.browser = TestClient(app)
         self.calls: list[tuple[str, str, dict | None]] = []
 
     def __call__(self, method: str, path: str, body: dict | None) -> tuple[int, object]:
         self.calls.append((method, path, body))
-        if (method, path) == ("POST", "/api/admin/login"):
-            self.logged_in = body == {"passcode": TEST_ADMIN_PASSCODE}
-            if self.logged_in:
-                return 200, {}
-            return 401, {"error": "wrong_passcode", "message": "the passcode is wrong"}
-        if not self.logged_in:
-            return 401, {"error": "unauthorized", "message": "log in first"}
-        if (method, path) == ("GET", "/api/admin/projects"):
-            return 200, self.services.projects.summaries()
-        if (method, path) == ("POST", "/api/admin/projects"):
-            try:
-                return 201, self.services.projects.create(ProjectRequest(**body))
-            except ProjectProblems as problems:
-                return 409, {"error": "project_problems", "message": str(problems), "report": problems.report}
-        return 404, {"error": "not_found", "message": "Not Found"}
+        response = self.browser.request(method, path, json=body)
+        return response.status_code, response.json()
 
     def created(self) -> list[str]:
         """The names of the projects the script asked to make, in order."""
@@ -126,15 +126,15 @@ def test_writes_dev_with_boxes_and_dev_plain_without(tmp_path):
 # --------------------------------------------------------------------------- the projects
 
 
-def test_creates_both_projects_through_the_admin_api(services, data_root, capsys):
+def test_creates_both_projects_through_the_admin_api(app, services, data_root, capsys):
     script.write_dev_data(data_root)
-    stub = AdminApiStub(services)
+    admin_api = AdminApi(app)
 
-    lines = script.create_dev_projects(stub)
+    lines = script.create_dev_projects(admin_api)
 
     assert lines == ["made dev", "made dev-plain"]
     assert capsys.readouterr().out.splitlines() == lines
-    assert stub.calls[0] == ("POST", "/api/admin/login", {"passcode": TEST_ADMIN_PASSCODE})
+    assert admin_api.calls[0] == ("POST", "/api/admin/login", {"passcode": TEST_ADMIN_PASSCODE})
     projects = by_name(services.projects.summaries())
     dev, plain = projects["dev"], projects["dev-plain"]
     assert (dev["images_dir"], dev["boxes_file"], dev["queue_file"]) == ("dev/images", "dev/boxes.json",
@@ -148,13 +148,13 @@ def test_creates_both_projects_through_the_admin_api(services, data_root, capsys
     assert services.work.queue("dev")["next"] == ["img_c", "img_a", "img_b"]
 
 
-def test_a_second_run_changes_nothing_and_says_so(services, data_root, capsys):
+def test_a_second_run_changes_nothing_and_says_so(app, services, data_root, capsys):
     script.write_dev_data(data_root)
-    script.create_dev_projects(AdminApiStub(services))
+    script.create_dev_projects(AdminApi(app))
     before = services.projects.summaries()
     capsys.readouterr()
 
-    second = AdminApiStub(services)
+    second = AdminApi(app)
     lines = script.create_dev_projects(second)
 
     assert lines == ["dev already exists", "dev-plain already exists"]
@@ -163,32 +163,32 @@ def test_a_second_run_changes_nothing_and_says_so(services, data_root, capsys):
     assert services.projects.summaries() == before
 
 
-def test_only_the_project_that_is_missing_is_made(services, data_root, capsys):
+def test_only_the_project_that_is_missing_is_made(app, services, data_root, capsys):
     script.write_dev_data(data_root)
-    script.create_dev_projects(AdminApiStub(services))
+    script.create_dev_projects(AdminApi(app))
     services.projects.delete("dev-plain")
 
-    stub = AdminApiStub(services)
-    lines = script.create_dev_projects(stub)
+    admin_api = AdminApi(app)
+    lines = script.create_dev_projects(admin_api)
 
     assert lines == ["dev already exists", "made dev-plain"]
-    assert stub.created() == ["dev-plain"]
+    assert admin_api.created() == ["dev-plain"]
 
 
-def test_a_refusal_of_the_server_is_an_error_that_says_what_it_answered(services, data_root):
+def test_a_refusal_of_the_server_is_an_error_that_says_what_it_answered(app, data_root):
     # No files written: the server finds no images folder, and says so.
     with pytest.raises(script.ScriptError) as refused:
-        script.create_dev_projects(AdminApiStub(services))
+        script.create_dev_projects(AdminApi(app))
 
     message = str(refused.value)
     assert "409" in message and "dev" in message and "\n" not in message
 
 
-def test_a_wrong_admin_passcode_is_an_error(services, monkeypatch):
+def test_a_wrong_admin_passcode_is_an_error(app, monkeypatch):
     monkeypatch.setenv("ANNOTATOR_ADMIN_PASSCODE", "not-the-passcode")
 
     with pytest.raises(script.ScriptError, match="401"):
-        script.create_dev_projects(AdminApiStub(services))
+        script.create_dev_projects(AdminApi(app))
 
 
 # --------------------------------------------------------------------------- the admin passcode

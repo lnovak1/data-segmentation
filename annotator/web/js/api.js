@@ -13,14 +13,23 @@
  * The browser sends it by itself with every request to the same address, so nothing here handles
  * it. When it is missing or has expired, the server answers 401, and `api()` sends the event
  * "auth-required" on `window`; `main.js` listens for it and shows the login screen. The one
- * exception is the login itself, where a 401 just means that the passcode was wrong.
+ * exception is the login itself (the expert's, and the admin's too: the admin page, js/admin/,
+ * uses this module as well), where a 401 just means that the passcode was wrong.
+ *
+ * **Every write of the admin page says that it is JSON.** The admin's server refuses (415) a request
+ * that changes something and does not carry `Content-Type: application/json`, even one with nothing
+ * to say, so the admin page passes `json: {}` for a refresh or a delete:
+ * `api(path, {method: "DELETE", json: {}})`. (The iPad's page does not: its routes have no such rule.)
  *
  * Like the other plain modules of the page, this one touches the browser (`window`) only inside
  * its functions, never when it is loaded, so that Node can load it for the tests.
  */
 
-/** The address of the login. It is the one /api/ address that does not need a session. */
+/** The address of the expert's login. It needs no session (nor does the admin's, below). */
 export const LOGIN_PATH = "/api/login";
+
+/** The address of the admin's login (the admin page, js/admin/). A 401 from it is a wrong passcode too. */
+export const ADMIN_LOGIN_PATH = "/api/admin/login";
 
 /**
  * An answer from the server that is not a success, or no answer at all.
@@ -44,7 +53,7 @@ export class ApiError extends Error {
 }
 
 /**
- * Whether this error means "there is no session": a 401 that did not come from the login.
+ * Whether this error means "there is no session": a 401 that did not come from a login.
  * (The answer to a wrong passcode is a 401 as well, but that one is not an `ApiError` of this
  * kind: it is shown on the login form, not by the router.)
  *
@@ -107,7 +116,7 @@ export async function api(path, { method = "GET", json, form, signal } = {}) {
     error: "http_error",
     message: response.statusText || `HTTP ${response.status}`,
   };
-  if (response.status === 401 && path !== LOGIN_PATH) {
+  if (response.status === 401 && path !== LOGIN_PATH && path !== ADMIN_LOGIN_PATH) {
     globalThis.dispatchEvent?.(new Event("auth-required"));
   }
   throw new ApiError(response.status, body);
