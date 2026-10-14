@@ -18,6 +18,13 @@ The user sets four, in ``.env`` (``.env.example`` shows them)::
     ANNOTATOR_PUBLIC_URL      the address the iPad uses, e.g. http://192.168.0.10:8765
                               or a Tailscale address; the banner prints it as a QR code
 
+None of the three required ones may still be the placeholder of ``.env.example``: a value that
+starts with ``change-me``, in any case, is refused (ruling R36). Why: ``.env.example`` is committed,
+so its values are public, and the server answers on port 8765 to the whole Wi-Fi (and to the
+tailnet), where the admin's passcode downloads the exports of masks derived from patients. A
+``.env`` that was copied and never filled in must stop the server, not open it to anybody who has
+read the repository. Only the start of a value counts: ``my-change-me`` is a real passcode.
+
 The image sets the rest, so nobody has to touch them. Each has a default, which is the value the
 image sets, so a program started outside Docker needs only the four above::
 
@@ -61,6 +68,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 ADMIN_PASSCODE_MIN_LENGTH = 8
+
+# How every value of .env.example begins: a required setting that still begins so is refused
+# (see the module docstring). It is compared with the value in lower case.
+PLACEHOLDER = "change-me"
 
 # 1 to 5 digits: long enough for 65535, and short enough that int() cannot be handed a number
 # with thousands of digits. fullmatch (and not "^...$"): "$" would also let a final line break pass.
@@ -129,10 +140,22 @@ class _Reader:
         self.problems.append(f"{name} must be a number between 1 and 65535 (got {value!r})")
         return default
 
+    def placeholder(self, name: str, value: str) -> None:
+        """Note a problem if ``value`` is still the placeholder of ``.env.example``: it starts with ``change-me``.
+
+        Neither the case of the letters nor blanks around the value change that. The line names the
+        variable and the rule and says what to do, and never repeats the value: it may be a real
+        passcode but for a slip.
+        """
+        if value.strip().lower().startswith(PLACEHOLDER):
+            self.problems.append(f'{name} starts with "{PLACEHOLDER}", the placeholder of .env.example: '
+                                 "set a real value in .env")
+
     def passcode(self) -> str:
         value = self._value("ANNOTATOR_PASSCODE")
         if not value:
             self.problems.append("ANNOTATOR_PASSCODE is missing or blank: set the expert's passcode (any text)")
+        self.placeholder("ANNOTATOR_PASSCODE", value)
         return value
 
     def admin_passcode(self, experts: str) -> str:
@@ -151,13 +174,18 @@ class _Reader:
             self.problems.append(f"{name} has {len(value)} characters; it needs at least {ADMIN_PASSCODE_MIN_LENGTH}")
         if value == experts:
             self.problems.append(f"{name} must differ from ANNOTATOR_PASSCODE")
+        self.placeholder(name, value)
         return value
 
     def database_password(self) -> str:
-        """The password of the database user, exactly as written: unlike a passcode it is not trimmed."""
+        """The password of the database user, exactly as written: unlike a passcode it is not trimmed.
+
+        (Only to see whether it is still the placeholder is it looked at without its blanks.)
+        """
         value = self._environ.get("POSTGRES_PASSWORD", "")
         if not value:
             self.problems.append("POSTGRES_PASSWORD is missing: set the password of the database user")
+        self.placeholder("POSTGRES_PASSWORD", value)
         return value
 
     def public_url(self) -> str | None:

@@ -3,9 +3,11 @@
 ``load_settings`` takes the environment as a plain dict, so none of these tests touches the real
 one, and none needs a database. ``REQUIRED`` is the smallest environment that is accepted: the
 three settings the user must give. Every test starts from it and changes one thing, so a failing
-test points at the rule it checks.
+test points at the rule it checks. (One test reads ``.env.example``, the committed example of the
+settings, where the repository root is there: it is not in the Docker image of the tests.)
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,12 @@ from annotator.settings import SettingsError, load_settings
 
 REQUIRED = {"ANNOTATOR_PASSCODE": "1234", "ANNOTATOR_ADMIN_PASSCODE": "admin-pass",
             "POSTGRES_PASSWORD": "secret"}
+
+# The three settings the user must give, which .env.example gives as placeholders.
+SECRETS = ("ANNOTATOR_PASSCODE", "ANNOTATOR_ADMIN_PASSCODE", "POSTGRES_PASSWORD")
+
+# The example of the settings, at the repository root (two folders above this one).
+ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
 def problems_with(**changes: str) -> list[str]:
@@ -104,6 +112,64 @@ def test_passcodes_are_trimmed():
     assert (s.passcode, s.admin_passcode) == ("1234", "admin-pass")
 
     assert "ANNOTATOR_PASSCODE" in the_only_problem(ANNOTATOR_PASSCODE="   ")
+
+
+# --------------------------------------------------------------------------- the placeholders of .env.example (R36)
+#
+# .env.example is committed, so its values are public, and port 8765 is open to the Wi-Fi and the tailnet: a server
+# started with them would let anybody who reads the repository in as the expert, or as the admin, who can download the
+# exports of masks derived from patients. Its values all start with "change-me", and a value that still does is refused.
+
+
+@pytest.mark.parametrize("name, placeholder", [
+    ("ANNOTATOR_PASSCODE", "change-me-expert"),
+    ("ANNOTATOR_ADMIN_PASSCODE", "change-me-admin"),
+    ("POSTGRES_PASSWORD", "change-me-database"),
+])
+def test_a_placeholder_of_the_example_is_refused(name, placeholder):
+    line = the_only_problem(**{name: placeholder})
+
+    assert line.startswith(f"{name} ") and "change-me" in line and ".env" in line     # which one, why, and where
+    assert placeholder not in line                                                    # never the value itself
+
+
+@pytest.mark.parametrize("given", ["change-me", "CHANGE-ME-expert", "Change-Me-Please", "  change-me-admin  "])
+@pytest.mark.parametrize("name", SECRETS)
+def test_a_placeholder_is_refused_whatever_its_case_and_the_blanks_around_it(name, given):
+    assert the_only_problem(**{name: given}).startswith(f"{name} ")
+
+
+@pytest.mark.parametrize("given", ["my-change-me", "not-change-me-at-all", "x change-me", "1234-change-me"])
+@pytest.mark.parametrize("name", SECRETS)
+def test_a_value_with_change_me_further_on_is_accepted(name, given):
+    load_settings({**REQUIRED, name: given})          # no SettingsError: only a value that *starts* with it is refused
+
+
+@pytest.mark.parametrize("passcode, admin_passcode, password", [
+    ("test-only", "test-only-admin", "test-only"),        # Compose's throwaway values, in the README and compose.yaml
+    ("1234", "admin-pass", "secret"),                      # the tests'
+])
+def test_the_throwaway_values_of_the_tests_and_the_documents_are_still_accepted(passcode, admin_passcode, password):
+    s = load_settings({"ANNOTATOR_PASSCODE": passcode, "ANNOTATOR_ADMIN_PASSCODE": admin_passcode,
+                       "POSTGRES_PASSWORD": password})
+    assert (s.passcode, s.admin_passcode, s.db_password) == (passcode, admin_passcode, password)
+
+
+def test_a_env_copied_from_the_example_and_not_filled_in_is_refused():
+    if not ENV_EXAMPLE.is_file():
+        pytest.skip("the repository root, with .env.example, is not in the Docker image of the tests")
+    # The lines that set a value (the optional settings are commented out), exactly as Compose would read them.
+    example = dict(re.findall(r"^([A-Z_]+)=(.*)$", ENV_EXAMPLE.read_text(encoding="utf-8"), flags=re.MULTILINE))
+    assert set(example) == set(SECRETS)
+    assert all(value.startswith("change-me") for value in example.values())
+
+    with pytest.raises(SettingsError) as error:
+        load_settings(example)
+
+    lines = str(error.value).splitlines()
+    assert len(lines) == 3 and all("change-me" in line for line in lines)                 # one line for each of them
+    assert [line.split()[0] for line in lines] == ["ANNOTATOR_PASSCODE", "ANNOTATOR_ADMIN_PASSCODE",
+                                                    "POSTGRES_PASSWORD"]
 
 
 def test_the_public_url_is_optional_and_http_or_https():

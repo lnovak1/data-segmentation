@@ -352,7 +352,7 @@ export const STRINGS = {
 
     // admin: the backups, a card under the list of projects (js/admin/projects.js)
     "admin.backups.title": "Backups",
-    "admin.backups.help": "Uma cópia de todo o banco de dados: projetos, anotações e máscaras. O servidor faz uma sozinho toda vez que inicia (menos enquanto o banco ainda não tem nenhum projeto), e guarda as 10 automáticas mais recentes. Os backups manuais e os feitos antes de uma restauração nunca são apagados. Os arquivos ficam na pasta backups/ do computador: copie-a de vez em quando para outro disco. Para restaurar um backup, veja “Backups e restauração” no README: é um comando, com o servidor parado.",
+    "admin.backups.help": "Uma cópia de todo o banco de dados: projetos, anotações e máscaras. O servidor faz uma sozinho quando inicia e a cada 24 horas enquanto está rodando (menos enquanto o banco ainda não tem nenhum projeto), e guarda as 10 automáticas mais recentes. Os backups manuais e os feitos antes de uma restauração nunca são apagados. Os arquivos ficam na pasta backups/ do computador: no fim de cada dia de trabalho, aperte “Fazer backup agora” e copie essa pasta para outro disco. Para restaurar um backup, veja “Backups e restauração” no README: é um comando, com o servidor parado.",
     "admin.backups.button": "Fazer backup agora",
     "admin.backups.backingUp": "Fazendo backup…",
     "admin.backups.done": "Backup pronto: {file} ({size}).",
@@ -698,7 +698,7 @@ export const STRINGS = {
 
     // admin: the backups, a card under the list of projects (js/admin/projects.js)
     "admin.backups.title": "Backups",
-    "admin.backups.help": "A copy of the whole database: projects, annotations and masks. The server makes one by itself every time it starts (except while the database holds no project yet), and keeps the 10 newest automatic ones. Manual backups, and those made before a restore, are never deleted. The files are in the computer's backups/ folder: copy it to another disk now and then. To restore a backup, see “Backups and restore” in the README: it is a command, run with the server stopped.",
+    "admin.backups.help": "A copy of the whole database: projects, annotations and masks. The server makes one by itself when it starts and every 24 hours while it runs (except while the database holds no project yet), and keeps the 10 newest automatic ones. Manual backups, and those made before a restore, are never deleted. The files are in the computer's backups/ folder: at the end of each working day, press “Back up now” and copy that folder to another disk. To restore a backup, see “Backups and restore” in the README: it is a command, run with the server stopped.",
     "admin.backups.button": "Back up now",
     "admin.backups.backingUp": "Backing up…",
     "admin.backups.done": "Backup ready: {file} ({size}).",

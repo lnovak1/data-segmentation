@@ -7,6 +7,8 @@ What is checked here is the start-up, in the order ``main`` runs it:
 * ``serve`` waits for the database, builds its tables, takes the server's lock, makes the automatic backup, prints
   the banner and hands the app to the web server, on 0.0.0.0:8765; if another server holds the lock it stops with one
   line and status 2, before it does anything else;
+* while it serves, a thread of ``serve`` makes the automatic backup again every 24 hours, by the same rules, and stops
+  when the server stops (ruling R35: the stack is always on, so "a backup at every start" could be one in weeks);
 * an error of a command (a rule that refused it) is one line on stderr and status 1;
 * ``export`` writes the project's COCO file and prints its path (and fails in one line when it cannot);
 * ``backup`` writes a manual backup and prints its path;
@@ -28,6 +30,7 @@ The text of the banner has its own tests (``test_banner.py``).
 """
 
 import functools
+import inspect
 import json
 import logging
 import os
@@ -35,6 +38,9 @@ import re
 import socket
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -539,6 +545,174 @@ def test_serve_makes_a_real_automatic_backup_before_the_banner_and_lets_the_lock
     assert subprocess.run(["pg_restore", "--list", str(dump)], capture_output=True, check=False).returncode == 0
     assert main(["serve"]) == 0                                            # the lock was let go: a second start works
     assert len(served) == 2
+
+
+# --------------------------------------------------------------------------- serve: the automatic backup every 24 hours
+#
+# Ruling R35. Under `restart: unless-stopped`, with Docker Desktop started at login, the server can run for weeks
+# without a restart, so a backup made only when it starts could leave weeks of the expert's work in the database alone.
+# So `serve` starts a thread that makes the automatic backup again every AUTO_BACKUP_INTERVAL (24 hours), by the rules
+# of the one at start. Nobody waits a day here: the thread is handed its interval and the event that stops it, and
+# these tests give it a hundredth of a second.
+
+QUICKLY = 0.01          # seconds: the interval of the thread in these tests
+PATIENCE = 10.0         # seconds: the longest a test waits for the thread (it needs milliseconds)
+
+
+def wait_for(condition: Callable[[], bool], patience: float = PATIENCE) -> bool:
+    """Wait until ``condition()`` is true, looking every millisecond: whether it was, within ``patience`` seconds."""
+    deadline = time.monotonic() + patience
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.001)
+    return True
+
+
+class CountingBackups:
+    """What the thread is handed in these tests: it counts the automatic backups it is asked for.
+
+    Each is made by ``inner``, a real ``Backups``, when there is one. ``asked`` is set once ``enough`` have been asked
+    for. The first ``failing`` calls raise, as a bug inside ``auto_backup`` would (the real one never raises: it turns
+    every failure into one warning, and the thread must survive even if that ever changes).
+    """
+
+    def __init__(self, inner: Backups | None = None, *, enough: int = 3, failing: int = 0):
+        self.inner = inner
+        self.enough = enough
+        self.failing = failing
+        self.calls = 0
+        self.asked = threading.Event()
+
+    def auto_backup(self) -> dict | None:
+        self.calls += 1
+        try:
+            if self.calls <= self.failing:
+                raise RuntimeError(f"a bug in the automatic backup (call {self.calls})")
+            return None if self.inner is None else self.inner.auto_backup()
+        finally:
+            if self.calls >= self.enough:
+                self.asked.set()
+
+
+def warnings_of(caplog) -> list[str]:
+    return [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+
+
+def test_the_automatic_backup_comes_every_24_hours_by_default():
+    from annotator.application.backups import AUTO_BACKUP_INTERVAL
+
+    assert AUTO_BACKUP_INTERVAL == 24 * 3600
+    for command in (cli.start_automatic_backups, cli.serve):
+        defaults = {name: parameter.default for name, parameter in inspect.signature(command).parameters.items()}
+        assert AUTO_BACKUP_INTERVAL in defaults.values(), command.__name__
+
+
+def test_the_thread_makes_the_automatic_backup_again_and_again():
+    backups, stop = CountingBackups(enough=3), threading.Event()
+
+    thread = cli.start_automatic_backups(backups, stop, interval=QUICKLY)
+    try:
+        assert backups.asked.wait(PATIENCE)                       # three of them, one every interval
+    finally:
+        stop.set()
+        thread.join(PATIENCE)
+
+    assert not thread.is_alive()
+    assert thread.daemon                                          # it never keeps the program alive by itself
+
+
+def test_the_thread_stops_as_soon_as_its_event_is_set():
+    # With the real interval: a thread that waited it out would stop a day later.
+    backups, stop = CountingBackups(), threading.Event()
+    thread = cli.start_automatic_backups(backups, stop)
+    began = time.monotonic()
+
+    stop.set()
+    thread.join(PATIENCE)
+
+    assert not thread.is_alive() and time.monotonic() - began < PATIENCE
+    assert backups.calls == 0                                     # it was waiting: no backup was made on the way out
+
+
+def test_an_exception_inside_auto_backup_does_not_kill_the_thread(caplog):
+    backups, stop = CountingBackups(enough=3, failing=2), threading.Event()
+
+    with caplog.at_level(logging.WARNING):
+        thread = cli.start_automatic_backups(backups, stop, interval=QUICKLY)
+        try:
+            assert backups.asked.wait(PATIENCE)                   # a third call, after two that raised
+        finally:
+            stop.set()
+            thread.join(PATIENCE)
+
+    warnings = warnings_of(caplog)
+    assert len(warnings) == 2                                      # one line for each failure, and it says what it was
+    assert all("\n" not in warning and "a bug in the automatic backup" in warning for warning in warnings)
+
+
+def test_the_thread_skips_an_empty_database_every_time_too(tmp_path, caplog):
+    # Ruling R33 holds for every automatic backup, not only the one at start: while the database holds no project,
+    # nothing is dumped and nothing is pruned, so a stack left running empty after `down -v` cannot push the good
+    # backups out day after day either.
+    runner = FakeBackupRunner()
+    runner.has_project = False
+    backups = CountingBackups(Backups(runner, tmp_path / "backups", FixedClock(MOMENT)), enough=3)
+    stop = threading.Event()
+
+    with caplog.at_level(logging.WARNING):
+        thread = cli.start_automatic_backups(backups, stop, interval=QUICKLY)
+        try:
+            assert backups.asked.wait(PATIENCE)
+        finally:
+            stop.set()
+            thread.join(PATIENCE)
+
+    assert runner.events == [] and not (tmp_path / "backups").exists()        # nothing dumped, nothing made
+    assert set(warnings_of(caplog)) == {"the automatic backup was skipped because the database holds no project yet"}
+    assert len(warnings_of(caplog)) == backups.calls >= 3                    # and said, once each time
+
+
+def test_serve_starts_the_thread_after_the_start_up_backup_and_does_not_wait_for_it(tmp_path, monkeypatch):
+    runtime, runner, _ = fake_runtime(tmp_path)
+    order = runner.events
+    monkeypatch.setattr(cli, "print_banner", lambda **banner: order.append("banner"))
+    before = set(threading.enumerate())
+    serving = []
+
+    def run(app, **options):
+        # The server serves: the thread is there already, waiting for its first day, and serve did not wait for it.
+        serving.extend(thread for thread in threading.enumerate() if thread not in before)
+        order.append("run")
+
+    assert cli.serve(parsed("serve"), runtime, run=run) == 0
+
+    [thread] = serving
+    assert thread.daemon
+    thread.join(PATIENCE)
+    assert not thread.is_alive()                         # serve set its event when the server stopped: it ended
+    assert order == ["lock", "dump auto-20261012-181500Z.dump", "banner", "run", "unlock"]    # no day went by
+
+
+def test_serve_makes_the_automatic_backup_again_and_again_while_it_serves(tmp_path):
+    runtime, runner, _ = fake_runtime(tmp_path)
+    before = set(threading.enumerate())
+    serving = []
+
+    def run(app, **options):
+        serving.extend(thread for thread in threading.enumerate() if thread not in before)
+        assert wait_for(lambda: len(runner.dumped) >= 3)            # the one at start, and two more meanwhile
+
+    assert cli.serve(parsed("serve"), runtime, run=run, backup_interval=QUICKLY) == 0
+    for thread in serving:
+        thread.join(PATIENCE)
+
+    # The one at start comes first; then automatic ones again (the test's clock stands still, hence -2, -3); and the
+    # thread never touches the server's lock, which is serve's alone.
+    dumps = [event for event in runner.events if event.startswith("dump ")]
+    assert runner.events[:2] == ["lock", "dump auto-20261012-181500Z.dump"]
+    assert dumps[1:3] == ["dump auto-20261012-181500Z-2.dump", "dump auto-20261012-181500Z-3.dump"]
+    assert (runner.events.count("lock"), runner.events.count("unlock")) == (1, 1)
 
 
 # --------------------------------------------------------------------------- backup

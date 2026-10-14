@@ -8,17 +8,33 @@ image*: the original as a PNG, shrunk if it has to be. ``CachedDisplayImages`` i
 ``DisplayImages`` port (``application/ports.py``) that makes it::
 
     shown = CachedDisplayImages(Path("/app/data"), Path("/app/cache"))
-    shown.display_png(project, task)        # Path("/app/cache/3/412.png")
+    shown.display_png(project, task)        # Path("/app/cache/3/412-5d41402abc4b2a76.png")
 
 **Where it is kept.** The first request for an image makes its display image, which takes about half a second for
-a 20-megapixel picture, and keeps it in ``<cache>/<project_id>/<image_id>.png``. Both are numbers that the
-database gave and never gives again, so a project that is deleted and made again with the same name cannot be
-shown the pictures of the old one. The cache is only a copy: deleting a file, or the whole folder,
-is a safe way to start over.
+a 20-megapixel picture, and keeps it in ``<cache>/<project_id>/<image_id>-<fingerprint>.png``. The two numbers are
+the database's. The *fingerprint* names the original file the picture was made from: 16 hexadecimal digits of the
+SHA-256 of the file's path in the data folder (after links are followed), its size in bytes and its modification time
+in nanoseconds (``_fingerprint``). The cache is only a copy: deleting a file, or the whole folder, is a safe way to
+start over.
 
-**When it is made again.** When the file is missing, **or older than the original**: if the X-ray is replaced
-by a newer file, the next request makes the picture again (the modification time of the original is compared with
-that of the display image). An original that is older than the display image, or exactly as old, leaves it alone.
+**Why the numbers are not enough.** The database numbers projects and images with sequences, and a sequence never
+gives a number twice *while the database lives*. A restore puts the database back as it was when the backup was made,
+the sequences with it, so every number given after the backup is given again; and the cache is a volume of its own
+(``cache`` in ``compose.yaml``), which a restore does not touch. Keyed by the numbers alone, an image registered after
+a restore could find the picture of one registered before it: another X-ray, perhaps of another patient, on which the
+expert would draw, and the masks would be stored and exported against the wrong image without a word. (A ``pgdata``
+volume deleted by hand does the same.) With the fingerprint in the name, numbers that now point at another file ask
+for another name, and the picture is made from the right file. The fingerprint is a hash, so the name holds no path of
+this computer, and it is made from the path *relative to the data folder*, so the same folder elsewhere gives the
+same names.
+
+**When it is made again.** When there is no file with its name: the first time, after the cache was emptied, and
+whenever the original is not the same file any more. Another path, another size or another modification time is
+another fingerprint: an X-ray replaced by a newer file, and also by an older one, which a copy that keeps the times
+(``cp -p``, ``rsync -a``) can put in place. The modification time of the display image itself does not matter. The
+picture made from the file that was there before is **left** in the cache: it is only a cache, an original is rarely
+replaced, and deleting it could take a file away from a request that is sending it. Emptying the cache clears such
+leftovers.
 
 **What the picture is.** A PNG, which loses nothing (a JPEG would add blocks to a thin lesion). Its size is
 ``display_size`` of the size *stored in the database* for the image, not the size the file has now: the masks are
@@ -52,6 +68,7 @@ removed. A file that is at the final name is therefore always whole, and when tw
 rename simply replaces the first picture with an identical one.
 """
 
+import hashlib
 import os
 import uuid
 from pathlib import Path
@@ -71,6 +88,10 @@ from annotator.infrastructure.data_folder import (
     why,
 )
 
+# How many hexadecimal digits of the SHA-256 go into a name. 16 digits are 64 bits: two different originals of one
+# image get the same fingerprint with a chance of one in about 18 billion billion, and the name stays short.
+FINGERPRINT_DIGITS = 16
+
 
 class CachedDisplayImages:
     """The display images of the projects, made from the data folder and kept in a cache folder.
@@ -85,14 +106,17 @@ class CachedDisplayImages:
         self._cache_dir = Path(cache_dir)
 
     def display_png(self, project: Project, task: ImageTask) -> Path:
-        """The file of the image's display PNG, made if it is missing or older than the original.
+        """The file of the image's display PNG, made if there is none yet for the original file as it is now.
 
-        Raises ``ImageFileMissing``, ``UnreadableImage`` and ``UnsupportedImage`` (see the module docstring).
+        The name says which file the picture was made from (``<image_id>-<fingerprint>.png``), so a file that has the
+        name is the right picture, and one that has not is made. Raises ``ImageFileMissing``, ``UnreadableImage`` and
+        ``UnsupportedImage`` (see the module docstring).
         """
         shown = f"{project.images_dir}/{task.file_name}"
         original = self._original(project, task, shown)
-        cached = self._cache_dir / str(project.project_id) / f"{task.image_id}.png"
-        if not _is_current(cached, original):
+        name = f"{task.image_id}-{self._fingerprint(original, shown)}.png"
+        cached = self._cache_dir / str(project.project_id) / name
+        if not cached.is_file():
             picture = _display_picture(original, shown, display_size(task.width, task.height))
             _save_atomically(picture, cached)
         return cached
@@ -120,13 +144,26 @@ class CachedDisplayImages:
             raise ImageFileMissing(shown)
         return original
 
+    def _fingerprint(self, original: Path, shown: str) -> str:
+        """The fingerprint of the original's file as it is now: 16 hexadecimal digits (see the module docstring).
 
-def _is_current(cached: Path, original: Path) -> bool:
-    """True if the display image is there and is not older than the original (equal modification times count)."""
-    try:
-        return cached.stat().st_mtime_ns >= original.stat().st_mtime_ns
-    except FileNotFoundError:               # no display image yet; or the original went in the last instant: the
-        return False                        # picture is made again, and says so if the original is gone
+        ``original`` is the real place that ``_original`` found inside the data folder, so a link is fingerprinted as
+        the file it leads to. What is hashed is the file's path relative to the data folder (written with ``/``), its
+        size in bytes and its modification time in nanoseconds, as ``os.stat`` gives them: a file that differs in any
+        of the three gets another fingerprint, and nothing of where the data folder is on this computer goes in. The
+        size and the time are digits and come last, so no two different files give the same text to hash. A file that
+        has gone in the last instant is ``ImageFileMissing``, and one the system says nothing about is
+        ``UnreadableImage``, with the system's own reason, as in ``_original``.
+        """
+        try:
+            found = original.stat()
+        except FileNotFoundError as error:
+            raise ImageFileMissing(shown) from error
+        except OSError as error:
+            raise UnreadableImage(f"{shown}: cannot be read ({why(error)})") from error
+        relative = os.fsencode(original.relative_to(self._data_root).as_posix())   # any name the system allows
+        identity = relative + f"|{found.st_size}|{found.st_mtime_ns}".encode("ascii")
+        return hashlib.sha256(identity).hexdigest()[:FINGERPRINT_DIGITS]
 
 
 def _display_picture(original: Path, shown: str, size: tuple[int, int]) -> Image.Image:

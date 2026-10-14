@@ -109,9 +109,10 @@ from annotator.settings import Settings
 # The number of the server's advisory lock (plan decision 11). Anything that agrees on it can take part.
 SERVER_LOCK_KEY = 8765001
 
-# How long a dump may take, in seconds, before it is stopped and the backup is a failure. The automatic backup is made
-# before the server starts, so a dump that hangs (a lock that is never let go) must not hold the server up for ever. A
-# database of this program's size is dumped in seconds; this is far above any real time.
+# How long a dump may take, in seconds, before it is stopped and the backup is a failure. The automatic backup at start
+# is made before the server serves, so a dump that hangs (a lock that is never let go) must not hold the server up for
+# ever (nor the later ones, every 24 hours, their thread). A database of this program's size is dumped in seconds; this
+# is far above any real time.
 DUMP_TIMEOUT = 30 * 60
 
 # How long a tool waits to connect, in seconds (``PGCONNECT_TIMEOUT``): a wrong address fails instead of hanging.

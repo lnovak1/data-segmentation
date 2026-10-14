@@ -25,7 +25,8 @@ without a single setting and without a database. Then come the steps of the star
     5. make an automatic backup                 cli.serve (a failure is one warning; the server starts all the same;
                                                 skipped while the database holds no project yet)
     6. print the banner                         cli.serve
-    7. serve on 0.0.0.0:8765, one worker        cli.serve
+    7. serve on 0.0.0.0:8765, one worker        cli.serve, with a thread beside it that makes the automatic backup
+                                                of step 5 again every 24 hours, by the same rules, while it runs
 
 Steps 1 to 3 are the same for every command: each one needs the settings and a database with its tables. Steps 4 to 7
 are ``serve``'s own. The lock, taken in step 4 and held until the server stops, is what lets a restore know that a

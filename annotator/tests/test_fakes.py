@@ -836,11 +836,13 @@ def test_the_tiny_folder_is_the_dataset_of_devdata():
 
 
 def test_the_fake_display_images_answer_with_the_path_of_the_cache_layout_and_note_the_call(store):
-    # No picture is made. The path is the real adapter's (plan decision 8): <cache>/<project_id>/<image_id>.png.
+    # No picture is made. The path has the real adapter's layout, <cache>/<project_id>/<image_id>-<fingerprint>.png,
+    # with a fixed stand-in for the fingerprint of the original, which the fake has no file to take from.
     tiny_id, _ = seeded(store)
     display = FakeDisplayImages(Path("/cache"))
     task = store.task("tiny", "img_b")
-    assert display.display_png(store.project("tiny"), task) == Path(f"/cache/{tiny_id}/{task.image_id}.png")
+    assert display.display_png(store.project("tiny"), task) == Path(
+        f"/cache/{tiny_id}/{task.image_id}-{FakeDisplayImages.FINGERPRINT}.png")
     assert display.calls == [("tiny", "img_b")]
     display.display_png(store.project("tiny"), store.task("tiny", "img_a"))
     assert display.calls == [("tiny", "img_b"), ("tiny", "img_a")]

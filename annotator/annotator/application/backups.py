@@ -23,7 +23,7 @@ The three kinds, and the names
 
 The kind of a backup is the prefix of its file name, and the name carries the UTC moment it was made::
 
-    auto-20261012-181500Z.dump           made at every start of the server (``auto_backup``)
+    auto-20261012-181500Z.dump           made when the server starts, and every 24 hours while it runs (``auto_backup``)
     manual-20261012-181500Z.dump         made by the "Back up now" button or the ``backup`` command
     pre-restore-20261012-190000Z.dump    made by ``restore`` before it changes anything: the way back from a mistake
 
@@ -31,12 +31,26 @@ A name that is taken gets ``-2``, ``-3``... before the extension, and an existin
 backups in the same second, say). The moment in the name is what the list shows as ``created_at`` and what decides
 which backup is the newest: nothing here reads the modification time of a file, which a copy to another disk changes.
 
+When the automatic backups are made
+-----------------------------------
+
+When the server starts (spec 2.4, step 5), and then every ``AUTO_BACKUP_INTERVAL`` (24 hours) for as long as it runs
+(ruling R35). The first version of the annotator was started by hand for each session of work, so "a backup at every
+start" meant a backup per session. This one is not: the stack runs under ``restart: unless-stopped``, Docker Desktop
+starts it again at login, and the server can run for weeks without a restart. With a backup only at start, the work of
+those weeks would be in the database alone, and the copy of ``backups/`` that the README asks for at the end of each
+working day would copy nothing new. So ``serve`` keeps a thread that makes the automatic backup again every day
+(``interfaces/cli.py``). It calls ``auto_backup``, so every rule of this module holds for it exactly as at start: an
+empty database is skipped, a failure is one warning, and the retention below. ``pg_dump`` reads a consistent snapshot
+while the expert works, so the server does not have to stop for it.
+
 Retention, and why the newest file is never pruned
 --------------------------------------------------
 
-Every start of the server makes an automatic backup, so left alone they would fill the disk. After each *automatic*
-backup the newest ``AUTO_KEEP`` (10) automatic backups are kept and the older ones are deleted. Manual backups and the
-safety backups of a restore are never deleted by the program: somebody made them on purpose.
+The server makes an automatic backup when it starts and every 24 hours while it runs, so left alone they would fill
+the disk. After each *automatic* backup the newest ``AUTO_KEEP`` (10) automatic backups are kept and the older ones are
+deleted. Manual backups and the safety backups of a restore are never deleted by the program: somebody made them on
+purpose.
 
 "The newest" is decided by the moment in the name. That is the trap of the first version: with the clock set back (a
 wrong date after a power cut, a virtual machine restored from a snapshot) the backup just made has a name that sorts
@@ -63,22 +77,25 @@ that is running before he is asked anything.
 The automatic backup cannot stop the server
 -------------------------------------------
 
-``auto_backup`` is called when the server starts. A server that does not start because a backup failed is worse than
-one that starts without a backup (the expert waits, and the work is not saved either way), so whatever goes wrong
-there is one warning in the log and ``None``. The banner then shows the date of the last backup that did work, and an
-old date is the sign that the automatic backups have stopped.
+``auto_backup`` is called when the server starts, and then every day by the thread of ``serve``. A server that does not
+start, or that stops, because a backup failed is worse than one that goes on without a backup (the expert waits, and
+the work is not saved either way), so whatever goes wrong there is one warning in the log and ``None``. The banner,
+printed at start, then shows the date of the last backup that did work, and an old date is the sign that the automatic
+backups have stopped; while the server runs, each failed one is a warning in its log, and the admin screen lists the
+backups that were made.
 
 An empty database is not backed up automatically
 ------------------------------------------------
 
 ``docker compose down -v`` deletes the database but not ``backups/``: the stack then starts with no project at all,
 and the good backups are the only copy of the expert's work. Every start makes an automatic backup, and only the newest
-ten are kept, so ten starts of the empty stack (or a few minutes of a crash loop under ``restart: unless-stopped``)
-would delete every good automatic backup and leave ten copies of nothing. So ``auto_backup`` first asks the runner
-whether the database holds a project (``holds_a_project``: an archived project counts, it keeps its annotations) and, if it
-holds none, **skips**: nothing is dumped and nothing is pruned, and the log says so in one line. The banner goes on
-showing the newest backup that exists, or ``nenhum``. The rule is about the automatic backup at start only: a manual
-backup, and the safety backup that ``restore`` makes, are made whatever the database holds, because somebody asked.
+ten are kept, so ten starts of the empty stack (or a few minutes of a crash loop under ``restart: unless-stopped``, or
+ten days of the empty stack left running) would delete every good automatic backup and leave ten copies of nothing. So
+``auto_backup`` first asks the runner whether the database holds a project (``holds_a_project``: an archived project
+counts, it keeps its annotations) and, if it holds none, **skips**: nothing is dumped and nothing is pruned, and the log
+says so in one line, at start and every day after. The banner goes on showing the newest backup that exists, or
+``nenhum``. The rule is about the automatic backups only: a manual backup, and the safety backup that ``restore``
+makes, are made whatever the database holds, because somebody asked.
 It protects while the database is empty. A project made again before the restore ends the protection (the automatic
 backups start again, now of a nearly empty database), which is why the README says to restore first.
 
@@ -103,6 +120,10 @@ logger = logging.getLogger(__name__)
 
 # How many automatic backups are kept after each automatic backup (spec 8.2). The newest, by the moment in the name.
 AUTO_KEEP = 10
+
+# How long the server waits between two automatic backups while it runs, in seconds: 24 hours (ruling R35; "When the
+# automatic backups are made", above). The thread of ``serve`` that waits it out is in ``interfaces/cli.py``.
+AUTO_BACKUP_INTERVAL = 24 * 3600
 
 Kind = Literal["manual", "auto", "pre-restore"]
 KINDS = ("manual", "auto", "pre-restore")
@@ -190,7 +211,10 @@ class Backups:
         return {"file": target.name, "kind": kind, "created_at": format_time(moment), "bytes": size}
 
     def auto_backup(self) -> dict | None:
-        """The automatic backup of the server's start: ``backup("auto")``, or one warning in the log and ``None``.
+        """The automatic backup: ``backup("auto")``, or one warning in the log and ``None``.
+
+        The server asks for it when it starts, and every ``AUTO_BACKUP_INTERVAL`` while it runs (a thread of ``serve``),
+        and each time it follows the rules below (see "When the automatic backups are made" in the module docstring).
 
         It is skipped, with the line ``the automatic backup was skipped because the database holds no project yet``
         in the log and ``None`` as the answer, while the database holds no project at all (see "An empty database is
@@ -198,9 +222,9 @@ class Backups:
         warning, and not an information, so that the default logging of the container shows it: it is normal at the
         very first start, and it is what a person who has just lost the database must see.
 
-        It never raises. The server starts whether this worked or not (spec 2.4, step 5), also when the failure is
-        a bug and not a disk, and also when the question whether there is a project cannot be answered: the warning
-        says what it was.
+        It never raises. The server starts, and goes on serving, whether this worked or not (spec 2.4, step 5), also
+        when the failure is a bug and not a disk, and also when the question whether there is a project cannot be
+        answered: the warning says what it was.
         """
         try:
             if not self._runner.holds_a_project():
@@ -208,9 +232,9 @@ class Backups:
                 return None
             return self.backup("auto")
         except BackupFailed as error:
-            logger.warning("the automatic backup failed, and the server starts without it (%s)", _one_line(error))
-        except Exception as error:      # anything at all: the server must start
-            logger.warning("the automatic backup failed, and the server starts without it (%s: %s)",
+            logger.warning("the automatic backup failed, and the server goes on without it (%s)", _one_line(error))
+        except Exception as error:      # anything at all: the server must start, and go on serving
+            logger.warning("the automatic backup failed, and the server goes on without it (%s: %s)",
                            type(error).__name__, _one_line(error))
         return None
 
@@ -241,7 +265,7 @@ class Backups:
         """Delete the automatic backups beyond the newest ``AUTO_KEEP``, except the one named ``keep``.
 
         Whatever goes wrong is one warning and the pruning stops: the backup that was just made is safe, and a folder
-        that cannot be cleaned will say so at every start.
+        that cannot be cleaned will say so at every automatic backup.
         """
         try:
             automatic = [item for item in self._found() if item.kind == "auto"]          # newest first

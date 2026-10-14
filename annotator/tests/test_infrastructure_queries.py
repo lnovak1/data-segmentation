@@ -31,6 +31,11 @@ image is finished with ``finish``, so its boxes are resolved first, and a moment
 after 09:00:00 UTC instead of a reading of a fake clock. v1's
 ``progress_looks_only_at_the_registered_images`` is not ported: a box is now stored with its image,
 so there is no box of an unregistered image to leave out.
+
+New here: v1 had one project per server, and this database has many, so a box id is unique only in
+its project. ``boxes_with_the_same_ids_in_another_project_are_not_counted`` makes two projects from
+one dataset and checks that what is done to a box in one of them never counts for the box with the
+same id in the other.
 """
 
 from contextlib import contextmanager
@@ -89,6 +94,15 @@ def plain(unit_of_work):
     """The plain project, committed: the same three images, no boxes and no queue file."""
     with unit_of_work() as uow:
         project = seed_plain(uow)
+        uow.commit()
+    return project
+
+
+@pytest.fixture
+def twin(tiny, unit_of_work):
+    """The project "twin", committed after tiny: made from a copy of tiny's dataset, so its boxes have tiny's ids."""
+    with unit_of_work() as uow:
+        project = seed_tiny(uow, "twin")
         uow.commit()
     return project
 
@@ -381,6 +395,39 @@ def test_project_summaries_count_and_say_when_a_project_can_be_deleted(queries, 
          "images_total": 3, "images_done": 1, "images_missing": 1, "boxes_total": 3, "boxes_resolved": 2,
          "annotations": 1, "last_activity": json_time(6), "can_delete": False},
     ]
+
+
+# --------------------------------------------------------------------------- a box id is unique in its project only
+
+
+def test_boxes_with_the_same_ids_in_another_project_are_not_counted(queries, tiny, carie, twin, changing):
+    # tiny and twin both have img_a_b00, img_a_b01 and img_c_b00. Both counts (progress and the admin's list) are read
+    # from _boxes(), which must match a link and a verdict to their box by the project *and* the id: in the join of
+    # the live links, in the join of the latest verdicts, and in the DISTINCT ON that picks each box's latest verdict.
+    # Without the project in any one of the three, what is done to a box in one project shows in the other.
+    with changing(tiny, "img_a") as task:
+        draw(task, 60, 60, 80, 80)                                          # tiny: img_a_b00 linked
+        task.decide_box("img_a_b01", "wrong_box", None, "pai", at(1))        # tiny: img_a_b01 flagged
+    with changing(tiny, "img_c") as task:
+        task.decide_box("img_c_b00", "wrong_box", None, "pai", at(2))
+        task.decide_box("img_c_b00", "cleared", None, "pai", at(3))          # tiny: img_c_b00 back to open
+
+    assert queries.progress(tiny.project_id)["boxes_resolved"] == 2
+    assert queries.progress(twin.project_id)["boxes_resolved"] == 0           # twin has seen none of it
+    by_name = {summary["name"]: summary for summary in queries.project_summaries()}
+    assert (by_name["tiny"]["boxes_resolved"], by_name["twin"]["boxes_resolved"]) == (2, 0)
+
+    # And the other way round: a flag in the twin does not resolve tiny's box that is still open...
+    with changing(twin, "img_c") as task:
+        task.decide_box("img_c_b00", "wrong_box", None, "pai", at(4))
+    assert queries.progress(tiny.project_id)["boxes_resolved"] == 2
+    assert queries.progress(twin.project_id)["boxes_resolved"] == 1
+    # ...and a later verdict in the twin does not undo tiny's flag on the box with the same id.
+    with changing(twin, "img_a") as task:
+        task.decide_box("img_a_b01", "cleared", None, "pai", at(5))
+    assert queries.progress(tiny.project_id)["boxes_resolved"] == 2
+    by_name = {summary["name"]: summary for summary in queries.project_summaries()}
+    assert (by_name["tiny"]["boxes_resolved"], by_name["twin"]["boxes_resolved"]) == (2, 1)
 
 
 # --------------------------------------------------------------------------- how the counts are read

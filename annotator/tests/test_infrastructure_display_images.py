@@ -10,8 +10,13 @@ asks and how:
 
 * the use case hands over the project and the image (an ``ImageTask``, whose size the database gave) instead of
   a ``ProjectConfig`` and an id, and gets a path back, not the path and the scale (the scale is the task's);
-* the picture is kept in ``<cache>/<project_id>/<image_id>.png`` (plan decision 8), and is made again when it is
-  missing **or older than the original** (new: ``test_the_cache_is_rebuilt_when_the_original_is_newer``);
+* the picture is kept in ``<cache>/<project_id>/<image_id>-<fingerprint>.png``, where the fingerprint names the
+  original *file*: its path in the data folder, its size and its modification time (ruling R34). The numbers alone
+  are not enough: a restore of the database rewinds its numbering, so an image registered after a restore can be
+  given the numbers of one whose picture is still in the cache. So the picture is made again when it is missing
+  **or when the original is not the same file any more**, newer or older (new:
+  ``test_the_cache_is_rebuilt_when_the_original_is_newer``,
+  ``test_a_reused_image_id_pointing_at_another_file_does_not_get_the_old_picture`` and the tests beside them);
 * the errors are the application's: ``ImageFileMissing`` for a file that has gone (v1: ``FileNotFoundError``),
   ``UnsupportedImage`` for a picture with more than 8 bits (v1: ``ProjectError``), and ``UnreadableImage``
   for a file that is not a picture, is cut short or is too large to open (v1: the web layer turned several
@@ -26,6 +31,8 @@ very words the scan of a folder used for it.
 """
 
 import os
+import re
+import shutil
 from dataclasses import replace
 from pathlib import Path
 
@@ -60,6 +67,14 @@ def read_png(path):
     """The mode, size and pixels of a PNG file. The file is closed again before this returns."""
     with Image.open(path) as picture:
         return picture.mode, picture.size, np.asarray(picture)
+
+
+def is_named_for(path, image_id):
+    """Whether ``path`` has the name of a display image of the image ``image_id``: ``<image_id>-<fingerprint>.png``.
+
+    The fingerprint is 16 hexadecimal digits: a number, never a path.
+    """
+    return re.fullmatch(rf"{image_id}-[0-9a-f]{{16}}\.png", path.name) is not None
 
 
 @pytest.fixture
@@ -101,7 +116,7 @@ def test_display_image_cached_with_expected_size(adapter, data_root, cache):
 
     path = adapter.display_png(PROJECT, task)
 
-    assert path == cache / "1" / "7.png"                          # <cache>/<project_id>/<image_id>.png
+    assert path.parent == cache / "1" and is_named_for(path, 7)   # <cache>/<project_id>/<image_id>-<fingerprint>.png
     mode, size, pixels = read_png(path)
     assert (mode, size) == ("L", (300, 200))                       # nothing to shrink: size and pixels are kept
     with Image.open(data_root / "tiny" / "images" / "img_a.png") as source:
@@ -117,7 +132,7 @@ def test_display_image_cached_with_expected_size(adapter, data_root, cache):
     path.unlink()
     assert adapter.display_png(PROJECT, task) == path
     assert read_png(path)[:2] == ("L", (300, 200))
-    assert [item.name for item in path.parent.iterdir()] == ["7.png"]      # no leftovers
+    assert [item.name for item in path.parent.iterdir()] == [path.name]      # no leftovers
 
 
 def test_the_cache_is_rebuilt_when_the_original_is_newer(adapter, data_root):
@@ -131,22 +146,77 @@ def test_the_cache_is_rebuilt_when_the_original_is_newer(adapter, data_root):
     later = path.stat().st_mtime_ns + 10 * 10 ** 9
     os.utime(original, ns=(later, later))
 
-    assert adapter.display_png(PROJECT, task) == path
-    assert (read_png(path)[2] == 77).all()                         # the new picture, not the old one
+    # (Another file, so another fingerprint, so another name: the path of the picture is asked for again.)
+    rebuilt = adapter.display_png(PROJECT, task)
+    assert (read_png(rebuilt)[2] == 77).all()                       # the new picture, not the old one
 
 
-def test_the_cache_is_kept_when_the_original_is_not_newer(adapter, data_root):
+def test_the_cache_is_kept_while_the_original_is_the_same_file(adapter, data_root):
+    # The name of the display image says which file it was made from (its path, size and modification time), so a
+    # file with that name is current, and the time of the display image itself does not matter: here it is made
+    # older than the original, which the rule before ruling R34 ("made again when the original is newer") did not let
+    # stand.
     task = task_of("img_a.png")
     original = data_root / "tiny" / "images" / "img_a.png"
     path = adapter.display_png(PROJECT, task)
     path.write_bytes(b"cached")                       # a stand-in: if it were made again, it would be a picture
+    earlier = original.stat().st_mtime_ns - 3600 * 10 ** 9
+    os.utime(path, ns=(earlier, earlier))
 
-    moment = 1_700_000_000 * 10 ** 9
-    for original_moment in (moment - 10 ** 9, moment):    # older than the display image, and exactly as old
-        os.utime(path, ns=(moment, moment))
-        os.utime(original, ns=(original_moment, original_moment))
-        assert adapter.display_png(PROJECT, task) == path
-        assert path.read_bytes() == b"cached"             # only an original that is *newer* makes it again
+    assert adapter.display_png(PROJECT, task) == path
+    assert path.read_bytes() == b"cached"
+
+
+def test_a_reused_image_id_pointing_at_another_file_does_not_get_the_old_picture(adapter, data_root):
+    # A restore rewinds the numbering of the database (test_infrastructure_pg_backup.py shows it), and the cache is in a
+    # volume of its own that a restore leaves alone. So an image registered after a restore can get the numbers of one
+    # whose display image is still in the cache: here project 1, image 7, first the file A, then another file B, older
+    # than A's display image. Matched by the numbers and the times, B would be shown A's picture, and the expert would
+    # draw on the X-ray of another patient.
+    a_picture = adapter.display_png(PROJECT, task_of("img_a.png", image_id=7))
+    project = put(data_root, {"other.png": Image.new("L", (300, 200), 77)})       # B: another name, other pixels...
+    other = data_root / "custom" / "images" / "other.png"
+    older = a_picture.stat().st_mtime_ns - 10 * 10 ** 9                            # ...and older than A's picture
+    os.utime(other, ns=(older, older))
+    assert project.project_id == PROJECT.project_id
+
+    b_picture = adapter.display_png(project, task_of("other.png", image_id=7))
+
+    assert (read_png(b_picture)[2] == 77).all()                                     # B's pixels, not A's
+    assert b_picture != a_picture and b_picture.parent == a_picture.parent
+
+
+def test_an_original_replaced_by_an_older_file_is_made_again(adapter, data_root):
+    # A copy that keeps the time of the file it copies (cp -p, rsync -a, a backup put back) can put an older file where
+    # the original was. The file is another one, so its picture is made again, although it is not newer. The picture of
+    # the file that was there before is left in the cache (it is only a cache; see the module docstring of the adapter).
+    task = task_of("img_a.png")
+    original = data_root / "tiny" / "images" / "img_a.png"
+    first = adapter.display_png(PROJECT, task)
+    Image.new("L", (300, 200), 77).save(original)
+    older = original.stat().st_mtime_ns - 3600 * 10 ** 9
+    os.utime(original, ns=(older, older))
+
+    second = adapter.display_png(PROJECT, task)
+
+    assert (read_png(second)[2] == 77).all()
+    assert sorted(item.name for item in first.parent.iterdir()) == sorted([first.name, second.name])
+
+
+def test_the_name_of_a_display_image_holds_no_path_of_this_computer(adapter, data_root, tmp_path):
+    # The fingerprint is made from the file's path *relative to the data folder*, its size and its time, and it is
+    # hashed: the name has the image's number and 16 hexadecimal digits, and nothing of where the data folder is.
+    path = adapter.display_png(PROJECT, task_of("img_a.png", image_id=7))
+
+    assert is_named_for(path, 7)
+    assert str(tmp_path) not in path.name and "img_a" not in path.name
+
+    # So the same data folder in another place (its files copied with their times) gives the very same name: the
+    # place of the folder on this computer is not even part of what is hashed.
+    moved = tmp_path / "moved" / "data"
+    shutil.copytree(data_root, moved)                              # copy2: the modification times are kept
+    elsewhere = CachedDisplayImages(moved, tmp_path / "another-cache")
+    assert elsewhere.display_png(PROJECT, task_of("img_a.png", image_id=7)).name == path.name
 
 
 def test_the_cache_folder_is_made_when_it_is_missing_and_each_project_and_image_has_its_own_file(
@@ -179,7 +249,7 @@ def test_a_failed_write_leaves_no_half_written_file(adapter, cache, monkeypatch)
 def test_a_jpeg_is_shown_as_a_png_with_the_same_pixels(adapter, data_root):
     path = adapter.display_png(PROJECT, task_of("img_c.jpg", image_id=3))
 
-    assert path.name == "3.png"
+    assert is_named_for(path, 3)                       # a .png, whatever the original was
     mode, size, pixels = read_png(path)
     assert (mode, size) == ("RGB", (300, 200))
     with Image.open(data_root / "tiny" / "images" / "img_c.jpg") as source:
@@ -285,7 +355,7 @@ def test_a_picture_with_more_than_8_bits_is_refused_not_shown_wrong(adapter, dat
         adapter.display_png(project, task_of("deep.png", 40, 30))
 
     assert "custom/images/deep.png" in str(error.value)
-    assert not (cache / "1" / "1.png").exists()
+    assert not cache.exists() or list(cache.rglob("*.png")) == []
 
 
 @pytest.mark.parametrize("mode, values", [("I", np.arange(30 * 40, dtype=np.int32)),
@@ -460,7 +530,14 @@ def test_the_adapter_has_every_method_of_its_port():
     assert_has_every_method(DisplayImages, CachedDisplayImages)
 
 
-def test_the_fake_display_images_give_the_path_the_real_ones_use(adapter, cache):
+def test_the_fake_display_images_give_a_path_of_the_layout_the_real_ones_use(adapter, cache):
+    # The same folder and the same kind of name. The fake has no file to take a fingerprint from, so its fingerprint is
+    # a fixed stand-in (FakeDisplayImages.FINGERPRINT): only that part of the name differs.
     fake = FakeDisplayImages(cache)
     task = task_of("img_a.png", image_id=7)
-    assert fake.display_png(PROJECT, task) == adapter.display_png(PROJECT, task)
+
+    faked, real = fake.display_png(PROJECT, task), adapter.display_png(PROJECT, task)
+
+    assert faked.parent == real.parent == cache / "1"
+    assert is_named_for(faked, 7) and is_named_for(real, 7)
+    assert faked.name == f"7-{FakeDisplayImages.FINGERPRINT}.png"

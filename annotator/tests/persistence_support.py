@@ -9,6 +9,7 @@ What is here::
 
     TINY_QUEUE_ORDER, SPLITS     the tiny project's queue order and queue file (``annotator.devdata``)
     seed_tiny(uow)               add the project "tiny": three 300 x 200 images and their three boxes
+                                 (``seed_tiny(uow, "twin")``: the same project under another name)
     seed_plain(uow)              add the project "plain": the same images, no boxes and no queue file
     add_labels(uow, project, *names)   create labels in a project's catalogue, and save it
     count_statements(engine)     the SQL statements an engine sends while a ``with`` block runs
@@ -48,16 +49,20 @@ SPLITS = {"test_expert_priority": ["img_c"], "test": ["img_c", "img_a"], "train"
 WIDTH, HEIGHT = 300, 200          # every image of the tiny project, given as numbers: there are no files
 
 
-def seed_tiny(uow: SqlUnitOfWork) -> Project:
+def seed_tiny(uow: SqlUnitOfWork, name: str = "tiny") -> Project:
     """Add the project ``tiny`` to the open unit of work and return it, numbered. Nothing is committed.
 
     Its images are those of ``annotator.devdata``: ``img_a.png``, ``img_b.png`` and ``img_c.jpg``,
     300 x 200 each, queued img_c first, then img_a, then img_b. Its boxes (x0, y0, x1, y1, the far
     edges not included) are ``img_a_b00`` (50, 50, 100, 100) and ``img_a_b01`` (150, 50, 200, 100)
     on img_a, none on img_b, and ``img_c_b00`` (10, 10, 40, 40) on img_c.
+
+    With another ``name`` it adds the same project under that name, its folder and files named after it
+    (``twin/images``, ``twin/boxes.json``...): a project made from a copy of the same dataset, whose box ids
+    are the very ids of ``tiny``'s boxes.
     """
     project = uow.projects.add(Project.new(
-        "tiny", "tiny/images", "tiny/boxes.json", "tiny/splits.json", TINY_QUEUE_ORDER, SPLITS, NOW))
+        name, f"{name}/images", f"{name}/boxes.json", f"{name}/splits.json", TINY_QUEUE_ORDER, SPLITS, NOW))
     _add_the_images(uow, project)
     # A box's position is its place in the boxes file, which lists img_a's boxes, then img_c's.
     in_file_order = [(key, box) for key in FILES for box in BOXES[key]]

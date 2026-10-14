@@ -444,13 +444,15 @@ class DisplayImages(Protocol):
     """The pictures the iPad draws on: one for each image, made from the original when it is first asked for."""
 
     def display_png(self, project: Project, task: ImageTask) -> Path:
-        """The file of the image's display PNG, made if it is missing or older than the original.
+        """The file of the image's display PNG, made if there is none yet for the original file as it is now.
 
         A canvas on the iPad has a size limit, so the picture is not sent as it is: the display image is
         the original as a PNG, shrunk if it has to be. Its size is
         ``domain.geometry.display_size(task.width, task.height)``: the size stored when the image was
         registered decides, so that the picture, the scale of the masks and the limit on a drawing agree.
-        ``project`` gives the folder of the original and ``task`` the file in it. Raises:
+        ``project`` gives the folder of the original and ``task`` the file in it. A kept picture must be the
+        picture of that very file, not merely of the image's numbers: a restore of the database gives numbers
+        again, so an image can have the numbers that another image had before it. Raises:
 
         * ``ImageFileMissing`` if the original's file is not in the folder any more;
         * ``UnreadableImage`` if it is not a PNG or JPEG that can be read, is cut short, or is too large

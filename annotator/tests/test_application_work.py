@@ -252,7 +252,7 @@ def test_display_png_asks_the_display_images_for_the_picture_of_the_image(work, 
     path = work.display_png("tiny", "img_b")
 
     task = store.task("tiny", "img_b")
-    assert path == display.cache / str(store.project("tiny").project_id) / f"{task.image_id}.png"
+    assert path == display.cache / str(store.project("tiny").project_id) / f"{task.image_id}-{display.FINGERPRINT}.png"
     assert display.calls == [("tiny", "img_b")]
 
 

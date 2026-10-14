@@ -18,6 +18,9 @@ tests read the documents the way a person does and check what can be checked by 
   Compose project and its own settings, so that it cannot touch the real stack;
 * the one command that deletes the database, ``docker compose down -v``, is written only for that smoke project (in
   the documents, the scripts and the Compose file), or as a warning that says "never";
+* the README says when the automatic backups are made (at start and every 24 hours) and what to do at the end of a
+  working day, and wherever it or ``.env.example`` describes backups written to another disk, it says that the disk
+  must be connected before Docker Desktop starts the stack;
 * the expert guide asks the expert for nothing technical: the expert opens the address, and whoever looks after the
   computer starts the stack.
 
@@ -286,6 +289,37 @@ def test_the_readme_warns_never_to_run_down_with_volumes():
     readme = (ANNOTATOR / "README.md").read_text(encoding="utf-8")
 
     assert re.search(r"Never run `docker compose down -v`", readme)
+
+
+# --------------------------------------------------------------------------- the backups: when, and where
+
+
+def test_the_readme_says_the_automatic_backup_comes_at_start_and_every_24_hours_and_what_to_do_each_day():
+    # Ruling R35. The stack is always on (restart: unless-stopped, Docker Desktop at login), so a backup "at every
+    # start" alone could be one in weeks: the server also makes one every 24 hours while it runs. The day ends with a
+    # manual backup and a copy of backups/ to another disk.
+    keeping, backups = readme_section("Keeping it running"), readme_section("Backups and restore")
+
+    for section in (keeping, backups):
+        assert re.search(r"when (it|the server) starts and every 24 hours", section)
+    assert "**Back up now**" in keeping and 'rsync -a backups/ "/Volumes/' in keeping
+    assert "every time the server starts" not in backups            # the table of the kinds of backup said only that
+
+
+def test_backups_on_another_disk_come_with_the_warning_that_the_disk_must_be_connected():
+    # Ruling R37. The backups folder is mounted into the annotator's container: if it is on a disk that is not
+    # connected when Docker Desktop starts the stack, the container cannot be made and the expert cannot work. So the
+    # README and .env.example recommend the Mac's own disk (and a copy with rsync), and wherever they still describe
+    # the other disk, they say it must be connected first. (.env.example is in English and Portuguese, and is only
+    # where the repository root is: not in the Docker image of the tests.)
+    warning = "must be connected before Docker Desktop starts the stack"
+    readme = (ANNOTATOR / "README.md").read_text(encoding="utf-8")
+    assert warning in readme_section("Backups and restore") and "ANNOTATOR_BACKUPS_HOST_DIR" in readme
+
+    example = REPOSITORY / ".env.example"
+    if example.is_file():
+        text = example.read_text(encoding="utf-8")
+        assert warning in text and "precisa estar conectado antes de o Docker Desktop iniciar a pilha" in text
 
 
 def test_the_readmes_tests_section_names_the_docker_runner_and_the_smoke_test():

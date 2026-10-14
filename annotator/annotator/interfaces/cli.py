@@ -92,13 +92,14 @@ What ``serve`` does
 
 By the time ``serve`` runs, ``__main__`` has read the settings, waited for PostgreSQL and built the tables. ``serve``
 then takes the server's lock on the database, makes the automatic backup, makes the web app, prints the banner
-(``banner.py``), and hands the app to uvicorn, the web server, which runs it until the server is stopped
-(``docker compose stop``, or Ctrl+C outside Docker)::
+(``banner.py``), starts the thread of the automatic backups, and hands the app to uvicorn, the web server, which runs
+it until the server is stopped (``docker compose stop``, or Ctrl+C outside Docker)::
 
     take the lock     a second server on the same database, or a restore, finds it taken; it is held until serve ends
     auto backup       one warning in the log if it fails, and the server starts all the same (spec 2.4, step 5);
                       skipped, with one line in the log, while the database holds no project yet
     the banner        with the date of the last backup, or "nenhum"
+    every 24 hours    a thread makes the automatic backup again, by the same rules, for as long as the server runs
     serve             on ``ANNOTATOR_HOST`` and ``ANNOTATOR_PORT``
 
 The lock comes first so that nothing else is done to a database that another server is working on: if it is taken,
@@ -106,19 +107,50 @@ The lock comes first so that nothing else is done to a database that another ser
 say, which is by default ``0.0.0.0``, every address of the container, because Docker forwards the port to the
 container's own address, and port 8765. uvicorn runs the app in this one process, with one worker: the app object is
 handed over, and uvicorn can only start more workers from an import path.
+
+The automatic backup every 24 hours
+-----------------------------------
+
+The stack is always on: ``restart: unless-stopped`` in ``compose.yaml``, and Docker Desktop starts it again at login.
+So the server can run for weeks without a restart, and a backup made only when it starts could leave weeks of the
+expert's work in the database alone (``application/backups.py``, "When the automatic backups are made", says more). So
+``serve`` also starts a thread, ``start_automatic_backups``, that waits ``AUTO_BACKUP_INTERVAL`` (24 hours), calls
+``Backups.auto_backup``, and waits again, until the server stops. It is the very backup of the start, with its rules:
+nothing while the database holds no project, one warning when it fails, and the newest ten automatic backups kept.
+
+* **It waits on an event**, a ``threading.Event``: ``stop.wait(interval)`` sleeps until the interval is over or until
+  somebody sets the event, whichever comes first. ``serve`` sets it when the server stops, and a thread that is waiting
+  ends at once. The interval and the event are arguments, so a test runs the thread with a hundredth of a second and
+  stops it when it likes, instead of waiting for a day.
+* **It cannot take the server down.** ``auto_backup`` never raises, and the thread catches anything that would come out
+  of it all the same: one warning, and it waits for the next day. It is a *daemon* thread, so it never keeps the
+  program alive either: if the server stops in the middle of a backup, the program ends and that backup is not made
+  (its hidden temporary file is swept away by a later backup).
+* **It does not touch the server's lock.** The lock is held on a connection of its own, which belongs to ``serve`` for
+  as long as it runs; the thread only asks for a backup, which reads the database through the program's other
+  connections and through ``pg_dump``. A backup is safe while the server serves: ``pg_dump`` reads one consistent
+  snapshot, and no save waits for it.
 """
 
 import argparse
+import logging
 import sys
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import uvicorn
 from fastapi import FastAPI
 
+from annotator.application.backups import AUTO_BACKUP_INTERVAL, Backups
 from annotator.application.services import Services
 from annotator.interfaces.banner import backup_time_text, print_banner
 from annotator.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+# The name of the thread of the automatic backups, as Python lists the threads of the program.
+AUTOMATIC_BACKUPS = "automatic backups"
 
 
 @dataclass(frozen=True)
@@ -152,10 +184,10 @@ def build_parser() -> argparse.ArgumentParser:
         "serve",
         help="start the server (the command the image runs)",
         description="Wait for the database, build its tables the first time, take the server's lock, make an "
-                    "automatic backup (not while the database holds no project yet), print the banner (the iPad's "
-                    "address and its QR code, the admin screen, the projects, the last backup), and serve the iPad "
-                    "and the admin screen on port 8765 until the server is stopped. The settings come from the "
-                    "environment (.env, through Docker Compose).",
+                    "automatic backup, and another every 24 hours while it runs (none while the database holds no "
+                    "project yet), print the banner (the iPad's address and its QR code, the admin screen, the "
+                    "projects, the last backup), and serve the iPad and the admin screen on port 8765 until the "
+                    "server is stopped. The settings come from the environment (.env, through Docker Compose).",
     )
     serve_command.set_defaults(handler=serve)
 
@@ -194,13 +226,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def serve(args: argparse.Namespace, runtime: Runtime, *, run: Callable[..., None] = uvicorn.run) -> int:
+def serve(args: argparse.Namespace, runtime: Runtime, *, run: Callable[..., None] = uvicorn.run,
+          backup_interval: float = AUTO_BACKUP_INTERVAL) -> int:
     """The ``serve`` command: hold the server's lock, make the automatic backup, print the banner, and run the web server.
 
     ``run`` is the web server, uvicorn's ``run``; a test hands in one that only notes its call down. The lock is held
     for the whole life of the server (the ``with`` ends when the server stops, by Ctrl+C or by an error), and the
     banner is printed before the server runs, so that it is in the log as soon as the server answers. If the lock is
     taken, nothing else is done: one line on stderr and status 2.
+
+    Just before the server runs, the thread of the automatic backups starts (``start_automatic_backups``): it makes the
+    automatic backup again every ``backup_interval`` seconds (24 hours; a test gives less), and ``serve`` does not wait
+    for it. When the server stops, however it stops, its event is set and the thread ends.
     """
     settings = runtime.settings
     backups = runtime.services.backups
@@ -213,14 +250,49 @@ def serve(args: argparse.Namespace, runtime: Runtime, *, run: Callable[..., None
         app = runtime.make_app()
         print_banner(public_url=settings.public_url, port=settings.port, projects=runtime.services.work.projects(),
                      last_backup=backup_time_text(backups.last_backup()))
+        stop_backups = threading.Event()
+        start_automatic_backups(backups, stop_backups, interval=backup_interval)
         try:
             # "warning": the log is for the banner. Problems (an error in a request, a port that is taken) are still
             # printed; a line for every request is not.
             run(app, host=settings.host, port=settings.port, log_level="warning")
         except KeyboardInterrupt:       # Ctrl+C outside Docker: uvicorn finishes the requests under way, then this
             pass
+        finally:
+            stop_backups.set()          # the thread of the automatic backups ends with the server
     print("Stopped.")
     return 0
+
+
+def start_automatic_backups(backups: Backups, stop: threading.Event, *,
+                            interval: float = AUTO_BACKUP_INTERVAL) -> threading.Thread:
+    """Start the thread that makes the automatic backup every ``interval`` seconds until ``stop`` is set; return it.
+
+    ``backups`` is the use case (``Backups``; anything with an ``auto_backup()`` will do, as in the tests), ``stop`` the
+    event that ends the thread, and ``interval`` the wait before each backup: ``AUTO_BACKUP_INTERVAL``, 24 hours, unless
+    a test says otherwise. The first backup comes one interval after the start, since ``serve`` has just made one. The
+    thread is a daemon (it never keeps the program alive) and is named ``AUTOMATIC_BACKUPS``. See "The automatic backup
+    every 24 hours" in the module docstring.
+    """
+    thread = threading.Thread(target=_back_up_until_stopped, args=(backups, stop, interval), name=AUTOMATIC_BACKUPS,
+                              daemon=True)
+    thread.start()
+    return thread
+
+
+def _back_up_until_stopped(backups: Backups, stop: threading.Event, interval: float) -> None:
+    """The life of the thread: wait ``interval`` seconds, make the automatic backup, and again, until ``stop`` is set.
+
+    ``stop.wait(interval)`` answers ``True`` as soon as the event is set (the server is stopping: the thread ends) and
+    ``False`` when the interval is over (time for a backup). ``auto_backup`` turns every failure into one warning; if
+    anything comes out of it all the same, it is one warning here too, and the thread waits for the next one.
+    """
+    while not stop.wait(interval):
+        try:
+            backups.auto_backup()
+        except Exception as error:          # never: auto_backup does not raise. The thread must outlive it if it does.
+            logger.warning("the automatic backup failed, and the server goes on without it (%s: %s)",
+                           type(error).__name__, " ".join(str(error).split()))
 
 
 def export(args: argparse.Namespace, runtime: Runtime) -> int:

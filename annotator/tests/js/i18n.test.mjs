@@ -54,6 +54,15 @@ test("the instructions have the text about the lesion boundary, still to be agre
   assert.ok(STRINGS.en["instructions.boundary"]);
 });
 
+test("the help of the backups says when the automatic ones are made and what to do each day, in both languages", () => {
+  // Ruling R35: the stack is always on, so the server backs up when it starts and every 24 hours while it runs; the
+  // working day ends with "Back up now" and a copy of the backups/ folder to another disk.
+  assert.match(STRINGS.pt["admin.backups.help"], /quando inicia e a cada 24 horas/);
+  assert.match(STRINGS.en["admin.backups.help"], /when it starts and every 24 hours/);
+  assert.ok(STRINGS.pt["admin.backups.help"].includes(`“${STRINGS.pt["admin.backups.button"]}”`));
+  assert.ok(STRINGS.en["admin.backups.help"].includes(`“${STRINGS.en["admin.backups.button"]}”`));
+});
+
 // --------------------------------------------------------------------------- t()
 
 test("t fills in both values of progress.images, in both languages", () => {

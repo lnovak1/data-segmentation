@@ -20,8 +20,9 @@ What is here::
                                     the domain's own rules (``domain.queue``, ``ImageTask.box_states``)
     FakeDataFolder(images, json_files, problems, scan_problems)
                                     the data root, as dictionaries a test can change between two calls
-    FakeDisplayImages(cache)        the display images (``DisplayImages``): makes no picture, answers with the
-                                    path the real one would use, and can be told to fail for an image
+    FakeDisplayImages(cache)        the display images (``DisplayImages``): makes no picture, answers with a
+                                    path of the real one's layout (a stand-in for the fingerprint of the
+                                    original), and can be told to fail for an image
     FixedClock(now)                 says the same moment until the test moves it (``advance(seconds)``)
     FakeExportReader(snapshots)     the export's reader (``ExportReader``): answers with the snapshot a test gave
                                     it for the project, and notes what it was asked
@@ -111,6 +112,7 @@ from annotator.domain.images import ImageTask
 from annotator.domain.labels import LabelCatalog
 from annotator.domain.projects import Project
 from annotator.domain.queue import QueueEntry, QueuePosition, work_queue
+from annotator.infrastructure.display_images import FINGERPRINT_DIGITS
 from annotator.infrastructure.png_codec import encode_mask_png
 
 from domain_support import BOXES, FILES, NOW, FakeRepository
@@ -565,13 +567,19 @@ class FakeDisplayImages:
     """The display images, without pictures (port: ``DisplayImages``).
 
     A use case that asks for the picture of an image gets what the real adapter would give, a ``Path``, and
-    nothing is made or opened: the path is ``<cache>/<project_id>/<image_id>.png`` (plan decision 8), so a test
-    can check which image was asked for, and the layout is written down in one more place that a test pins.
+    nothing is made or opened. The path has the real adapter's layout,
+    ``<cache>/<project_id>/<image_id>-<fingerprint>.png``, so a test can check which image was asked for, and the
+    layout is written down in one more place that a test pins. The real fingerprint is taken from the original file
+    (its path, size and modification time: ``infrastructure/display_images.py``); the fake has no file, so its
+    fingerprint is ``FINGERPRINT``, a fixed stand-in of the same length.
 
     * ``calls``: ``(project name, image key)`` of each request, in order, the failed ones too;
     * ``problems``: ``(project name, image key)`` -> the error to raise for that image (``ImageFileMissing``,
       ``UnreadableImage`` or ``UnsupportedImage``), as the real adapter raises them.
     """
+
+    # The fingerprint in every path the fake answers with: as long as a real one, and plainly not a real one.
+    FINGERPRINT = "0" * FINGERPRINT_DIGITS
 
     def __init__(self, cache: Path = Path("cache")):
         self.cache = Path(cache)
@@ -582,7 +590,7 @@ class FakeDisplayImages:
         self.calls.append((project.name, task.key))
         if (project.name, task.key) in self.problems:
             raise self.problems[(project.name, task.key)]
-        return self.cache / str(project.project_id) / f"{task.image_id}.png"
+        return self.cache / str(project.project_id) / f"{task.image_id}-{self.FINGERPRINT}.png"
 
 
 class FixedClock:

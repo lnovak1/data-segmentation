@@ -44,7 +44,10 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
 
    - `POSTGRES_PASSWORD`: the password of the database user. Any text; nobody types it. Set it
      before the first start: the database is made with it, and keeps it, so changing it later
-     gives "password authentication failed".
+     gives "password authentication failed". (If the stack was started once with the example's
+     `change-me` password, the database has that one: give it the new one too, with
+     `docker compose exec db psql -U annotator -d annotator -c '\password annotator'`, which asks
+     for it twice, and then put the same in `.env`.)
    - `ANNOTATOR_PASSCODE`: the expert's passcode, typed on the iPad. Six digits or more, so that
      guessing it takes days.
    - `ANNOTATOR_ADMIN_PASSCODE`: the admin's passcode, for the admin screen. At least 8
@@ -61,7 +64,10 @@ Python 3.12 or newer is required. (`[dev]` adds the test tools.)
    `.env` is never committed. Compose refuses to start without the first three, and names the one
    that is missing. The server checks the passcodes when it starts: if one breaks a rule, it stops
    with a one-line message in its log (step 3), and Docker keeps trying again until `.env` is
-   fixed and `docker compose up -d` is run again.
+   fixed and `docker compose up -d` is run again. The values of the first three in `.env.example`
+   all start with `change-me`: they are only examples, and public, since `.env.example` is
+   committed. The server refuses any of the three that still starts with `change-me` (in capitals
+   too), so a `.env` copied and not filled in stops it, with a line that names the setting.
 
 2. **Start the stack:**
 
@@ -152,8 +158,8 @@ Good to know:
 - **New pictures in a project's folder** are seen after **Refresh**, on the admin screen.
 - **To stop the annotator:** `docker compose stop`; `docker compose up -d` starts it again. Never
   add `-v` to `docker compose down`: it deletes the database (see "Backups and restore").
-- **Keeping it running** (Docker Desktop at login, the Mac awake, the backups on another disk) is
-  the next section.
+- **Keeping it running** (Docker Desktop at login, the Mac awake, a backup at the end of each day,
+  copied to another disk) is the next section.
 
 ## Keeping it running
 
@@ -169,15 +175,20 @@ work, and what to do about each, once:
   save fails with "Sem conexão com o servidor" (the drawing stays on the iPad, and saving again
   works once the Mac is awake). Keep it plugged in, and keep it awake with `caffeinate -i`, left
   running in a Terminal window until Ctrl+C.
-- **Copy `./backups` to another disk, regularly.** The folder is on the same disk as Docker's data,
-  and a disk that fails takes both. For example, after each working day:
+- **At the end of each working day, back up and copy `./backups` to another disk.** The server
+  makes an automatic backup when it starts and every 24 hours while it runs, so the newest one can
+  be almost a day old. At the end of a working day press **Back up now** on the admin screen (or
+  run `docker compose exec annotator python -m annotator backup`), then copy `./backups` to another
+  disk: the folder is on the same disk as Docker's data, and a disk that fails takes both. For
+  example:
 
   ```bash
   rsync -a backups/ "/Volumes/<another disk>/annotator-backups/"
   ```
 
-  ("Backups and restore" says more, including how to make the server write to another disk by
-  itself.)
+  Keep `./backups` itself on the Mac's own disk, where it is unless `.env` says otherwise, and copy
+  it like this: a backups folder on another disk would have to be connected whenever Docker Desktop
+  starts the stack ("Backups and restore" says more).
 - **Never run `docker compose down -v`.** It deletes the database. "Backups and restore" says what
   to do if it happens anyway.
 
@@ -267,7 +278,7 @@ docker compose start annotator
 
 | Command | What it does |
 |---|---|
-| `serve` | wait for the database, build its tables the first time, take the server's lock, make an automatic backup (not while the database holds no project yet), print the banner, and serve on port 8765 |
+| `serve` | wait for the database, build its tables the first time, take the server's lock, make an automatic backup, and another every 24 hours while it runs (none while the database holds no project yet), print the banner, and serve on port 8765 |
 | `export PROJECT [--include-unfinished]` | write the project's COCO file into `exports/PROJECT/` and print its path |
 | `backup` | back the database up into `backups/` and print the file's path |
 | `restore FILE [--yes]` | put a backup back in place of the database, after a backup of what is there (it asks you to type `RESTORE`, unless `--yes`); the server must be stopped |
@@ -410,7 +421,7 @@ backups in `./backups` are still there: see "After `down -v`" below.
 
 | Kind | File | Made | Kept |
 |---|---|---|---|
-| automatic | `auto-<YYYYmmdd-HHMMSS>Z.dump` | every time the server starts, unless the database holds no project yet | the newest 10 |
+| automatic | `auto-<YYYYmmdd-HHMMSS>Z.dump` | when the server starts and every 24 hours while it runs, unless the database holds no project yet | the newest 10 |
 | manual | `manual-<YYYYmmdd-HHMMSS>Z.dump` | by **Back up now** on the admin screen, or by the `backup` command | always |
 | before a restore | `pre-restore-<YYYYmmdd-HHMMSS>Z.dump` | by `restore`, just before it changes anything | always |
 
@@ -425,6 +436,9 @@ hidden temporary name and given its own name when it is complete.
   on a server that has been running, means the automatic backups are not working: the line above
   the banner says why (the backup failed, with the reason; or the database holds no project yet,
   see "After `down -v`"). A failed automatic backup never stops the server, but nothing was saved.
+  The banner is printed when the server starts. While it runs, the **Backups** card of the admin
+  screen shows the newest backups (an automatic one is never more than a day old while all is
+  well), and each automatic backup that fails, or is skipped, is one line in the same log.
 - **Back up now.** On the admin screen (`http://localhost:8765/admin/`), under the projects, press
   **Back up now**. The card lists the backups, newest first, with their kind, time and size. Or, from
   a terminal, the command prints the path of the file:
@@ -433,11 +447,17 @@ hidden temporary name and given its own name when it is complete.
   docker compose exec annotator python -m annotator backup
   ```
 
-- **Copy `backups/` to another disk**, for example after each working day: the folder is on the
-  same disk as Docker's data, and a disk that fails takes both. (The server can also write straight
-  to another disk: put that folder in `.env` as `ANNOTATOR_BACKUPS_HOST_DIR`, and run
-  `docker compose up -d` again.) The backups hold the expert's masks, which are derived from
-  patients: keep them private (`backups/` and `*.dump` are not committed: `.gitignore`).
+- **At the end of each working day, back up and copy `backups/` to another disk.** The server makes
+  an automatic backup when it starts and every 24 hours while it runs, so the newest one can be
+  almost a day old: press **Back up now** (or run the `backup` command), then copy the folder, with
+  the `rsync` line of "Keeping it running". The folder is on the same disk as Docker's data, and a disk
+  that fails takes both. Keep the folder itself where it is, on the Mac's own disk (the default
+  `./backups`), and let `rsync` make the copy. (The server can also write straight to another disk:
+  put a folder of it in `.env` as `ANNOTATOR_BACKUPS_HOST_DIR`, and run `docker compose up -d`
+  again. But then that disk must be connected before Docker Desktop starts the stack, or the
+  annotator will not start: the folder is part of its container.) The backups hold the expert's
+  masks, which are derived from patients: keep them private (`backups/` and `*.dump` are not
+  committed: `.gitignore`).
 - On Linux, if a backup fails with `Permission denied`, the `backups` folder belongs to root (Docker
   makes a folder that does not exist, as root): `mkdir backups` and `sudo chown 1000 backups`. On a
   Mac with Docker Desktop this does not happen.
@@ -486,13 +506,14 @@ once (it makes an empty database and starts the server), then stop the server an
 backup as above.
 
 **The empty stack does not push the good backups out.** While the database holds **no project at
-all** (archived projects count), the server **skips its automatic backup**: nothing is dumped and
-nothing is deleted, so starting the empty stack once, ten times, or in a crash loop leaves every
-automatic backup you have. The log says `the automatic backup was skipped because the database holds
-no project yet`, and the banner shows the date of the newest backup that exists. Manual backups, and
-the `pre-restore-` backup of a restore, are always made. **Restore before you create a project
-again:** with a project in it the database is no longer empty, the automatic backups start again,
-and after ten starts they would replace the good ones. If in doubt, copy `backups/` somewhere first.
+all** (archived projects count), the server **skips its automatic backups**, at start and every 24
+hours: nothing is dumped and nothing is deleted, so starting the empty stack once, ten times, or in
+a crash loop, or leaving it running for days, leaves every automatic backup you have. The log says
+`the automatic backup was skipped because the database holds no project yet`, and the banner shows
+the date of the newest backup that exists. Manual backups, and the `pre-restore-` backup of a
+restore, are always made. **Restore before you create a project again:** with a project in it the
+database is no longer empty, the automatic backups start again, and after ten of them (ten starts,
+or ten days) they would replace the good ones. If in doubt, copy `backups/` somewhere first.
 
 ## Run the tests
 
