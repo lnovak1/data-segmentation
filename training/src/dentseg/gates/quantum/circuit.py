@@ -54,7 +54,7 @@ class QuantumGate(Gate):
     def _circuit(self, angles: torch.Tensor) -> torch.Tensor:
         n = self.n_qubits
         cdtype = torch.complex128 if angles.dtype == torch.float64 else torch.complex64
-        phi = self.phi.to(angles.dtype)
+        phi = self.phi.to(device=angles.device, dtype=angles.dtype)
         psi = zero_state(angles.shape[0], n, dtype=cdtype, device=angles.device)
         for k in range(n):
             psi = apply_ry(psi, k, angles[:, k], n)

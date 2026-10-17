@@ -94,12 +94,18 @@ class FourierGate(Gate):
         self.n_inputs = round(math.log(coefficients.numel()) / math.log(3))
         if 3 ** self.n_inputs != coefficients.numel():
             raise ValueError(f"{coefficients.numel()} coefficients is not a power of 3")
-        self.register_buffer("coefficients", coefficients)
+        # float32 buffer (moves with the module, also to Apple MPS, which has no float64) plus an
+        # exact float64 copy for float64 inputs (verification and fitting).
+        self.register_buffer("coefficients", coefficients.float())
+        self.coefficients64 = coefficients
 
     def forward(self, angles: torch.Tensor) -> torch.Tensor:
-        dtype = torch.float64 if angles.dtype == torch.float64 else torch.float32
-        w = self.coefficients.to(device=angles.device, dtype=dtype)
-        return (fourier_features(angles.to(dtype)) @ w).clamp(-1.0, 1.0)
+        if angles.dtype == torch.float64:
+            w = self.coefficients64.to(angles.device)
+        else:
+            w = self.coefficients.to(device=angles.device)
+            angles = angles.float()
+        return (fourier_features(angles) @ w).clamp(-1.0, 1.0)
 
 
 def save_coefficients(path: Path, coeffs: torch.Tensor, meta: dict) -> None:
