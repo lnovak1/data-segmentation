@@ -86,6 +86,28 @@ class GatedCelo2(Celo2):
         self._last_s[ctx.param] = s.detach()
         return restore_rms(step * s)
 
+    def accumulate_hypergradient(self, next_grads: dict, lr: float) -> float:
+        """Add ∂L(θ_{t+1})/∂φ of the last recorded step to the gate's ``.grad``; return the summed surrogate.
+
+        ``next_grads`` maps each parameter to its gradient at θ_{t+1} (PyTorch layout); ``lr`` is
+        the learning rate the recorded step was taken with. Recomputes the gated step one tensor
+        at a time with gradients enabled, so autograd memory is bounded by the largest tensor.
+        """
+        from dentseg.gates.pretrain import surrogate_hyperloss
+        from dentseg.optimizers.celo2 import to_jax_layout
+
+        total = 0.0
+        with torch.enable_grad():
+            for p, (angles, step) in self.records.items():
+                grad = next_grads.get(p)
+                if grad is None:
+                    continue
+                j = surrogate_hyperloss(self.gate, angles, step, to_jax_layout(grad).to(step.dtype), lr)
+                j.backward()
+                total += float(j.detach())
+        self.records = {}
+        return total
+
     # ------------------------------------------------------------------ optional protocol
     def stats(self) -> dict[str, float]:
         """Gate statistics since the previous call (then reset)."""
