@@ -30,3 +30,17 @@ def test_flatness_for_run_writes_json(trained_run, synthetic_dataset):
     out = flatness_for_run(trained_run, synthetic_dataset, torch.device("cpu"), n_probes=2, n_batches=1)
     saved = json.loads((trained_run / "flatness.json").read_text())
     assert saved == out and set(saved) == {"trace_mean", "trace_sem", "n_probes", "batches"}
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs Apple MPS")
+def test_mps_model_falls_back_to_cpu():
+    """MPS's max_pool2d has no double backward; the estimator must still work (on a CPU copy)."""
+    import segmentation_models_pytorch as smp
+
+    from dentseg.losses import DiceBCELoss
+
+    torch.manual_seed(0)
+    model = smp.Unet("resnet18", encoder_weights=None, classes=1).to("mps")
+    batch = [{"image": torch.randn(2, 3, 64, 64), "mask": (torch.rand(2, 1, 64, 64) > 0.9).float()}]
+    mean, _ = hutchinson_trace(model, DiceBCELoss(), batch, n_probes=1)
+    assert torch.isfinite(torch.tensor(mean)) and next(model.parameters()).device.type == "mps"

@@ -13,6 +13,9 @@ ever formed). We average over ``n_probes`` probes and over a few fixed training 
 (the trace is linear, so averaging per-batch traces equals the trace of the averaged
 loss) and report the mean and its standard error.
 
+Apple's MPS backend implements max-pooling without a second derivative, so a model on MPS
+is probed on a CPU copy (CUDA and CPU support double back-propagation natively).
+
 The model is put in ``eval()`` mode, so BatchNorm uses its running statistics: the Hessian
 is that of the function the model actually computes at test time, and the probe does not
 change the stored statistics. This number is a diagnostic only (spec 2026-10-17 §8); no
@@ -20,6 +23,7 @@ claim in the article rests on it alone.
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 from pathlib import Path
@@ -36,6 +40,8 @@ from dentseg.model import build_model
 def hutchinson_trace(model: torch.nn.Module, loss_fn, batches: list[dict], n_probes: int = 20,
                      seed: int = 0) -> tuple[float, float]:
     """Mean and standard error of ``vᵀHv`` over ``n_probes`` Rademacher probes (and the batches)."""
+    if next(model.parameters()).device.type == "mps":
+        model = copy.deepcopy(model).cpu()
     model.eval()
     params = [p for p in model.parameters() if p.requires_grad]
     device = params[0].device
