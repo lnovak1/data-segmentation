@@ -15,10 +15,27 @@ dependencies = [
     "imagehash>=4.3",
     "opencv-python-headless>=4.10,<5",
     "pyyaml>=6",
+    "segmentation-models-pytorch>=0.5,<0.6",
+    "msgpack>=1.1",
+    "huggingface_hub>=0.25",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+    "tensorboard>=2.17",
+    "pycocotools>=2.0.8",
+    "certifi",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# Test-only: the official JAX/Optax Celo2, used to prove our PyTorch port is equivalent.
+jaxref = [
+    "jax==0.11.2",
+    "jaxlib==0.11.2",
+    "flax==0.12.10",
+    "dm-haiku==0.0.17",
+    "optax==0.2.8",
+    "celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -26,3 +43,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+filterwarnings = ["ignore::DeprecationWarning:pycocotools.*"]
+markers = [
+    "jaxref: needs the jaxref extra (official JAX Celo2)",
+    "network: needs internet access",
+]
