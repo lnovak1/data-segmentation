@@ -1,0 +1,10 @@
+# Celo2 learned optimizer (dentseg/optimizers/celo2.py) with the official pinned weights.
+# lr is swept by the study; weight_decay is fixed at 0.1 for every arm (spec 2026-10-17 §8).
+# orthogonalize: Newton–Schulz on (Celo2, not Celo2-base). adam_*: the branch for 1-D params.
+name: celo2
+arm: celo2
+lr: 1.0e-4
+weight_decay: 0.1
+orthogonalize: true
+adam_betas: [0.9, 0.95]
+adam_eps: 1.0e-8
