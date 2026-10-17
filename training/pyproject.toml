@@ -36,6 +36,8 @@ jaxref = [
     "optax==0.2.8",
     "celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313",
 ]
+# The quantum gate on IBM hardware (gates/quantum/ibm.py) and its Qiskit-based tests.
+ibm = ["qiskit==2.6.0", "qiskit-ibm-runtime==0.50.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -47,4 +49,5 @@ filterwarnings = ["ignore::DeprecationWarning:pycocotools.*"]
 markers = [
     "jaxref: needs the jaxref extra (official JAX Celo2)",
     "network: needs internet access",
+    "ibm: needs the ibm extra (Qiskit), but never the network",
 ]
