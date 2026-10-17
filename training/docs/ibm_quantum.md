@@ -52,8 +52,16 @@ O resultado vai para `results/quantum_hw/celo2_q2-dryrun/`.
 training/.venv/bin/python training/scripts/run_ibm_gate.py --arm celo2_q2
 ```
 
-O script mostra o backend e quantas execuções vai gastar, e **só envia depois que você
-digitar `yes`**. Repita para `--arm celo2_q3`. No Open Plan a fila pode levar horas; o screen
+Rode **dentro do `tmux`**. O script mostra o backend e quantas execuções vai gastar, e
+**só envia depois que você digitar `yes`**. Se a conexão cair depois do envio, **não** rode de
+novo: o script recusa, para não gastar minutos duas vezes. Recolha o mesmo job com o id que
+ficou em `results/quantum_hw/<arm>/job.json`:
+
+```bash
+training/.venv/bin/python training/scripts/run_ibm_gate.py --arm celo2_q2 --job-id <id>
+```
+
+ Repita para `--arm celo2_q3`. No Open Plan a fila pode levar horas; o screen
 na GPU pode rodar enquanto isso.
 
 Os resultados ficam em `results/quantum_hw/<arm>/`:

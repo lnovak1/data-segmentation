@@ -19,7 +19,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from dentseg.sweep_run import finish_final_run, run_job
+from dentseg.sweep_run import check_hardware_provenance, expert_check, finish_final_run, job_config, run_job
 from dentseg.sweep_select import (ARMS, GATE_ARMS, HW_ARM, BudgetPlan, calib_jobs, final_jobs, plan_budget,
                                   qibm_source, replan, run_dir_for, screen_jobs)
 
@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--data", type=Path, default=Path("data/cariesxrays"))
     parser.add_argument("--pretrain-hours", type=float, default=6.0)
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="extra config overrides")
+    parser.add_argument("--no-expert", action="store_true",
+                        help="final stage without the expert COCO export (box labels only) — deliberate choice")
     args = parser.parse_args(argv)
     common = dict(runs_dir=args.runs, results_dir=args.results, data_root=args.data, extra=args.set)
 
@@ -89,13 +91,21 @@ def main(argv: list[str] | None = None) -> None:
         plan = load_plan(args.results)
         rows = read_index(args.results)
         source = qibm_source(rows, plan)
-        hw = args.results / "quantum_hw" / source / "fourier_hw.json"
+        check_hardware_provenance(args.results, source)
         jobs = final_jobs(plan, rows)
-        if not hw.exists():
-            raise SystemExit(f"{hw} is missing: run `run_ibm_gate.py --arm {source}` before the final stage")
+        n_expert = expert_check(job_config(jobs[0], args.runs, args.results, args.data, extra=args.set), args.data,
+                                allow_missing=args.no_expert)
+        print(f"final stage: {len(jobs)} runs, seed by seed; expert-annotated test images: {n_expert}; "
+              f"celo2_qibm uses the hardware gate of {source}")
         for job in jobs:
+            if job.seed >= plan.final_seeds or (job.arm == "celo2_q3" and plan.drop_q3):
+                continue  # cut by a replan during this stage
             run_dir = run_job(job, qibm_source=source if job.arm == HW_ARM else None, **common)
             finish_final_run(run_dir, args.data)
+            new_plan = replan(plan, read_index(args.results), args.pretrain_hours)
+            if new_plan.cuts != plan.cuts:
+                log_budget(args.results, "replan during final", new_plan)
+            plan = new_plan
     elif args.command == "status":
         rows = read_index(args.results)
         used = sum(float(r["total_seconds"]) for r in rows) / 3600

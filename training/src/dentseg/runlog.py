@@ -120,10 +120,14 @@ class RunLogger:
         append_csv(self.run_dir / "optimizer_stats.csv", self._stats_columns, {"step": step, **stats})
 
     def finish(self, summary: dict) -> None:
-        """Write ``DONE.json`` and append the run's row to ``results/index.csv``."""
+        """Append the run's row to ``results/index.csv``, then write ``DONE.json``.
+
+        In that order: a crash in between leaves a run without ``DONE.json``, which the sweep
+        simply re-runs (a duplicate index row is resolved by keeping the last one), instead of a
+        finished run that the index never sees.
+        """
         if self._tb is not None:
             self._tb.close()
-        (self.run_dir / "DONE.json").write_text(json.dumps(summary, indent=1))
         optim = self.cfg["optim"]
         results_dir = Path(self.cfg.get("output", {}).get("results_dir", "results"))
         append_csv(results_dir / "index.csv", INDEX_COLUMNS, dict(
@@ -131,3 +135,4 @@ class RunLogger:
             weight_decay=optim["weight_decay"], seed=self.cfg["train"]["seed"], epochs=summary["epochs"],
             best_epoch=summary["best_epoch"], best_val_dice=summary["best_val_dice"],
             final_val_dice=summary["final_val_dice"], total_seconds=summary["total_seconds"]))
+        (self.run_dir / "DONE.json").write_text(json.dumps(summary, indent=1))

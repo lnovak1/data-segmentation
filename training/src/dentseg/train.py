@@ -7,8 +7,10 @@ arms is, by construction, the update rule and nothing else.
 
 One run:
 
-1. Seed Python, NumPy and PyTorch; disable cuDNN autotuning (``benchmark = False``) so runs
-   are repeatable.
+1. Seed Python, NumPy and PyTorch and disable cuDNN autotuning (``benchmark = False``). This
+   fixes data order, crops and initialisation per seed; it does **not** make CUDA runs
+   bit-identical (non-deterministic GPU kernels are allowed for speed), so repeated runs of a
+   seed agree closely but not exactly.
 2. Load the patient-disjoint splits through :func:`dentseg.data.splits.load_splits`, which
    re-checks that no patient group crosses splits.
 3. Train on random crops (:class:`~dentseg.data.dataset.CariesTrainDataset`) with Dice + BCE,
@@ -22,6 +24,9 @@ One run:
 Optional optimizer protocol (looked up with ``getattr``): ``provenance()`` is stored in
 ``env.json``; ``stats()`` is logged every 50 steps; ``save_snapshot(run_dir, fraction)`` is
 called after the first step and at 25, 50, 75 and 100 % of training.
+
+A run whose loss becomes NaN or infinite stops at once (``DONE.json`` says ``"diverged":
+true``) instead of spending its remaining budget; its best checkpoint, if any, is kept.
 """
 from __future__ import annotations
 
@@ -141,8 +146,11 @@ def train(cfg: dict, run_dir: Path, stage: str) -> dict:
     best = {"dice": -1.0, "epoch": -1}
     final_dice = float("nan")
     step = 0
+    diverged = False
     model.train()
     for epoch in range(epochs):
+        if diverged:
+            break
         t_epoch = time.perf_counter()
         train_losses, n_images = [], 0
         for batch in train_loader:
@@ -151,6 +159,10 @@ def train(cfg: dict, run_dir: Path, stage: str) -> dict:
             t0 = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)
             loss = loss_fn(model(images), masks)
+            if not torch.isfinite(loss):
+                step += 1
+                diverged = True
+                break
             loss.backward()
             _sync(device)
             t1 = time.perf_counter()
@@ -176,6 +188,8 @@ def train(cfg: dict, run_dir: Path, stage: str) -> dict:
             train_losses.append(loss.item())
             n_images += images.shape[0]
 
+        if diverged:
+            break
         val_loss, counts = validate(model, val_loader, loss_fn, device, tcfg.get("threshold", 0.5))
         final_dice = dice(counts)
         seconds = time.perf_counter() - t_epoch
@@ -190,7 +204,8 @@ def train(cfg: dict, run_dir: Path, stage: str) -> dict:
                            Path(run_dir) / "best.pt")
 
     summary = {"epochs": epochs, "best_epoch": best["epoch"], "best_val_dice": best["dice"],
-               "final_val_dice": final_dice, "total_seconds": time.perf_counter() - t_start, "steps": step}
+               "final_val_dice": final_dice, "total_seconds": time.perf_counter() - t_start, "steps": step,
+               "diverged": diverged}
     logger.finish(summary)
     return summary
 

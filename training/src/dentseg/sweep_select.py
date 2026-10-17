@@ -162,17 +162,22 @@ def qibm_source(index_rows: list[dict], plan: BudgetPlan) -> str:
 
 
 def final_jobs(plan: BudgetPlan, index_rows: list[dict]) -> list[Job]:
-    """Each active arm at its best screen lr × seeds, plus ``celo2_qibm`` at its source arm's lr."""
-    jobs, best = [], {}
+    """Final jobs, **seed by seed**: every arm's seed 0, then every arm's seed 1, and so on.
+
+    Each arm runs at its best screen lr; ``celo2_qibm`` at its source arm's lr. Running seed by
+    seed (``celo2_q3``, the first arm to be cut, last within each seed) means that if time runs
+    out, every arm has the same seeds and the protected arms are never the ones left without
+    runs — so the paired tests keep their pairs.
+    """
+    best = {}
     for arm in _active_arms(plan.drop_q3):
         lr = _screen_best(index_rows, arm)
         if lr is None:
             raise RuntimeError(f"no screen results for {arm}")
         best[arm] = lr
-        jobs += [Job("final", arm, lr, s, plan.epochs) for s in range(plan.final_seeds)]
-    lr = best[qibm_source(index_rows, plan)]
-    jobs += [Job("final", HW_ARM, lr, s, plan.epochs) for s in range(plan.final_seeds)]
-    return jobs
+    best[HW_ARM] = best[qibm_source(index_rows, plan)]
+    order = [a for a in ("adamw", "celo2", "celo2_q2", "celo2_mlp", HW_ARM, "celo2_q3") if a in best]
+    return [Job("final", arm, best[arm], seed, plan.epochs) for seed in range(plan.final_seeds) for arm in order]
 
 
 def replan(plan: BudgetPlan, finished_rows: list[dict], pretrain_hours: float,
@@ -181,7 +186,7 @@ def replan(plan: BudgetPlan, finished_rows: list[dict], pretrain_hours: float,
     measured = dict(plan.epoch_seconds)
     for arm in ARMS:
         per_epoch = [float(r["total_seconds"]) / max(1, int(r["epochs"])) for r in finished_rows
-                     if r["optimizer"] == arm and r.get("stage") != "calib"]
+                     if r["optimizer"] == arm and r.get("stage") in ("screen", "final")]
         if per_epoch:
             measured[arm] = median(per_epoch)
     n_cuts = len(plan.cuts)

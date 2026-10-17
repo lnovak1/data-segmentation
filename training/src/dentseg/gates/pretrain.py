@@ -142,8 +142,16 @@ def pretrain_gate(gate_cfg: dict, data_dir: Path, out_dir: Path, *, split: str =
     settings = {"split": split, "episodes": episodes, "steps": steps, "crop": crop, "long_side": long_side,
                 "batch_size": batch_size, "lr": lr, "weight_decay": weight_decay, "meta_lr": meta_lr,
                 "encoder_weights": encoder_weights, "method": "one-step hypergradient (Baydin et al. 2018)"}
-    (out_dir / "config.yaml").write_text(yaml.safe_dump({"gate": {**gate_cfg, "weights": None},
-                                                         "pretrain": settings}, sort_keys=False))
+    record = {"gate": {**gate_cfg, "weights": None}, "pretrain": settings}
+    existing = list(out_dir.glob("checkpoint_ep*.pt"))
+    if existing and (out_dir / "config.yaml").exists():
+        old = yaml.safe_load((out_dir / "config.yaml").read_text())
+        same = {**old, "pretrain": {k: v for k, v in old["pretrain"].items() if k != "episodes"}} == \
+            {**record, "pretrain": {k: v for k, v in settings.items() if k != "episodes"}}
+        if not same:
+            raise ValueError(f"{out_dir} holds checkpoints made with other settings; refusing to resume. "
+                             f"Use a new output folder (or delete the old one deliberately).")
+    (out_dir / "config.yaml").write_text(yaml.safe_dump(record, sort_keys=False))
 
     cache = data_dir / f"cache_{long_side}"
     if not (cache / "meta.json").exists():

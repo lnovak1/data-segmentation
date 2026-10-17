@@ -27,7 +27,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from dentseg.analysis import (PAIRS, bootstrap_diff_ci, cost_table, final_table, flatness_table,  # noqa: E402
+from dentseg.analysis import (PAIRS, bootstrap_diff_ci, cost_table, final_rows, final_table,  # noqa: E402
+                              flatness_table,
                               hardware_table, paired_tests, per_image_counts, read_csv, sensitivity_table)
 from dentseg.gates.quantum.fourier import FourierGate, load_coefficients  # noqa: E402
 
@@ -226,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     index = read_csv(args.results / "index.csv") if (args.results / "index.csv").exists() else []
-    tests = [r for r in read_csv(args.results / "test_index.csv")] if (args.results / "test_index.csv").exists() else []
+    tests = final_rows(read_csv(args.results / "test_index.csv")) if (args.results / "test_index.csv").exists() else []
     run_dirs = [Path(r["run_dir"]) for r in tests]
     hw_dirs = sorted(d for d in (args.results / "quantum_hw").glob("*") if (d / "fourier_hw.json").exists()
                      and not d.name.endswith("-dryrun")) if (args.results / "quantum_hw").exists() else []

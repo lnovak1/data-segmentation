@@ -180,6 +180,7 @@ class Celo2(torch.optim.Optimizer):
         self.theta = load_theta() if theta is None else {k: v.float() for k, v in theta.items()}
         self.orthogonalize = orthogonalize
         self._theta_on: dict[torch.device, dict[str, torch.Tensor]] = {}
+        self._decays_on: dict[torch.device, tuple[torch.Tensor, torch.Tensor]] = {}
 
     # ------------------------------------------------------------------ hooks / protocol
     def post_update(self, step: torch.Tensor, ctx: UpdateContext) -> torch.Tensor:
@@ -195,6 +196,13 @@ class Celo2(torch.optim.Optimizer):
         if device not in self._theta_on:
             self._theta_on[device] = {k: v.to(device) for k, v in self.theta.items()}
         return self._theta_on[device]
+
+    def _decays(self, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+        """Momentum and Adafactor decay vectors on ``device``, created once (no per-step host copy)."""
+        if device not in self._decays_on:
+            self._decays_on[device] = (torch.tensor(MOMENTUM_DECAYS, device=device),
+                                       torch.tensor(ADAFACTOR_DECAYS, device=device))
+        return self._decays_on[device]
 
     def _init_state(self, p: torch.Tensor, shape: tuple[int, ...]) -> dict:
         state = {"step": 0}
@@ -230,8 +238,7 @@ class Celo2(torch.optim.Optimizer):
         dims = (nd - 2, nd - 1)
         d1, d0 = factored_dims(shape)
         dev = g.device
-        mom_b = torch.tensor(MOMENTUM_DECAYS, device=dev)
-        fac_b = torch.tensor(ADAFACTOR_DECAYS, device=dev)
+        mom_b, fac_b = self._decays(dev)
         g3 = g.unsqueeze(-1)
 
         # 2. accumulators

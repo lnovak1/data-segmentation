@@ -8,7 +8,10 @@ statevector simulator, writing ``results/quantum_hw/<arm>-dryrun/``. The real ru
 IBM Quantum account the user saved beforehand (``QiskitRuntimeService.save_account``; see
 ``training/docs/ibm_quantum.md``), prints how many circuit executions it will spend, and
 submits only after the user types ``yes``. Results go to ``results/quantum_hw/<arm>/`` and
-are never overwritten without ``--force``.
+are never overwritten without ``--force``. Run it inside ``tmux``: Open Plan queues can take
+hours. If the session drops after submission, collect the same job (no new QPU time) with
+
+    python training/scripts/run_ibm_gate.py --arm celo2_q2 --job-id <id from job.json>
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--backend", help="IBM backend name; default: the least busy operational QPU")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true", help="measure again even if results exist")
+    parser.add_argument("--job-id", help="collect an already-submitted job instead of submitting a new one")
     args = parser.parse_args(argv)
     arm_dir = args.gates / args.arm
     n_qubits = int(args.arm[-1])
@@ -46,6 +50,11 @@ def main(argv: list[str] | None = None) -> None:
     from qiskit_ibm_runtime.executor_estimator import Estimator
 
     service = QiskitRuntimeService()
+    if args.job_id:
+        job = service.job(args.job_id)
+        out = run_gate_on_backend(arm_dir, args.out / args.arm, estimator=None, backend=job.backend(), job=job)
+        print(f"collected job {args.job_id}; results written to {out}")
+        return
     backend = service.backend(args.backend) if args.backend else service.least_busy(operational=True, simulator=False)
     executions = len(angle_grid(n_qubits)) * SHOTS
     print(f"About to submit {args.arm} to {backend.name}: {len(angle_grid(n_qubits))} circuits × {SHOTS} shots = "

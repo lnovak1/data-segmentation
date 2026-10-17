@@ -80,12 +80,18 @@ class ExpertLabels:
 
 
 def load_expert(coco_path: Path | None, label_map: dict[str, str]) -> ExpertLabels:
-    """Load a COCO export, keeping done images and validating the label map."""
+    """Load a COCO export, keeping done images and validating the label map.
+
+    ``coco_path=None`` means "no expert labels yet" (empty result); a path that does not exist
+    is an error, so a typo can never silently drop the primary result.
+    """
     bad = sorted(f"{k}→{v}" for k, v in label_map.items() if v not in VALUES)
     if bad:
         raise ValueError(f"label_map values must be decay/background/ignore, got: {', '.join(bad)}")
-    if coco_path is None or not Path(coco_path).exists():
+    if coco_path is None:
         return ExpertLabels(done_ids=[])
+    if not Path(coco_path).exists():
+        raise FileNotFoundError(f"expert COCO export not found: {coco_path}")
     data = json.loads(Path(coco_path).read_text(encoding="utf-8"))
     images = {img["id"]: img for img in data["images"] if img.get("status") == "done"}
     names = {c["id"]: c["name"] for c in data["categories"]}

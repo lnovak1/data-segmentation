@@ -45,6 +45,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+pythonpath = ["tests"]
 filterwarnings = ["ignore::DeprecationWarning:pycocotools.*"]
 markers = [
     "jaxref: needs the jaxref extra (official JAX Celo2)",

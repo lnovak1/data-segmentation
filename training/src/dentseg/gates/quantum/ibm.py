@@ -130,56 +130,74 @@ def _versions() -> dict:
 
 
 def run_gate_on_backend(arm_dir: Path, out_dir: Path, *, estimator, backend, force: bool = False,
-                        execute_isa: bool = True) -> Path:
+                        execute_isa: bool = True, job=None) -> Path:
     """Measure the trained gate of ``arm_dir`` on ``backend`` over the angle grid and fit its Fourier form.
+
+    QPU minutes are scarce, so a submission is never repeated by accident:
+
+    * finished results (``z_hw.npy``) are never overwritten without ``force``;
+    * ``job.json`` (with the job id) is written *before* waiting for the result, and while it
+      exists without results a new submission is refused — pass the existing job (``job=``,
+      e.g. ``QiskitRuntimeService().job(job_id)``) to collect it instead;
+    * with ``force``, the previous ``job.json`` is archived as ``job-<UTC>.json``, so the ids of
+      every job that spent QPU time stay on record.
 
     ``execute_isa=False`` (dry runs with a local simulator) still transpiles for the report but
     executes the logical circuit, because a statevector of the backend's 156 physical qubits
     cannot be simulated.
     """
     arm_dir, out_dir = Path(arm_dir), Path(out_dir)
+    job_path = out_dir / "job.json"
     if (out_dir / "z_hw.npy").exists() and not force:
         raise FileExistsError(f"{out_dir} already holds hardware results; pass force=True to measure again")
+    if job_path.exists() and job is None and not force:
+        previous = json.loads(job_path.read_text()).get("job_id")
+        raise FileExistsError(f"job {previous} was already submitted from {out_dir}; collect it with "
+                              f"--job-id {previous} instead of submitting again (or pass force=True)")
     out_dir.mkdir(parents=True, exist_ok=True)
+    if force and job_path.exists():
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
+        job_path.rename(out_dir / f"job-{stamp}Z.json")
     phi = torch.load(arm_dir / "phi.pt", map_location="cpu", weights_only=True)["phi"]
     n_layers, n_qubits = int(phi.shape[0]), int(phi.shape[1])
-
-    circuit, _, phi_params = build_ansatz(n_qubits, n_layers)
-    bound = bind_weights(circuit, phi_params, phi)
-    isa, report = transpile_for(backend, bound)
-    with (out_dir / "isa_circuit.qpy").open("wb") as f:
-        qpy.dump(isa, f)
-    (out_dir / "circuit.txt").write_text(str(bound.draw(output="text")) + "\n\nISA:\n" + str(isa.draw(output="text",
-                                                                                                    idle_wires=False)))
-    (out_dir / "transpile.json").write_text(json.dumps(report, indent=1))
-    (out_dir / "calibration.json").write_text(json.dumps(calibration_snapshot(backend, report["physical_qubits"]),
-                                                         indent=1, default=str))
-
     grid = angle_grid(n_qubits).numpy()
-    np.save(out_dir / "grid.npy", grid)
-    pub = make_pub(isa if execute_isa else bound, z0_observable(n_qubits), grid)
-    submitted = dt.datetime.now(dt.timezone.utc).isoformat()
-    job = estimator.run([pub])
+
+    if job is None:
+        circuit, _, phi_params = build_ansatz(n_qubits, n_layers)
+        bound = bind_weights(circuit, phi_params, phi)
+        isa, report = transpile_for(backend, bound)
+        with (out_dir / "isa_circuit.qpy").open("wb") as f:
+            qpy.dump(isa, f)
+        (out_dir / "circuit.txt").write_text(str(bound.draw(output="text")) + "\n\nISA:\n" +
+                                             str(isa.draw(output="text", idle_wires=False)))
+        (out_dir / "transpile.json").write_text(json.dumps(report, indent=1))
+        (out_dir / "calibration.json").write_text(json.dumps(calibration_snapshot(backend, report["physical_qubits"]),
+                                                             indent=1, default=str))
+        np.save(out_dir / "grid.npy", grid)
+        submitted = dt.datetime.now(dt.timezone.utc).isoformat()
+        job = estimator.run([make_pub(isa if execute_isa else bound, z0_observable(n_qubits), grid)])
+        job_id = job.job_id() if hasattr(job, "job_id") else None
+        job_path.write_text(json.dumps({"job_id": job_id, "backend": backend.name, "submitted_at": submitted,
+                                        "executed": "isa" if execute_isa else "logical", "shots": SHOTS,
+                                        "resilience_level": RESILIENCE_LEVEL, "versions": _versions()}, indent=1))
     job_id = job.job_id() if hasattr(job, "job_id") else None
-    (out_dir / "job.json").write_text(json.dumps({"job_id": job_id, "backend": backend.name, "submitted_at": submitted,
-                                                  "executed": "isa" if execute_isa else "logical",
-                                                  "shots": SHOTS, "resilience_level": RESILIENCE_LEVEL,
-                                                  "versions": _versions()}, indent=1))
     data = job.result()[0].data
     z_hw, z_std = np.asarray(data.evs, dtype=float), np.asarray(data.stds, dtype=float)
     np.save(out_dir / "z_hw.npy", z_hw)
     np.save(out_dir / "z_std.npy", z_std)
-    job_info = json.loads((out_dir / "job.json").read_text())
+    job_info = json.loads(job_path.read_text()) if job_path.exists() else {"job_id": job_id, "backend": backend.name}
     job_info["finished_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    (out_dir / "job.json").write_text(json.dumps(job_info, indent=1))
+    job_path.write_text(json.dumps(job_info, indent=1))
 
     grid_t = torch.from_numpy(grid)
     sim_coeffs, _ = load_coefficients(arm_dir / "fourier_sim.json")
     z_sim = FourierGate(sim_coeffs)(grid_t)
     hw_coeffs = fit_coefficients(grid_t, torch.from_numpy(z_hw))
     report_fit = fit_report(grid_t, torch.from_numpy(z_hw), hw_coeffs, z_reference=z_sim, coeffs_reference=sim_coeffs)
+    executed = job_info.get("executed", "isa" if execute_isa else "logical")
+    on_real_qpu = executed == "isa" and not backend.name.startswith("fake")
     save_coefficients(out_dir / "fourier_hw.json", hw_coeffs,
-                      {"source": "hardware" if execute_isa else "dry-run (logical circuit, local simulator)",
+                      {"source": "hardware" if on_real_qpu else f"simulated ({executed} circuit, {backend.name})",
                        "backend": backend.name, "job_id": job_id, "fit": report_fit,
                        "phi_sha256": (arm_dir / "phi.sha256").read_text().strip()
                        if (arm_dir / "phi.sha256").exists() else None})

@@ -50,6 +50,15 @@ def read_csv(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def final_rows(test_rows: list[dict]) -> list[dict]:
+    """Final-stage rows only, one per run folder (the last one wins if a run was re-evaluated)."""
+    by_run: dict[str, dict] = {}
+    for r in test_rows:
+        if r.get("stage") == "final":
+            by_run[r["run_dir"]] = r
+    return list(by_run.values())
+
+
 def final_table(test_rows: list[dict]) -> list[dict]:
     """Per arm: number of seeds and mean/std of each test metric (blank values are ignored)."""
     by_arm: dict[str, list[dict]] = defaultdict(list)

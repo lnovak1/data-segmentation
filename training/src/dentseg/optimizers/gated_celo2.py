@@ -78,11 +78,13 @@ class GatedCelo2(Celo2):
         if self.record_hyper:
             self.records[ctx.param] = (angles.detach(), step.detach())
         s = (1 + self.gate(angles).to(step.dtype)).view_as(step)
-        self._sum += float(s.sum())
-        self._sumsq += float(s.square().sum())
+        # Statistics stay on the device; they are read back only in stats() (every 50 steps),
+        # so the step itself never waits for the GPU.
+        self._sum = self._sum + s.sum()
+        self._sumsq = self._sumsq + s.square().sum()
         self._count += s.numel()
-        self._below += int((s < 0.5).sum())
-        self._above += int((s > 1.5).sum())
+        self._below = self._below + (s < 0.5).sum()
+        self._above = self._above + (s > 1.5).sum()
         self._last_s[ctx.param] = s.detach()
         return restore_rms(step * s)
 
@@ -112,9 +114,9 @@ class GatedCelo2(Celo2):
     def stats(self) -> dict[str, float]:
         """Gate statistics since the previous call (then reset)."""
         n = max(self._count, 1)
-        mean = self._sum / n
-        out = {"s_mean": mean, "s_std": max(self._sumsq / n - mean * mean, 0.0) ** 0.5,
-               "frac_s_below_0_5": self._below / n, "frac_s_above_1_5": self._above / n}
+        mean = float(self._sum) / n
+        out = {"s_mean": mean, "s_std": max(float(self._sumsq) / n - mean * mean, 0.0) ** 0.5,
+               "frac_s_below_0_5": float(self._below) / n, "frac_s_above_1_5": float(self._above) / n}
         self._reset_stats()
         return out
 

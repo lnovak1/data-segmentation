@@ -79,3 +79,59 @@ def test_refuses_overwrite_without_force(tmp_path):
 
 def test_no_token_handling():
     assert "token" not in Path(ibm.__file__).read_text().lower()
+
+
+class InterruptedEstimator:
+    """Submits like an estimator, but the session drops while waiting for the result."""
+
+    class Job:
+        def job_id(self):
+            return "job-123"
+
+        def result(self):
+            raise KeyboardInterrupt
+
+    def run(self, pubs):
+        return self.Job()
+
+
+def test_interrupted_submission_is_never_resent(tmp_path):
+    arm = make_arm_dir(tmp_path, 2)
+    out = tmp_path / "hw"
+    with pytest.raises(KeyboardInterrupt):
+        ibm.run_gate_on_backend(arm, out, estimator=InterruptedEstimator(), backend=heron(), execute_isa=False)
+    assert json.loads((out / "job.json").read_text())["job_id"] == "job-123"
+    with pytest.raises(FileExistsError, match="job-123"):
+        ibm.run_gate_on_backend(arm, out, estimator=StatevectorEstimator(), backend=heron(), execute_isa=False)
+
+
+def test_resume_collects_an_existing_job(tmp_path):
+    arm = make_arm_dir(tmp_path, 2)
+    out = tmp_path / "hw"
+    with pytest.raises(KeyboardInterrupt):
+        ibm.run_gate_on_backend(arm, out, estimator=InterruptedEstimator(), backend=heron(), execute_isa=False)
+    circuit, _, phi = ibm.build_ansatz(2)
+    bound = ibm.bind_weights(circuit, phi, torch.load(arm / "phi.pt", weights_only=True)["phi"])
+    finished = StatevectorEstimator().run([ibm.make_pub(bound, ibm.z0_observable(2), angle_grid(2).numpy())])
+    ibm.run_gate_on_backend(arm, out, estimator=None, backend=heron(), execute_isa=False, job=finished)
+    assert json.loads((out / "fourier_hw.json").read_text())["meta"]["fit"]["r2"] > 0.999999
+
+
+def test_force_archives_previous_job_record(tmp_path):
+    arm = make_arm_dir(tmp_path, 2)
+    out = tmp_path / "hw"
+    kwargs = dict(estimator=StatevectorEstimator(), backend=heron(), execute_isa=False)
+    ibm.run_gate_on_backend(arm, out, **kwargs)
+    ibm.run_gate_on_backend(arm, out, force=True, **kwargs)
+    assert len(list(out.glob("job-*.json"))) == 1 and (out / "job.json").exists()
+
+
+def test_isa_circuit_on_small_backend_matches_simulator(tmp_path):
+    """Executes the transpiled (ISA) circuit, so apply_layout and parameter order are exercised offline."""
+    from qiskit_ibm_runtime.fake_provider import FakeManilaV2
+    arm = make_arm_dir(tmp_path, 3)
+    out = ibm.run_gate_on_backend(arm, tmp_path / "hw", estimator=StatevectorEstimator(), backend=FakeManilaV2(),
+                                  execute_isa=True)
+    meta = json.loads((out / "fourier_hw.json").read_text())["meta"]
+    assert meta["fit"]["r2"] > 0.999999 and meta["fit"]["coef_l2_distance"] < 1e-6
+    assert meta["source"] != "hardware"  # a fake backend is never labelled as real hardware

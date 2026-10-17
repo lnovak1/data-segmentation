@@ -124,8 +124,13 @@ def test_resume_skips_done_and_restarts_partial(tmp_path, monkeypatch):
 
 
 def test_job_config_for_qibm_points_at_source(tmp_path):
+    hw = tmp_path / "results" / "quantum_hw" / "celo2_q3"
+    hw.mkdir(parents=True)
+    (hw / "fourier_hw.json").write_text("{}")
     job = Job("final", "celo2_qibm", LRS[3], 1, 60)
     cfg = sweep_run.job_config(job, tmp_path / "runs", tmp_path / "results", tmp_path / "data", qibm_source="celo2_q3")
     assert cfg["optim"]["gate"]["coefficients"].endswith("quantum_hw/celo2_q3/fourier_hw.json")
     assert cfg["optim"]["lr"] == LRS[3] and cfg["optim"]["weight_decay"] == 0.1 and cfg["train"]["seed"] == 1
     assert cfg["train"]["epochs"] == 60 and json.dumps(cfg)
+    assert cfg["optim"]["gate"]["sha256"] == json.loads((tmp_path / "results/gate_hashes.json").read_text())[
+        "celo2_qibm:celo2_q3"]
