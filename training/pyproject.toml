@@ -36,8 +36,13 @@ jaxref = [
     "optax==0.2.8",
     "celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313",
 ]
-# The quantum gate on IBM hardware (gates/quantum/ibm.py) and its Qiskit-based tests.
-ibm = ["qiskit==2.6.0", "qiskit-ibm-runtime==0.50.0"]
+# Quantum stack. PennyLane runs the circuits; its Qiskit plugin gives the Aer noise-model
+# device (phase 2) and the IBM hardware device. pennylane-qiskit 0.45.0 requires
+# qiskit<=2.3.0 and qiskit-ibm-runtime~=0.45.0, so the whole project is pinned to that set
+# (verified to install and run together on 2026-10-26).
+ibm = ["qiskit==2.3.0", "qiskit-ibm-runtime==0.45.1", "qiskit-aer==0.17.2"]
+quantum = ["pennylane==0.45.1", "pennylane-qiskit==0.45.0", "qiskit==2.3.0", "qiskit-ibm-runtime==0.45.1",
+           "qiskit-aer==0.17.2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -50,5 +55,5 @@ filterwarnings = ["ignore::DeprecationWarning:pycocotools.*"]
 markers = [
     "jaxref: needs the jaxref extra (official JAX Celo2)",
     "network: needs internet access",
-    "ibm: needs the ibm extra (Qiskit), but never the network",
+    "ibm: needs the ibm/quantum extras (Qiskit, PennyLane), but never the network",
 ]

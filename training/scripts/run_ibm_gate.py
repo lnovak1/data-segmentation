@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     from qiskit_ibm_runtime import QiskitRuntimeService
-    from qiskit_ibm_runtime.executor_estimator import Estimator
+    from qiskit_ibm_runtime import EstimatorV2 as Estimator  # runtime 0.45, pinned for pennylane-qiskit
 
     service = QiskitRuntimeService()
     if args.job_id:
