@@ -167,4 +167,49 @@ All from the source and the paper [V].
   booktitle = {International Conference on Learning Representations (ICLR)},
   year = {2019}, eprint = {1711.05101}, archivePrefix = {arXiv}
 }
+@misc{liu2025muon,
+  title  = {Muon is Scalable for {LLM} Training},
+  author = {Liu, Jingyuan and Su, Jianlin and Yao, Xingcheng and others},
+  year   = {2025}, eprint = {2502.16982}, archivePrefix = {arXiv}, primaryClass = {cs.LG},
+  note   = {Moonshot AI technical report}
+}
+@misc{jordan2024muon,
+  author = {Jordan, Keller and Jin, Yuchen and Boza, Vlado and You, Jiacheng and Cesista, Franz and Newhouse, Laker and Bernstein, Jeremy},
+  title  = {Muon: An optimizer for hidden layers in neural networks},
+  year   = {2024}, howpublished = {\url{https://kellerjordan.github.io/posts/muon/}},
+  note   = {author list and title not verified}
+}
 ```
+
+## 8. Muon (not an arm of the study; a stated limitation)
+
+**Decision (2026-10-18):** Muon is **not** added to the study. The thesis states its absence as a limitation and as future work.
+
+**Muon, Kimi/Moonlight variant** [V] https://arxiv.org/html/2502.16982 (Liu et al., Moonshot AI, v1 24 Feb 2025)
+- Update: Nesterov momentum (μ = 0.95), then 5 Newton–Schulz steps with the same coefficients as Celo2 (3.4445, −4.7750, 2.0315).
+- Scaling for scale-up: W ← W − η(0.2·√max(A,B)·O + λW). The 0.2·√max(A,B) factor matches AdamW's update RMS (about 0.2–0.4), so Muon reuses AdamW's lr and wd without retuning.
+- Embeddings, LM head and RMSNorm stay on AdamW.
+- Reported about 2× compute efficiency over AdamW (Muon needs about 52% of the FLOPs at compute-optimal settings). Moonlight: a 3B-active / 16B-total MoE trained on 5.7T tokens.
+- Pretraining and fine-tuning with mismatched optimizers works worse (AdamW-pretrained + Muon SFT, and the reverse). This matters for an ImageNet-pretrained (AdamW/SGD) encoder.
+- Optimizer memory: 1 buffer per parameter, against Adam's 2.
+
+**What the Celo2 paper says about Muon** [V] https://arxiv.org/html/2602.19142 (Appendix A, Fig. 4, Fig. 7)
+- Related Work: Celo2 incorporates "the Newton-Schulz orthogonalization from Muon into a learned framework inspired by Celo". The paper never calls it a "learned Muon".
+- **The only head-to-head comparison is on GPT-2 124M (FineWeb). Final validation loss:**
+  - Celo2 RMS×0.2: 3.35588
+  - Kimi-Muon: 3.35636
+  - default Celo2 (RMS 1): 3.36785
+- Celo2 RMS×0.2 and Kimi-Muon "only differ in the update rule on which Orthogonalization is applied". Muon orthogonalizes the momentum; Celo2 orthogonalizes the MLP update.
+- The Muon baseline swept 10 lr in [1e-4, 1.0] and did best at 0.01. Both arms used cosine with 5% warmup and wd 0.1.
+- Ablation (Fig. 4, plot only, no numbers in the text): orthogonalization at test time alone already beats Celo2-base, and adding it during meta-training helps further.
+- No Muon comparison on LM-30M, GPT-3 XL, ViT or PPO, and no runtime or memory comparison with Muon.
+
+**Why its absence is a limitation for this study**
+- Muon is the natural control for separating the effect of the orthogonalization from the effect of the learned rule. Without it (or Celo2-base), any Celo2 gain over AdamW cannot be attributed to the learned MLP.
+- Conv geometry differs. This is our inference, not stated in either paper.
+  - Keller Jordan's Muon flattens a conv kernel to (out, in·kH·kW) and orthogonalizes one matrix per layer.
+  - Celo2 orthogonalizes the last two axes of the JAX layout (kH, kW, in, out), i.e. kH·kW separate in×out matrices.
+  - A future Muon arm should state which of the two it uses.
+- Our Celo2 config uses `rmsmult` = 1. Since the 1-D Adam branch shares the lr, the 0.2 multiplier would change the ratio of matrix lr to 1-D lr, which the lr sweep does not cover. State this as well.
+
+**Future work:** add a Muon arm (one isolated file; lr inherited from AdamW through the 0.2·√max(A,B) rule, with a small screen of about 3 lr) and a Celo2-base arm.
