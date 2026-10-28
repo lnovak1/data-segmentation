@@ -27,7 +27,7 @@ encoders, expert masks, the quantum-gated arms of the dentseg study, other archi
 | Question | Celo2 vs AdamW; same model, data, schedule, budget and batches |
 | Model | Flax copy of smp 0.6.0 `Unet("resnet18", encoder_weights="imagenet")`, 1 output class |
 | Input | Grey repeated to 3 channels, ImageNet mean/std |
-| Splits | dentseg's same-patient grouping with human review, then group-disjoint splits |
+| Splits | Images in the review page's 3,000 similar pairs set aside (2,441) for a later revision; the other 3,559 split 70/10/20 by dentseg's `make_splits` |
 | Image size | Centre crop to 1920×1280, then ×0.6 to 1152×768; train on 512×512 crops |
 | First run | One shared LR (1e-4), seed 0, 40 epochs per arm |
 | Config | `config.cfg` (INI, stdlib `configparser`); lists turn a run into a sweep |
@@ -52,11 +52,14 @@ inferred before splitting. dentseg already does this; we reuse it unchanged, fro
 2. `training/scripts/prepare_cariesxrays.py extract --src data/cariesxrays_src --out data/cariesxrays`
    writes grey PNGs, `boxes.json` (clipped to the real image, zero-area boxes dropped, stable box ids
    `<id>_bNN`) and `prep_report.json`.
-3. `training/scripts/review_groups.py candidates`, then `sheet`. **The user reviews**
-   `data/cariesxrays/grouping/review/index.html` and exports `group_decisions.json`; `finalize`
-   writes `groups.json`.
-4. `prepare_cariesxrays.py split` writes `splits.json`: test 1,200, val 600, train the rest (about
-   4,200), group-disjoint and stratified by lesion count, seed 20261011.
+3. `training/scripts/review_groups.py candidates`, then `sheet`, rank the candidate same-patient pairs
+   (ORB keypoints + RANSAC inside the dentition) and build the review page of the 3,000 most likely.
+4. **Decision (2026-10-27, replacing the manual review):** `playground/tools/set_aside_similar.py`, run
+   with dentseg's venv, **sets aside every image in one of the review page's 3,000 pairs** — 2,441
+   images, listed with their pairs and groups in `data/cariesxrays/set_aside.json` for a later revision
+   and kept out of every split. The remaining 3,559 images are split by dentseg's `make_splits` at the
+   paper's ratios (20% test, 10% val; seed 20261011), stratified by lesion count: **train 2,490, val 356,
+   test 713** (`splits.json`). Its pair selection is verified identical to the page's.
 
 `data/` is git-ignored at the repository root.
 
@@ -244,7 +247,7 @@ is an edit of the `lr`, `seeds` and `epochs` lines, with the chosen LRs written 
 **Index:** `results/index.csv`, one row per finished run, never rewritten: run_dir, arm, lr,
 weight_decay, seed, epochs, best_epoch, best_val_dice, final_val_dice, test_dice, total_seconds.
 
-**Elsewhere:** dentseg's `groups.json`, `group_decisions.json` and `splits.json`; our
+**Elsewhere:** `set_aside.json`, `groups.json` and `splits.json` from Stage A; our
 `prep_report.json`; dated facts in `docs/findings/`; this spec; scripts in `analysis/`. A later
 `analysis/figures.py` reads only `runs/` and `results/` and never retrains.
 
@@ -336,6 +339,7 @@ CLI: `--split val --ids … | --sample 20 --seed 0`, `--layers fill,outline,labe
 ## 14. What the user does
 
 - Install Ubuntu 24.04 in WSL2.
-- Review the same-patient pairs in the grouping sheet (Stage A, step 3).
+- Later: revise the 2,441 set-aside images (`data/cariesxrays/set_aside.json`, Stage A, step 4); images
+  confirmed as unrelated can return to the study through a new split.
 - Decide what to commit (§8).
 - Before publishing: CariesXrays has no stated licence; contact the authors (e-mails in its README).

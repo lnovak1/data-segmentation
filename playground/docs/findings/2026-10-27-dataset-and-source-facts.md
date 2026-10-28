@@ -39,7 +39,24 @@ The encoder decision and its sources are in `2026-10-27-encoder-choice.md`.
   b11 and b12, `027094` b02), so the union mask cannot separate them at any resolution. This matters
   only for lesion-level matching.
 
-## 3. The CariesXrays paper
+## 3. Same-patient candidates and the study's splits
+
+- dentseg's candidate ranking (`data/cariesxrays/grouping/candidates.csv`, 411,213 pairs) separates
+  only on ORB + RANSAC inliers. The perceptual-hash rule (distance ≤ 12) matches about 366,000 pairs:
+  panoramics share one global layout. Inliers: 402,765 pairs below 15, then a long tail (2,015 pairs
+  with ≥ 50, 425 with ≥ 200).
+- **Decision:** every image in one of the 3,000 pairs on dentseg's review page (sheet rule: inliers ≥ 15
+  or hash ≤ 12, ranked order) is set aside for a later revision: **2,441 images** in
+  `data/cariesxrays/set_aside.json`. **3,559 remain, with 8,444 lesion boxes.**
+- Splits of the remaining images (dentseg `make_splits`, 20% / 10% of 3,559, seed 20261011), by lesion
+  count 0 / 1 / 2–3 / 4+: **train 2,490** (17 / 982 / 1,031 / 460), **val 356** (3 / 140 / 147 / 66),
+  **test 713** (5 / 281 / 295 / 132).
+- `prep.py` on them: 8,444 of 8,444 boxes kept; shorter side min 11 px, p1 15, p5 19, median 37; nested
+  boxes left: `005738` b06, `024207` b03, `027094` b02.
+- For comparison, other thresholds (images set aside / remaining): inliers ≥ 200: 529 / 5,471;
+  ≥ 100: 1,276 / 4,724; ≥ 50: 1,796 / 4,204; ≥ 30: 2,050 / 3,950.
+
+## 4. The CariesXrays paper
 
 Chen et al., AAAI 2024, 38(20):21940–21948, DOI 10.1609/aaai.v38i20.30196; page 3 unless noted.
 
@@ -57,7 +74,7 @@ Chen et al., AAAI 2024, 38(20):21940–21948, DOI 10.1609/aaai.v38i20.30196; pag
   the order against the figure before citing.
 - **Licence:** none stated. Contact e-mails are in the GitHub README.
 
-## 4. Celo2
+## 5. Celo2
 
 - `celo2/theta.state` SHA-256 `3cc2eb5faa73dc2636257cff206e5e146ffbfc69f1497cb069173c119fa49159`,
   Hugging Face `amoudgl/celo2` revision `cc0e7927ebe54bdaa4c538c9e7b28873721ddb87`: identical to the
@@ -66,7 +83,7 @@ Chen et al., AAAI 2024, 38(20):21940–21948, DOI 10.1609/aaai.v38i20.30196; pag
   `lr_schedule`, `weight_decay`, `params` and `grads` are undefined; `load_checkpoint` must be given the
   file `celo2/theta.state`. The paper gives no value for `mult_1d`.
 
-## 5. Environment
+## 6. Environment
 
 - Windows 11 Pro; NVIDIA GeForce RTX 5070 (12 GB), driver 617.14.
 - WSL2 is enabled but has no Linux distribution yet. JAX on Windows is CPU-only.
