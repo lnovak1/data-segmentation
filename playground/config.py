@@ -11,6 +11,7 @@ This module imports no JAX: ``train.py`` reads the config before JAX is imported
 from __future__ import annotations
 
 import configparser
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -79,9 +80,14 @@ def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
     return _scalar(raw, kind, where)
 
 
-def load_config(path: Path) -> dict[str, dict[str, Any]]:
-    """Parse and validate ``path``; see the module docstring for the rules."""
+def load_config(path: Path, base_dir: Path | None = None) -> dict[str, dict[str, Any]]:
+    """Parse and validate ``path``; see the module docstring for the rules.
+
+    ``base_dir`` resolves relative paths against another folder than the file's own — used to compare a
+    run folder's config snapshot with the config it was copied from.
+    """
     path = Path(path).resolve()
+    base = Path(base_dir).resolve() if base_dir is not None else path.parent
     parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
     parser.optionxform = str
     if not parser.read(path, encoding="utf-8"):
@@ -97,7 +103,7 @@ def load_config(path: Path) -> dict[str, dict[str, Any]]:
         missing = [key for key in keys if key not in parser[section]]
         if missing:
             raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
-        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", path.parent)
+        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", base)
                         for key, kind in keys.items()}
     for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
         if section not in out:
@@ -118,6 +124,20 @@ def expand_runs(cfg: dict[str, dict[str, Any]]) -> list[RunSpec]:
             for arm in cfg["run"]["arms"]
             for lr in cfg[f"optim.{arm}"]["lr"]
             for seed in cfg["run"]["seeds"]]
+
+
+DETERMINISTIC_FLAG = "--xla_gpu_deterministic_ops=true"
+
+
+def apply_xla_flags(cfg: dict[str, dict[str, Any]]) -> None:
+    """Add XLA's deterministic-ops flag to ``XLA_FLAGS`` when ``train.deterministic`` is set.
+
+    Call it before the first JAX computation: XLA reads ``XLA_FLAGS`` when its backend starts, which
+    happens at the first computation, not at ``import jax`` (verified on jax 0.12.0.1).
+    """
+    flags = os.environ.get("XLA_FLAGS", "").split()
+    if cfg["train"]["deterministic"] and DETERMINISTIC_FLAG not in flags:
+        os.environ["XLA_FLAGS"] = " ".join(flags + [DETERMINISTIC_FLAG])
 
 
 def config_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]]) -> list[str]:

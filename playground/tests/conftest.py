@@ -1,5 +1,6 @@
 """Shared fixtures: the shipped configuration and edited copies of it."""
 import configparser
+import json
 from pathlib import Path
 
 import numpy as np
@@ -47,3 +48,35 @@ def tiny_split():
              for k, i in enumerate(ids[:4])}
     boxes[ids[4]] = []
     return images, ids, boxes
+
+
+@pytest.fixture
+def tiny_data_dir(tmp_path):
+    """``prep.py``'s output layout: 6 train / 5 val / 5 test grey 96x128 images, the last of each without boxes."""
+    out = tmp_path / "data"
+    out.mkdir()
+    rng = np.random.default_rng(1)
+    index, boxes = {}, {}
+    for split, n in (("train", 6), ("val", 5), ("test", 5)):
+        ids = [f"{split[:2]}{i:04d}" for i in range(n)]
+        np.save(out / f"images_{split}.npy", rng.integers(0, 256, (n, 96, 128), dtype=np.uint8))
+        index[split] = ids
+        for k, image_id in enumerate(ids):
+            boxes[image_id] = [] if k == n - 1 else [
+                {"box_id": f"{image_id}_b00", "xmin": 20 + 4 * k, "ymin": 30, "xmax": 44 + 4 * k, "ymax": 60}]
+    (out / "index.json").write_text(json.dumps(index))
+    (out / "boxes.json").write_text(json.dumps(boxes))
+    return out
+
+
+@pytest.fixture
+def cfg_path(tmp_cfg):
+    """A tiny, CPU-friendly copy of the config (random encoder, 64-px crops, 2 epochs)."""
+    return tmp_cfg({"model": {"pretrained": "false"}, "data": {"crop": "64"},
+                    "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
+                    "optim.celo2": {"theta": str(PLAYGROUND / "celo2" / "theta.state")}})
+
+
+@pytest.fixture
+def tiny_cfg(cfg_path):
+    return load_config(cfg_path)

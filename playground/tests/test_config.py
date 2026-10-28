@@ -34,6 +34,21 @@ def test_paths_resolve_against_config_dir(tmp_cfg, tmp_path, monkeypatch):
     assert load_config(path)["optim.celo2"]["theta"] == path.parent / "celo2" / "theta.state"
 
 
+def test_base_dir_overrides_path_resolution(tmp_cfg, tmp_path):
+    path = tmp_cfg({})
+    other = tmp_path / "elsewhere"
+    assert load_config(path, base_dir=other)["run"]["runs_dir"] == other.resolve() / "runs"
+
+
+def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
+    from config import apply_xla_flags
+    monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
+    apply_xla_flags(cfg)
+    apply_xla_flags(cfg)
+    import os
+    assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_deterministic_ops=true"
+
+
 def test_config_diff_names_keys(cfg):
     other = copy.deepcopy(cfg)
     other["train"]["epochs"] = 41
