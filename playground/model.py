@@ -25,11 +25,19 @@ Xavier-uniform head, BN γ = 1 and β = 0, zero biases.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
+import re
 from functools import partial
+from pathlib import Path
 
 import flax.linen as nn
 import jax
 import jax.numpy as jnp
+import numpy as np
+import safetensors.numpy
+from flax import traverse_util
+from huggingface_hub import hf_hub_download
 
 DECODER_CHANNELS = (256, 128, 64, 32, 16)
 STAGES = ((64, 1), (128, 2), (256, 2), (512, 2))  # (channels, stride of the first block)
@@ -155,3 +163,100 @@ def init_variables(rng: jax.Array, input_hw: tuple[int, int] = (512, 512)) -> di
     """Fresh ``{"params", "batch_stats"}`` (random encoder; see ``pretrained_variables`` for ImageNet)."""
     variables = UNetResNet18().init(rng, jnp.zeros((1, *input_hw, 3), jnp.float32), False)
     return {"params": variables["params"], "batch_stats": variables["batch_stats"]}
+
+
+# ----------------------------------------------------------------------------------------------- weights
+
+class WeightsError(Exception):
+    """A weight file does not fit the model, or is not the pinned file; the message names the tensor."""
+
+
+_LEAF = {"kernel": "weight", "scale": "weight", "bias": "bias", "mean": "running_mean", "var": "running_var"}
+
+
+def _smp_name(path: tuple[str, ...]) -> str:
+    """Flax variable path (without the collection) → smp state-dict name.
+
+    ``layer2_0`` → ``layer2.0``, ``blocks_3`` → ``blocks.3``, ``downsample_conv``/``_bn`` → ``downsample.0``/``.1``;
+    in the decoder and the head, smp's ``Sequential`` indices: ``conv`` → ``0``, ``bn`` → ``1``.
+    """
+    parts: list[str] = []
+    for key in path[:-1]:
+        if m := re.fullmatch(r"(layer\d|blocks)_(\d+)", key):
+            parts += [m.group(1), m.group(2)]
+        elif key in ("downsample_conv", "downsample_bn"):
+            parts += ["downsample", "0" if key == "downsample_conv" else "1"]
+        elif path[0] in ("decoder", "segmentation_head") and key in ("conv", "bn"):
+            parts.append("0" if key == "conv" else "1")
+        else:
+            parts.append(key)
+    return ".".join(parts + [_LEAF[path[-1]]])
+
+
+@functools.cache
+def _template() -> dict[str, tuple[str, tuple[str, ...], tuple[int, ...]]]:
+    """smp name → (collection, Flax path, Flax shape) for every model variable (shapes only, no compute)."""
+    shapes = jax.eval_shape(lambda: init_variables(jax.random.key(0), (64, 64)))
+    out = {}
+    for collection in ("params", "batch_stats"):
+        for path, leaf in traverse_util.flatten_dict(shapes[collection]).items():
+            out[_smp_name(path)] = (collection, path, tuple(leaf.shape))
+    return out
+
+
+def convert_smp_state(arrays: dict[str, np.ndarray], *, encoder_only: bool) -> dict:
+    """smp tensors (OIHW) → Flax ``{"params", "batch_stats"}`` (HWIO).
+
+    ``encoder_only``: names lack the ``encoder.`` prefix (the smp-hub encoder file), ``fc.*`` is dropped,
+    and only the encoder subtrees are returned. ``num_batches_tracked`` counters are always dropped. Any
+    other unmapped, missing or wrongly shaped tensor raises :class:`WeightsError` naming it.
+    """
+    expected = {name: entry for name, entry in _template().items()
+                if not encoder_only or entry[1][0] == "encoder"}
+    prefix = "encoder." if encoder_only else ""
+    given = {prefix + k: v for k, v in arrays.items()
+             if not k.endswith("num_batches_tracked") and not (encoder_only and k.startswith("fc."))}
+    unexpected, missing = sorted(given.keys() - expected.keys()), sorted(expected.keys() - given.keys())
+    if unexpected:
+        raise WeightsError(f"unmapped tensors: {', '.join(unexpected)}")
+    if missing:
+        raise WeightsError(f"missing tensors: {', '.join(missing)}")
+    flat = {}
+    for name, (collection, path, shape) in expected.items():
+        arr = np.asarray(given[name], dtype=np.float32)
+        if path[-1] == "kernel":
+            arr = arr.transpose(2, 3, 1, 0)  # OIHW -> HWIO
+        if arr.shape != shape:
+            raise WeightsError(f"{name}: shape {arr.shape} (after layout change) does not fit {shape}")
+        flat[(collection, *path)] = jnp.asarray(arr)
+    return traverse_util.unflatten_dict(flat)
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_encoder(repo: str, revision: str, sha256: str | None) -> tuple[Path, str]:
+    """Fetch (or reuse the cached) ``model.safetensors`` at ``revision``; refuse it unless it matches ``sha256``."""
+    path = Path(hf_hub_download(repo, "model.safetensors", revision=revision))
+    actual = _sha256(path)
+    if sha256 is not None and actual != sha256:
+        raise WeightsError(f"{repo}@{revision}: sha256 {actual} != pinned {sha256}")
+    return path, actual
+
+
+def pretrained_variables(rng: jax.Array, cfg: dict) -> dict:
+    """Fresh variables with the pinned ImageNet encoder loaded (``cfg["model"]["pretrained"]``), else random."""
+    variables = init_variables(rng)
+    m = cfg["model"]
+    if not m["pretrained"]:
+        return variables
+    if m["encoder_sha256"] is None:
+        raise WeightsError("model.encoder_sha256 is not pinned in config.cfg")
+    path, _ = download_encoder(m["encoder_repo"], m["encoder_revision"], m["encoder_sha256"])
+    encoder = convert_smp_state(safetensors.numpy.load_file(path), encoder_only=True)
+    return {c: {**variables[c], "encoder": encoder[c]["encoder"]} for c in ("params", "batch_stats")}

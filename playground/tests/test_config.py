@@ -7,7 +7,12 @@ from config import ConfigError, config_diff, expand_runs, load_config
 
 def test_single_values_become_lists(cfg):
     assert cfg["run"]["arms"] == ["celo2", "adamw"] and cfg["run"]["seeds"] == [0]
-    assert cfg["optim.celo2"]["lr"] == [1e-4] and cfg["model"]["encoder_sha256"] is None
+    assert cfg["optim.celo2"]["lr"] == [1e-4]
+    assert cfg["model"]["encoder_sha256"] == "b1d1d36f298c29c07afa9d5be76d888b01d174824177026613bbd64a26612d19"
+
+
+def test_empty_encoder_sha256_is_none(tmp_cfg):
+    assert load_config(tmp_cfg({"model": {"encoder_sha256": ""}}))["model"]["encoder_sha256"] is None
 
 
 def test_lists_and_expand_runs(tmp_cfg):
