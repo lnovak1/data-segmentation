@@ -1,7 +1,12 @@
 """Shared fixtures: the shipped configuration and edited copies of it."""
 import configparser
 import json
+import os
 from pathlib import Path
+
+# The test process takes GPU memory as it needs it instead of reserving 75% of the card up front, so
+# tests that start their own JAX process (test_env's allocation check) find the memory free.
+os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 import numpy as np
 import pytest

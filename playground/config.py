@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import configparser
 import os
+import platform
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -127,17 +128,29 @@ def expand_runs(cfg: dict[str, dict[str, Any]]) -> list[RunSpec]:
 
 
 DETERMINISTIC_FLAG = "--xla_gpu_deterministic_ops=true"
+# Under WSL2, XLA's default device allocator (CUDA virtual memory management) cannot hand out one block
+# of 4 GiB or more, however much memory is free (jax 0.12.0.1, RTX 5070: 3.99 GiB works, 4.00 GiB fails,
+# while plain cuMemAlloc and cuMemCreate give 8 GiB). The train step needs one ~4.1 GiB block. Turning
+# VMM off changes where memory comes from, not what is computed.
+WSL_VMM_FLAG = "--xla_gpu_experimental_vmm_disabled=true"
+
+
+def _on_wsl() -> bool:
+    return "microsoft" in platform.uname().release.lower()
 
 
 def apply_xla_flags(cfg: dict[str, dict[str, Any]]) -> None:
-    """Add XLA's deterministic-ops flag to ``XLA_FLAGS`` when ``train.deterministic`` is set.
+    """Add XLA's deterministic-ops flag to ``XLA_FLAGS`` when ``train.deterministic`` is set, and
+    :data:`WSL_VMM_FLAG` under WSL2.
 
     Call it before the first JAX computation: XLA reads ``XLA_FLAGS`` when its backend starts, which
     happens at the first computation, not at ``import jax`` (verified on jax 0.12.0.1).
     """
     flags = os.environ.get("XLA_FLAGS", "").split()
-    if cfg["train"]["deterministic"] and DETERMINISTIC_FLAG not in flags:
-        os.environ["XLA_FLAGS"] = " ".join(flags + [DETERMINISTIC_FLAG])
+    wanted = ([DETERMINISTIC_FLAG] if cfg["train"]["deterministic"] else []) + ([WSL_VMM_FLAG] if _on_wsl() else [])
+    flags += [f for f in wanted if f not in flags]
+    if flags:
+        os.environ["XLA_FLAGS"] = " ".join(flags)
 
 
 def config_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]]) -> list[str]:

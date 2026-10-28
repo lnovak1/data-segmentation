@@ -41,12 +41,24 @@ def test_base_dir_overrides_path_resolution(tmp_cfg, tmp_path):
 
 
 def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
-    from config import apply_xla_flags
+    import config
+    monkeypatch.setattr(config, "_on_wsl", lambda: False, raising=False)
     monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
-    apply_xla_flags(cfg)
-    apply_xla_flags(cfg)
+    config.apply_xla_flags(cfg)
+    config.apply_xla_flags(cfg)
     import os
     assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_deterministic_ops=true"
+
+
+def test_apply_xla_flags_disables_vmm_once_under_wsl(cfg, monkeypatch):
+    import config
+    monkeypatch.setattr(config, "_on_wsl", lambda: True, raising=False)
+    monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
+    cfg["train"]["deterministic"] = False  # the allocator flag does not depend on determinism
+    config.apply_xla_flags(cfg)
+    config.apply_xla_flags(cfg)
+    import os
+    assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_experimental_vmm_disabled=true"
 
 
 def test_run_diff_ignores_the_sweep_lists_but_not_the_run_settings(cfg):
