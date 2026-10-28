@@ -121,6 +121,8 @@ def _build(src: Path, tmp: Path) -> dict:
     splits_all = json.loads((src / "splits.json").read_text())
     splits = {s: list(splits_all[s]) for s in SPLITS}  # other keys (e.g. test_expert_priority) are not ours
     check_group_disjoint(splits, groups)
+    set_aside_path = src / "set_aside.json"  # images kept out of every split (tools/set_aside_similar.py)
+    set_aside = json.loads(set_aside_path.read_text()) if set_aside_path.exists() else None
 
     tmp.mkdir(parents=True)
     boxes_out: dict[str, list[dict]] = {}
@@ -165,8 +167,10 @@ def _build(src: Path, tmp: Path) -> dict:
         "shorter_side_px": ({"min": min(sides), "p1": _pct(sides, 1), "p5": _pct(sides, 5), "median": _pct(sides, 50)}
                             if sides else None),
         "nested_boxes": nested,
+        "set_aside": ({"images": len(set_aside["images"]), "rule": set_aside["rule"]} if set_aside else None),
         "sha256": {
             "inputs": {name: _sha256(src / name) for name in ("boxes.json", "groups.json", "splits.json")}
+                      | ({"set_aside.json": _sha256(src / "set_aside.json")} if set_aside else {})
                       | {"input_images_sha256.json": _sha256(tmp / "input_images_sha256.json")},
             "outputs": {p.name: _sha256(p) for p in sorted(tmp.iterdir())},
         },

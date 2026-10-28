@@ -64,6 +64,13 @@ def test_run_prep_on_synthetic_src(synthetic_src, tmp_path):
     assert json.loads((tmp_path / "out/index.json").read_text()) == {"train": ["000001"], "val": ["000002"], "test": ["000003"]}
 
 
+def test_report_records_the_set_aside_images(synthetic_src, tmp_path):
+    (synthetic_src / "set_aside.json").write_text(json.dumps({"rule": {"min_inliers": 50}, "images": ["009999"]}))
+    report = run_prep(synthetic_src, tmp_path / "out")
+    assert report["set_aside"] == {"images": 1, "rule": {"min_inliers": 50}}
+    assert len(report["sha256"]["inputs"]["set_aside.json"]) == 64
+
+
 def test_failed_run_leaves_previous_output_untouched(synthetic_src, tmp_path):
     run_prep(synthetic_src, tmp_path / "out")
     before = (tmp_path / "out/prep_report.json").read_bytes()
