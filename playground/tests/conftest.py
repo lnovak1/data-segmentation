@@ -2,6 +2,7 @@
 import configparser
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from config import load_config
@@ -34,3 +35,15 @@ def tmp_cfg(tmp_path):
         return path
 
     return make
+
+
+@pytest.fixture
+def tiny_split():
+    """``(images, ids, boxes)`` like ``data.load_split``: 5 uint8 images of 96x128, the last without boxes."""
+    rng = np.random.default_rng(0)
+    images = rng.integers(0, 256, (5, 96, 128), dtype=np.uint8)
+    ids = [f"00000{i}" for i in range(1, 6)]
+    boxes = {i: [{"box_id": f"{i}_b00", "xmin": 10 + 8 * k, "ymin": 20, "xmax": 30 + 8 * k, "ymax": 44}]
+             for k, i in enumerate(ids[:4])}
+    boxes[ids[4]] = []
+    return images, ids, boxes
