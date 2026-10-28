@@ -1,0 +1,3 @@
+# Installed with --no-deps on Windows; see requirements-dev.txt for why.
+flax==0.12.12
+celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313

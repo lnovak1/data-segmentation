@@ -1,0 +1,27 @@
+# Windows development venv (CPU JAX). The WSL GPU environment is frozen in requirements-jax.txt.
+#
+#   .venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+#   .venv/Scripts/python.exe -m pip install --no-deps -r requirements-nodeps.txt
+#
+# Why two files: flax requires orbax-checkpoint, and no orbax version installs on this Windows machine.
+# >= 0.11.34 ships test files ~238 characters deep inside site-packages, past the 260-character path
+# limit (LongPathsEnabled = 0); <= 0.11.33 requires uvloop, which does not build on Windows. Nothing
+# here imports orbax (checkpoints use flax.serialization), so flax and celo2-optax (which requires
+# flax) are installed without dependencies, and flax's other dependencies are listed below.
+jax==0.12.0.1
+jaxlib==0.12.0.1
+optax==0.2.8
+dm-haiku==0.0.17
+msgpack
+tensorstore
+rich>=11.1
+typing_extensions>=4.2
+PyYAML>=5.4.1
+treescope>=0.1.7
+safetensors
+huggingface_hub
+numpy
+scipy
+pillow
+opencv-python-headless
+pytest

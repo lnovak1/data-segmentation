@@ -1,0 +1,12 @@
+.venv/
+.venv-torch/
+dataset/
+celo2/.cache/
+outputs/
+runs/**/checkpoint_*/
+runs/**/predictions_*/
+*.npy
+*.npz
+*.safetensors
+__pycache__/
+.pytest_cache/

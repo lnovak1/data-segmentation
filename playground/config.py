@@ -1,0 +1,126 @@
+"""Read ``config.cfg``: typed values, comma lists and loud errors (spec §5).
+
+Every key the study uses is declared in :data:`SCHEMA`. An unknown section or key, a missing key or a
+value of the wrong type raises :class:`ConfigError` naming it as ``section.key``. List-typed keys accept
+one value or a comma-separated list and always return a list, so a single value means one run and a
+list means a sweep. Path keys resolve against the config file's folder, never the working directory,
+so a run started from WSL or by the sweep reads the same files.
+
+This module imports no JAX: ``train.py`` reads the config before JAX is imported, to set XLA flags.
+"""
+from __future__ import annotations
+
+import configparser
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+ARMS = ("celo2", "adamw")
+MATMUL_PRECISIONS = ("default", "high", "highest")
+
+# Value kinds: a Python type, "path", "optional_str", or ("list", item_type).
+SCHEMA: dict[str, dict[str, Any]] = {
+    "run": {"arms": ("list", str), "seeds": ("list", int), "runs_dir": "path", "results_dir": "path"},
+    "data": {"dir": "path", "crop": int, "lesion_crop_prob": float},
+    "model": {"encoder_repo": str, "encoder_revision": str, "encoder_sha256": "optional_str", "pretrained": bool},
+    "train": {"epochs": int, "batch_size": int, "eval_batch_size": int, "warmup_frac": float, "threshold": float,
+              "matmul_precision": str, "deterministic": bool},
+    "loss": {"bce_weight": float, "dice_weight": float},
+    "optim.celo2": {"lr": ("list", float), "weight_decay": float, "mult_1d": float, "theta": "path",
+                    "theta_sha256": str},
+    "optim.adamw": {"lr": ("list", float), "weight_decay": float},
+}
+OPTIONAL_SECTIONS = {f"optim.{arm}" for arm in ARMS}
+
+
+class ConfigError(Exception):
+    """The configuration file is invalid; the message names the offending ``section.key``."""
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    """One training run: an optimizer arm, a learning rate and a seed."""
+
+    arm: str
+    lr: float
+    seed: int
+
+    @property
+    def name(self) -> str:
+        """Run folder name inside ``runs/<arm>/``."""
+        return f"lr{self.lr:g}_seed{self.seed}"
+
+
+def _scalar(raw: str, kind: Any, where: str) -> Any:
+    try:
+        if kind is bool:
+            lowered = raw.lower()
+            if lowered not in ("true", "false"):
+                raise ValueError(raw)
+            return lowered == "true"
+        return kind(raw)
+    except ValueError:
+        raise ConfigError(f"{where}: {raw!r} is not a valid {kind.__name__}") from None
+
+
+def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
+    raw = raw.strip()
+    if kind == "optional_str":
+        return raw or None
+    if raw == "":
+        raise ConfigError(f"{where}: empty value")
+    if kind == "path":
+        return (base / Path(raw).expanduser()).resolve()
+    if isinstance(kind, tuple):
+        items = [item.strip() for item in raw.split(",")]
+        if any(not item for item in items):
+            raise ConfigError(f"{where}: empty item in list {raw!r}")
+        return [_scalar(item, kind[1], where) for item in items]
+    return _scalar(raw, kind, where)
+
+
+def load_config(path: Path) -> dict[str, dict[str, Any]]:
+    """Parse and validate ``path``; see the module docstring for the rules."""
+    path = Path(path).resolve()
+    parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
+    parser.optionxform = str
+    if not parser.read(path, encoding="utf-8"):
+        raise ConfigError(f"{path}: cannot read")
+    out: dict[str, dict[str, Any]] = {}
+    for section in parser.sections():
+        if section not in SCHEMA:
+            raise ConfigError(f"unknown section [{section}]")
+        keys = SCHEMA[section]
+        for key in parser[section]:
+            if key not in keys:
+                raise ConfigError(f"unknown key {section}.{key}")
+        missing = [key for key in keys if key not in parser[section]]
+        if missing:
+            raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
+        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", path.parent)
+                        for key, kind in keys.items()}
+    for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
+        if section not in out:
+            raise ConfigError(f"missing section [{section}]")
+    for arm in out["run"]["arms"]:
+        if arm not in ARMS:
+            raise ConfigError(f"run.arms: unknown arm {arm!r} (known: {', '.join(ARMS)})")
+        if f"optim.{arm}" not in out:
+            raise ConfigError(f"run.arms lists {arm!r} but [optim.{arm}] is missing")
+    if out["train"]["matmul_precision"] not in MATMUL_PRECISIONS:
+        raise ConfigError(f"train.matmul_precision: must be one of {', '.join(MATMUL_PRECISIONS)}")
+    return out
+
+
+def expand_runs(cfg: dict[str, dict[str, Any]]) -> list[RunSpec]:
+    """Every run the config asks for: arms in config order, then that arm's ``lr`` list, then ``seeds``."""
+    return [RunSpec(arm, lr, seed)
+            for arm in cfg["run"]["arms"]
+            for lr in cfg[f"optim.{arm}"]["lr"]
+            for seed in cfg["run"]["seeds"]]
+
+
+def config_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]]) -> list[str]:
+    """Sorted ``section.key`` names whose values differ between two parsed configs."""
+    keys = {(s, k) for cfg in (a, b) for s, section in cfg.items() for k in section}
+    return sorted(f"{s}.{k}" for s, k in keys if a.get(s, {}).get(k) != b.get(s, {}).get(k))

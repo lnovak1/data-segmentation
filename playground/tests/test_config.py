@@ -1,0 +1,35 @@
+import copy
+
+import pytest
+
+from config import ConfigError, config_diff, expand_runs, load_config
+
+
+def test_single_values_become_lists(cfg):
+    assert cfg["run"]["arms"] == ["celo2", "adamw"] and cfg["run"]["seeds"] == [0]
+    assert cfg["optim.celo2"]["lr"] == [1e-4] and cfg["model"]["encoder_sha256"] is None
+
+
+def test_lists_and_expand_runs(tmp_cfg):
+    runs = expand_runs(load_config(tmp_cfg({"optim.celo2": {"lr": "1e-5, 1e-4"}, "run": {"seeds": "0, 1"}})))
+    assert [(r.arm, r.lr, r.seed) for r in runs][:2] == [("celo2", 1e-5, 0), ("celo2", 1e-5, 1)]
+    assert len(runs) == 6 and runs[0].name == "lr1e-05_seed0"
+
+
+def test_unknown_key_and_section_raise(tmp_cfg):
+    with pytest.raises(ConfigError, match="train.foo"):
+        load_config(tmp_cfg({"train": {"foo": "1"}}))
+    with pytest.raises(ConfigError, match="bar"):
+        load_config(tmp_cfg({"bar": {"x": "1"}}))
+
+
+def test_paths_resolve_against_config_dir(tmp_cfg, tmp_path, monkeypatch):
+    path = tmp_cfg({})
+    monkeypatch.chdir(tmp_path.parent)  # CWD elsewhere
+    assert load_config(path)["optim.celo2"]["theta"] == path.parent / "celo2" / "theta.state"
+
+
+def test_config_diff_names_keys(cfg):
+    other = copy.deepcopy(cfg)
+    other["train"]["epochs"] = 41
+    assert config_diff(cfg, other) == ["train.epochs"]
