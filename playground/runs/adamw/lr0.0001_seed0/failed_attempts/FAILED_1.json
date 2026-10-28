@@ -1,0 +1,7 @@
+{
+ "failed": "2026-10-28T17:16:29+00:00",
+ "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 4.07GiB with allocator GPU_0_bfc on device 0. [executable_name='jit_train_step'] [tf-allocator-allocation-error='']",
+ "context": {
+  "epochs_logged": 0
+ }
+}
