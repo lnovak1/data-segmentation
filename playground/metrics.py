@@ -96,12 +96,19 @@ def match(preds: list[tuple[Box, float]], gts: list[Box], iou_thr: float) -> tup
 
 
 def average_precision(scores: list[float], tp: list[bool], n_gt: int) -> float:
-    """PASCAL VOC all-points interpolated AP; 0.0 when there are no predictions or no ground truth."""
+    """PASCAL VOC all-points interpolated AP; 0.0 when there are no predictions or no ground truth.
+
+    Tied scores form one operating point (the curve is read only after the last prediction of each
+    distinct score, as scikit-learn does), so AP does not depend on the order of tied predictions —
+    which matters here because 8-bit peak scores saturate at 255.
+    """
     if not scores or n_gt == 0:
         return 0.0
-    order = np.argsort(-np.asarray(scores, float), kind="stable")
-    hits = np.asarray(tp, float)[order]
-    ctp, cfp = np.cumsum(hits), np.cumsum(1.0 - hits)
+    s = np.asarray(scores, float)
+    order = np.argsort(-s, kind="stable")
+    s, hits = s[order], np.asarray(tp, float)[order]
+    last_of_score = np.r_[np.nonzero(s[1:] != s[:-1])[0], len(s) - 1]
+    ctp, cfp = np.cumsum(hits)[last_of_score], np.cumsum(1.0 - hits)[last_of_score]
     recall = np.concatenate([[0.0], ctp / n_gt, [1.0]])
     precision = np.concatenate([[0.0], ctp / (ctp + cfp), [0.0]])
     precision = np.maximum.accumulate(precision[::-1])[::-1]

@@ -5,12 +5,15 @@ evaluation images), validates after every epoch, keeps the best checkpoint by va
 finishes with one evaluation of the best checkpoint on val and test. Everything goes into the run folder
 ``runs/<arm>/lr<lr>_seed<seed>/`` (see :mod:`records`):
 
-* a folder with ``DONE.json`` is finished and is returned untouched;
-* a folder with ``checkpoint_last/`` but no ``DONE.json`` resumes after the last finished epoch, with the
-  same data stream (the loader's randomness is keyed by seed and epoch), and refuses to resume if
-  ``config.cfg`` changed since the run started, naming the differing keys;
-* a non-finite loss stops the run with ``FAILED.json`` (step, epoch, learning rate); ``checkpoint_last/``
-  of the previous epoch is kept;
+* a folder with ``DONE.json`` is finished and is returned untouched — unless the keys that define the
+  run (:func:`config.run_diff`) changed, which is refused rather than silently reused;
+* an unfinished folder resumes after the last finished epoch (``checkpoint_last/``), with the same data
+  stream (the loader's randomness is keyed by seed and epoch); rows logged by the unfinished epoch are
+  dropped, so a resumed run's records equal an uninterrupted run's. It refuses to resume if the run's
+  config keys or any input file's SHA-256 changed, naming them;
+* every stop leaves ``FAILED.json`` (a non-finite loss records its step, epoch and learning rate and keeps
+  the previous epoch's ``checkpoint_last/``); the next attempt moves it to ``failed_attempts/``;
+* the evaluated best checkpoint must be the epoch ``epochs.csv`` names as best;
 * without a visible GPU the run refuses to start unless ``device="cpu"``.
 
 Validation loss is the mean over images of the per-image loss; training loss pools Dice over the batch.
@@ -24,8 +27,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import json
 import math
 import os
+import shutil
 import time
 from functools import partial
 from pathlib import Path
@@ -37,12 +42,12 @@ import optax
 from flax import serialization
 from PIL import Image
 
-from config import RunSpec, apply_xla_flags, config_diff, load_config
+from config import RunSpec, apply_xla_flags, load_config, run_diff
 from data import TrainLoader, iter_eval, load_split
 from losses import dice_bce
 from metrics import LESION_COLUMNS, lesion_summary, pixel_counts, summarize_pixels
 from model import UNetResNet18, pretrained_variables
-from optim import build_optimizer, make_schedule
+from optim import build_optimizer, make_schedule, state_nbytes
 from records import RunDir, append_index, env_info, sha256_file
 
 PER_IMAGE_COLUMNS = ["image_id", "tp", "fp", "fn", "tn", "dice", "iou", "precision", "recall", "loss"]
@@ -77,6 +82,13 @@ def save_checkpoint(path: Path, variables: dict, opt_state, epoch: int) -> None:
     tmp = path / "state.msgpack.tmp"
     tmp.write_bytes(blob)
     os.replace(tmp, path / "state.msgpack")
+    (path / "meta.json").write_text(json.dumps({"epoch": epoch}) + "\n")
+
+
+def checkpoint_epoch(path: Path) -> int | None:
+    """The epoch a checkpoint folder holds (from its small ``meta.json``), or ``None`` if there is none."""
+    meta = Path(path) / "meta.json"
+    return json.loads(meta.read_text())["epoch"] if meta.exists() and (Path(path) / "state.msgpack").exists() else None
 
 
 def load_checkpoint(path: Path, template: dict) -> dict:
@@ -122,29 +134,54 @@ def _truncate(path: Path, last_epoch: int) -> None:
 
 # ------------------------------------------------------------------------------------------- the run
 
+def config_mismatch(run_dir: Path, cfg: dict, config_path: Path, arm: str) -> list[str]:
+    """Keys that define this run (:func:`config.run_diff`) and differ between ``cfg`` and the run's snapshot."""
+    snapshot = Path(run_dir) / "config.cfg"
+    if not snapshot.exists():
+        return ["(no config.cfg snapshot in the run folder)"]
+    return run_diff(load_config(snapshot, base_dir=Path(config_path).parent), cfg, arm)
+
+
 def run(cfg: dict, spec: RunSpec, *, config_path: Path, data_dir: Path, device: str = "gpu") -> Path:
     """Train (or resume, or skip) one run and return its folder; see the module docstring."""
     if device == "gpu" and not _gpu_available():
         raise TrainError(f"no GPU visible (jax.devices() = {jax.devices()}); pass --device cpu to train on the CPU")
     run_dir = run_dir_for(cfg, spec)
     if (run_dir / "DONE.json").exists():
+        changed = config_mismatch(run_dir, cfg, config_path, spec.arm)
+        if changed:
+            raise TrainError(f"{run_dir} finished with a different config ({', '.join(changed)}); "
+                             "use another run.runs_dir for the new settings")
         return run_dir
+    rd = RunDir(run_dir)
+    if (rd.path / "FAILED.json").exists():  # an earlier attempt's record: keep it, out of the way
+        attempts = rd.path / "failed_attempts"
+        attempts.mkdir(exist_ok=True)
+        os.replace(rd.path / "FAILED.json", attempts / f"FAILED_{len(list(attempts.glob('FAILED_*.json'))) + 1}.json")
     placement = jax.default_device(jax.devices("cpu")[0]) if device == "cpu" else contextlib.nullcontext()
-    with placement, jax.default_matmul_precision(cfg["train"]["matmul_precision"]):
-        _train(cfg, spec, Path(config_path), Path(data_dir), RunDir(run_dir), device)
+    try:
+        with placement, jax.default_matmul_precision(cfg["train"]["matmul_precision"]):
+            _train(cfg, spec, Path(config_path), Path(data_dir), rd, device)
+    except BaseException as e:  # every stop leaves FAILED.json (spec §8); a non-finite loss already wrote its own
+        if not (rd.path / "FAILED.json").exists():
+            rd.mark_failed(f"{type(e).__name__}: {e}", {"epochs_logged": rd.epochs_logged()})
+        raise
     return run_dir
 
 
 def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunDir, device: str) -> None:
     t_cfg, d_cfg = cfg["train"], cfg["data"]
     snapshot = rd.path / "config.cfg"
-    if snapshot.exists():
-        changed = config_diff(load_config(snapshot, base_dir=config_path.parent), cfg)
-        if changed:
-            raise TrainError(f"{rd.path}: config.cfg changed since this run started ({', '.join(changed)}); "
-                             "restore it or start a new run folder")
-    else:
+    fresh = not snapshot.exists()
+    if fresh:
         rd.write_config(config_path)
+    changed = config_mismatch(rd.path, cfg, config_path, spec.arm)
+    if changed:
+        if fresh:  # nothing ran: do not leave a snapshot that would block the next attempt
+            snapshot.unlink()
+        what = ("config.cfg on disk differs from the config this run was given" if fresh
+                else "config.cfg changed since this run started")
+        raise TrainError(f"{rd.path}: {what} ({', '.join(changed)}); restore it or start a new run folder")
 
     train_split, val_split, test_split = (load_split(data_dir, s) for s in ("train", "val", "test"))
     loader = TrainLoader(*train_split, crop=d_cfg["crop"], lesion_prob=d_cfg["lesion_crop_prob"],
@@ -157,15 +194,21 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
     tx, provenance = build_optimizer(cfg, spec.arm, spec.lr, total_steps)
     opt_state = tx.init(variables["params"])
 
-    start_epoch, best_dice, best_epoch = 1, -1.0, 0
-    if (rd.path / "checkpoint_last").exists():
+    provenance["opt_state_mb"] = state_nbytes(opt_state) / 2**20
+
+    last_epoch = checkpoint_epoch(rd.path / "checkpoint_last") or 0
+    if last_epoch:
         ck = load_checkpoint(rd.path / "checkpoint_last", {"variables": variables, "opt_state": opt_state})
-        variables, opt_state, start_epoch = ck["variables"], ck["opt_state"], ck["epoch"] + 1
-        for name in ("steps.csv", "epochs.csv"):
-            _truncate(rd.path / name, ck["epoch"])
-        for row in _read_rows(rd.path / "epochs.csv"):
-            if float(row["val_dice_micro"]) > best_dice:
-                best_dice, best_epoch = float(row["val_dice_micro"]), int(row["epoch"])
+        variables, opt_state = ck["variables"], ck["opt_state"]
+    for name in ("steps.csv", "epochs.csv"):  # rows of an unfinished epoch would otherwise be logged twice
+        _truncate(rd.path / name, last_epoch)
+    start_epoch, best_dice, best_epoch = last_epoch + 1, -1.0, 0
+    for row in _read_rows(rd.path / "epochs.csv"):
+        if float(row["val_dice_micro"]) > best_dice:
+            best_dice, best_epoch = float(row["val_dice_micro"]), int(row["epoch"])
+    if best_epoch and best_epoch == last_epoch and checkpoint_epoch(rd.path / "checkpoint_best") != last_epoch:
+        # stopped between saving checkpoint_last and checkpoint_best: both hold that epoch's weights
+        shutil.copytree(rd.path / "checkpoint_last", rd.path / "checkpoint_best", dirs_exist_ok=True)
 
     hashes = {p.name: sha256_file(p) for p in sorted(data_dir.glob("images_*.npy"))}
     hashes |= {name: sha256_file(data_dir / name) for name in ("index.json", "boxes.json")}
@@ -176,8 +219,16 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
     flags = {"matmul_precision": t_cfg["matmul_precision"], "deterministic": t_cfg["deterministic"],
              "XLA_FLAGS": os.environ.get("XLA_FLAGS"), "device": device, "data_dir": str(data_dir),
              "steps_per_epoch": loader.steps_per_epoch, "resumed_at_epoch": start_epoch if start_epoch > 1 else None}
-    rd.write_env(env_info(hashes, flags, provenance)) if start_epoch == 1 else \
+    first_env = rd.path / "env.json"
+    if first_env.exists():  # a resume (or restart): the inputs must be the ones this run started with
+        started = json.loads(first_env.read_text())["sha256"]
+        differ = sorted(k for k in hashes if k in started and started[k] != hashes[k])
+        if differ:
+            raise TrainError(f"{rd.path}: inputs changed since this run started ({', '.join(differ)}); "
+                             "restore them or start a new run folder")
         rd.write_json(f"env_resume_epoch{start_epoch}.json", env_info(hashes, flags, provenance))
+    else:
+        rd.write_env(env_info(hashes, flags, provenance))
 
     model = UNetResNet18()
     bce_w, dice_w, threshold = cfg["loss"]["bce_weight"], cfg["loss"]["dice_weight"], t_cfg["threshold"]
@@ -220,11 +271,10 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
             train_losses.append(loss)
         train_seconds = time.perf_counter() - t0
         variables = {"params": state["params"], "batch_stats": state["batch_stats"]}
-        _, counts, val_losses = _evaluate(eval_step, variables, val_split, t_cfg["eval_batch_size"])
-        pix = summarize_pixels(counts)
+        pix, val_loss = _validate(eval_step, variables, val_split, t_cfg["eval_batch_size"])
         stats = dev.memory_stats() or {}
         rd.append_epoch({
-            "epoch": epoch, "train_loss": float(np.mean(train_losses)), "val_loss": float(np.mean(val_losses)),
+            "epoch": epoch, "train_loss": float(np.mean(train_losses)), "val_loss": val_loss,
             **{f"val_{k}_{agg}": pix[agg][k] for agg in ("micro", "mean") for k in ("dice", "iou", "precision", "recall")},
             "epoch_seconds": time.perf_counter() - t0,
             "images_per_sec": loader.steps_per_epoch * t_cfg["batch_size"] / train_seconds,
@@ -235,6 +285,9 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
             save_checkpoint(rd.path / "checkpoint_best", variables, state["opt_state"], epoch)
 
     best = load_checkpoint(rd.path / "checkpoint_best", {"variables": variables, "opt_state": state["opt_state"]})
+    if best["epoch"] != best_epoch:
+        raise TrainError(f"{rd.path}: checkpoint_best holds epoch {best['epoch']}, but epochs.csv's best is "
+                         f"epoch {best_epoch}; the records would not match the evaluated weights")
     results = {name: _final_evaluation(rd, name, split, eval_step, best["variables"], t_cfg, best["epoch"])
                for name, split in (("val", val_split), ("test", test_split))}
     epochs_rows = _read_rows(rd.path / "epochs.csv")
@@ -245,6 +298,12 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
            "total_seconds": sum(float(r["epoch_seconds"]) for r in epochs_rows)}
     append_index(cfg["run"]["results_dir"], row)
     rd.mark_done({**row, "val": results["val"], "test": results["test"]})
+
+
+def _validate(eval_step, variables: dict, split: tuple, batch_size: int) -> tuple[dict, float]:
+    """Per-epoch validation: the pixel summary and the mean per-image loss (no maps leave the device)."""
+    _, counts, losses = _evaluate(eval_step, variables, split, batch_size)
+    return summarize_pixels(counts), float(np.mean(losses))
 
 
 def _evaluate(eval_step, variables: dict, split: tuple, batch_size: int, out_dir: Path | None = None):

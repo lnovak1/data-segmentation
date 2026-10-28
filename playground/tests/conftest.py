@@ -69,12 +69,23 @@ def tiny_data_dir(tmp_path):
     return out
 
 
+TINY_EDITS = {"model": {"pretrained": "false"}, "data": {"crop": "64"},
+              "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
+              "optim.celo2": {"theta": str(PLAYGROUND / "celo2" / "theta.state")}}
+
+
+def tiny_edits(**changes: dict[str, str]) -> dict[str, dict[str, str]]:
+    """``TINY_EDITS`` with some sections' keys changed, e.g. ``tiny_edits(train={"epochs": "3"})``."""
+    out = {s: dict(v) for s, v in TINY_EDITS.items()}
+    for section, values in changes.items():
+        out.setdefault(section.replace("__", "."), {}).update(values)
+    return out
+
+
 @pytest.fixture
 def cfg_path(tmp_cfg):
     """A tiny, CPU-friendly copy of the config (random encoder, 64-px crops, 2 epochs)."""
-    return tmp_cfg({"model": {"pretrained": "false"}, "data": {"crop": "64"},
-                    "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
-                    "optim.celo2": {"theta": str(PLAYGROUND / "celo2" / "theta.state")}})
+    return tmp_cfg(TINY_EDITS)
 
 
 @pytest.fixture

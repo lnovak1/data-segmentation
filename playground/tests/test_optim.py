@@ -30,6 +30,13 @@ def test_schedule_shape():
     assert float(s(25)) == pytest.approx(0.5e-4, rel=1e-6) and float(s(500)) < 1e-4
 
 
+def test_state_nbytes_is_larger_for_celo2(cfg, tiny_params):
+    from optim import state_nbytes
+    sizes = {arm: state_nbytes(build_optimizer(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
+    param_bytes = sum(p.nbytes for p in jax.tree.leaves(tiny_params))
+    assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
+
+
 def test_theta_hash_refusal(tmp_path):
     (tmp_path / "t.state").write_bytes(b"not theta")
     with pytest.raises(ThetaError, match="sha256"):

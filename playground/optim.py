@@ -31,6 +31,11 @@ class ThetaError(Exception):
     """``theta.state`` is not the pinned Celo2 weight file."""
 
 
+def state_nbytes(opt_state) -> int:
+    """Bytes held by an optimizer state — a deterministic memory figure, unlike allocator peaks."""
+    return int(sum(getattr(x, "nbytes", 0) for x in jax.tree.leaves(opt_state)))
+
+
 def param_labels(params):
     """``"celo2"`` for every parameter with ≥ 2 dimensions, ``"adam"`` for the rest (the README rule)."""
     return jax.tree.map(lambda p: "adam" if p.ndim <= 1 else "celo2", params)

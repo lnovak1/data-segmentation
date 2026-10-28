@@ -49,6 +49,19 @@ def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
     assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_deterministic_ops=true"
 
 
+def test_run_diff_ignores_the_sweep_lists_but_not_the_run_settings(cfg):
+    from config import run_diff
+    other = copy.deepcopy(cfg)
+    other["run"]["seeds"] = [0, 1, 2]
+    other["optim.celo2"]["lr"] = [1e-5, 1e-4]  # this run's own lr is in its folder name
+    other["optim.celo2"]["mult_1d"] = 2.0  # the other arm's settings
+    other["data"]["dir"] = cfg["data"]["dir"].parent / "elsewhere"  # data identity is checked by hash
+    assert run_diff(cfg, other, "adamw") == []
+    other["train"]["epochs"] = 41
+    other["optim.adamw"]["weight_decay"] = 0.0
+    assert run_diff(cfg, other, "adamw") == ["optim.adamw.weight_decay", "train.epochs"]
+
+
 def test_config_diff_names_keys(cfg):
     other = copy.deepcopy(cfg)
     other["train"]["epochs"] = 41

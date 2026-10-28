@@ -26,6 +26,15 @@ def test_ap_known_values():
     assert average_precision([], [], 3) == 0.0
 
 
+def test_ap_ties_do_not_depend_on_order():
+    # 8-bit peaks saturate at 255, so many components tie at score 1.0
+    a = average_precision([1.0, 1.0, 1.0, 1.0], [False, False, True, True], 2)
+    b = average_precision([1.0, 1.0, 1.0, 1.0], [True, True, False, False], 2)
+    assert a == b == pytest.approx(0.5)
+    # tie at 1.0 → one point (recall 0.5, precision 0.5); then (1.0, 2/3); interpolation lifts the first to 2/3
+    assert average_precision([1.0, 1.0, 0.5], [True, False, True], 2) == pytest.approx(2 / 3)
+
+
 def test_nested_gt_boxes_are_counted_separately():
     _, matched = match([((0, 0, 20, 20), 0.9)], [(0, 0, 20, 20), (5, 5, 10, 10)], 0.3)
     assert matched == [True, False]

@@ -1,11 +1,13 @@
 import csv
 import json
+import shutil
 
 import numpy as np
 import pytest
 
 import train
 from config import RunSpec, load_config
+from conftest import tiny_edits
 from data import TrainLoader
 from train import TrainError, run, run_dir_for
 
@@ -18,17 +20,32 @@ def _epochs(run_dir):
         return [int(r["epoch"]) for r in csv.DictReader(f)]
 
 
-def _patch_epoch(monkeypatch, at_epoch, change):
-    """Make ``TrainLoader.epoch(at_epoch)`` misbehave: ``change`` is "interrupt" or "nan"."""
+def _steps(run_dir):
+    with (run_dir / "steps.csv").open(newline="") as f:
+        return [(int(r["step"]), int(r["epoch"]), r["loss"]) for r in csv.DictReader(f)]
+
+
+def _patch_epoch(monkeypatch, at_epoch, change, after=0):
+    """Make ``TrainLoader.epoch(at_epoch)`` misbehave after ``after`` batches.
+
+    ``change``: "interrupt" (KeyboardInterrupt), "error" (RuntimeError) or "nan" (NaN images).
+    """
     original = TrainLoader.epoch
 
     def patched(self, e):
-        if e == at_epoch and change == "interrupt":
-            raise KeyboardInterrupt
-        for images, masks in original(self, e):
-            yield (images * np.nan if e == at_epoch else images), masks
+        for i, (images, masks) in enumerate(original(self, e)):
+            if e == at_epoch and i == after and change in ("interrupt", "error"):
+                raise KeyboardInterrupt if change == "interrupt" else RuntimeError("disk full")
+            yield (images * np.nan if e == at_epoch and change == "nan" else images), masks
 
     monkeypatch.setattr(TrainLoader, "epoch", patched)
+
+
+def _interrupt(monkeypatch, cfg, cfg_path, data_dir, at_epoch, after=0):
+    with monkeypatch.context() as m:
+        _patch_epoch(m, at_epoch, "interrupt", after)
+        with pytest.raises(KeyboardInterrupt):
+            run(cfg, ADAMW, config_path=cfg_path, data_dir=data_dir, device="cpu")
 
 
 def test_two_epoch_run_writes_every_record(tiny_cfg, tiny_data_dir, cfg_path, tmp_path):
@@ -42,6 +59,7 @@ def test_two_epoch_run_writes_every_record(tiny_cfg, tiny_data_dir, cfg_path, tm
     assert len((tmp_path / "results/index.csv").read_text().splitlines()) == 2
     env = json.loads((d / "env.json").read_text())
     assert env["optimizer"]["arm"] == "celo2" and len(env["sha256"]["images_train.npy"]) == 64
+    assert env["optimizer"]["opt_state_mb"] > 0
 
 
 def test_done_run_is_skipped(tiny_cfg, tiny_data_dir, cfg_path):
@@ -51,26 +69,101 @@ def test_done_run_is_skipped(tiny_cfg, tiny_data_dir, cfg_path):
     assert (d / "epochs.csv").stat().st_mtime_ns == mtime
 
 
+def test_finished_run_with_changed_config_is_refused(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg):
+    run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    edited = tmp_cfg(tiny_edits(train={"epochs": "3"}))
+    with pytest.raises(TrainError, match="train.epochs"):
+        run(load_config(edited), ADAMW, config_path=edited, data_dir=tiny_data_dir, device="cpu")
+
+
 def test_resume_after_interruption(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
-    with monkeypatch.context() as m:
-        _patch_epoch(m, 2, "interrupt")
-        with pytest.raises(KeyboardInterrupt):
-            run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
     d = run_dir_for(tiny_cfg, ADAMW)
     assert _epochs(d) == [1] and not (d / "DONE.json").exists()
     run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
     assert _epochs(d) == [1, 2] and (d / "DONE.json").exists()
 
 
-def test_resume_refuses_changed_config(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg, monkeypatch):
+@pytest.mark.parametrize("at_epoch", [1, 2])
+def test_resume_mid_epoch_matches_an_uninterrupted_run(at_epoch, tiny_cfg, tiny_data_dir, cfg_path, tmp_path,
+                                                        monkeypatch):
+    ref_dir = tmp_path / "reference"
+    ref_dir.mkdir()
+    ref_cfg_path = ref_dir / "config.cfg"
+    shutil.copyfile(cfg_path, ref_cfg_path)
+    ref = run(load_config(ref_cfg_path), ADAMW, config_path=ref_cfg_path, data_dir=tiny_data_dir, device="cpu")
+
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=at_epoch, after=2)
+    d = run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    assert _steps(d) == _steps(ref) and _epochs(d) == [1, 2]
+    assert (d / "checkpoint_last/state.msgpack").read_bytes() == (ref / "checkpoint_last/state.msgpack").read_bytes()
+
+
+def test_best_checkpoint_survives_interrupt_between_saves(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    dice = iter([0.5, 0.4])  # epoch 1 is the best; epoch 2 is worse
+
+    def scripted(*args, **kwargs):
+        d = next(dice)
+        scores = {"dice": d, "iou": d, "precision": d, "recall": d}
+        return {"micro": dict(scores), "mean": dict(scores)}, 0.1
+
+    monkeypatch.setattr(train, "_validate", scripted)
+    real_save, fired = train.save_checkpoint, []
+
+    def flaky(path, *args, **kwargs):
+        if path.name == "checkpoint_best" and not fired:
+            fired.append(True)
+            raise KeyboardInterrupt  # after checkpoint_last(1), before checkpoint_best(1)
+        return real_save(path, *args, **kwargs)
+
     with monkeypatch.context() as m:
-        _patch_epoch(m, 2, "interrupt")
+        m.setattr(train, "save_checkpoint", flaky)
         with pytest.raises(KeyboardInterrupt):
             run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
-    edited = tmp_cfg({"model": {"pretrained": "false"}, "data": {"crop": "64"},
-                      "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "3"}})
+    d = run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    done = json.loads((d / "DONE.json").read_text())
+    assert done["best_epoch"] == 1 and json.loads((d / "test_summary.json").read_text())["checkpoint_epoch"] == 1
+
+
+def test_resume_refuses_changed_config(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg, monkeypatch):
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
+    edited = tmp_cfg(tiny_edits(train={"epochs": "3"}))
     with pytest.raises(TrainError, match="train.epochs"):
         run(load_config(edited), ADAMW, config_path=edited, data_dir=tiny_data_dir, device="cpu")
+
+
+def test_resume_allows_changing_only_the_sweep_lists(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg, monkeypatch):
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
+    edited = tmp_cfg(tiny_edits(run={"seeds": "0, 1, 2"}, optim__celo2={"lr": "1e-5, 1e-4"}))
+    d = run(load_config(edited), ADAMW, config_path=edited, data_dir=tiny_data_dir, device="cpu")
+    assert (d / "DONE.json").exists()
+
+
+def test_snapshot_must_match_the_config_in_memory(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg):
+    tmp_cfg(tiny_edits(train={"epochs": "3"}))  # the file changes after the config was read
+    with pytest.raises(TrainError, match="train.epochs"):
+        run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+
+
+def test_resume_refuses_changed_data(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
+    boxes = json.loads((tiny_data_dir / "boxes.json").read_text())
+    boxes["tr0000"][0]["xmax"] += 1
+    (tiny_data_dir / "boxes.json").write_text(json.dumps(boxes))
+    with pytest.raises(TrainError, match="boxes.json"):
+        run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+
+
+def test_any_stop_writes_failed_and_a_later_success_moves_it_aside(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    with monkeypatch.context() as m:
+        _patch_epoch(m, 2, "error")
+        with pytest.raises(RuntimeError, match="disk full"):
+            run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    d = run_dir_for(tiny_cfg, ADAMW)
+    assert "disk full" in json.loads((d / "FAILED.json").read_text())["error"]
+    run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    assert (d / "DONE.json").exists() and not (d / "FAILED.json").exists()
+    assert len(list((d / "failed_attempts").glob("FAILED_*.json"))) == 1
 
 
 def test_non_finite_loss_writes_failed(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):

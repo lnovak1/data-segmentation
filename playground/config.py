@@ -144,3 +144,15 @@ def config_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]]) -> l
     """Sorted ``section.key`` names whose values differ between two parsed configs."""
     keys = {(s, k) for cfg in (a, b) for s, section in cfg.items() for k in section}
     return sorted(f"{s}.{k}" for s, k in keys if a.get(s, {}).get(k) != b.get(s, {}).get(k))
+
+
+def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: str) -> list[str]:
+    """:func:`config_diff` restricted to the keys that define one run of ``arm``.
+
+    Left out: the sweep lists (``run.arms``, ``run.seeds``, the arm's own ``lr`` list — the run's lr and
+    seed are in its folder name), the other arms' sections, and ``data.dir`` (where the data lives may
+    change, e.g. on WSL; *what* the data is, is checked by hash).
+    """
+    ignored = {"run.arms", "run.seeds", "data.dir", f"optim.{arm}.lr"}
+    return [k for k in config_diff(a, b)
+            if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))]
