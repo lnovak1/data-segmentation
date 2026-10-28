@@ -86,6 +86,88 @@ Chen et al., AAAI 2024, 38(20):21940–21948, DOI 10.1609/aaai.v38i20.30196; pag
 ## 6. Environment
 
 - Windows 11 Pro; NVIDIA GeForce RTX 5070 (12 GB), driver 617.14.
-- WSL2 is enabled but has no Linux distribution yet. JAX on Windows is CPU-only.
-- Playground venv: Python 3.12.10, `jax`/`jaxlib` 0.12.0.1, `dm-haiku` 0.0.17, numpy 2.5.4.
-  `celo2-optax`, `optax` and `flax` are not installed yet.
+- **Windows venv (development, CPU only):** Python 3.12.10, `jax`/`jaxlib` 0.12.0.1, `flax` 0.12.12,
+  `optax` 0.2.8, `dm-haiku` 0.0.17, numpy 2.5.4 (`requirements-dev.txt`, `requirements-nodeps.txt`).
+  flax and celo2-optax are installed without dependencies: no orbax-checkpoint version installs there.
+- **GPU environment (all training):** WSL2 Ubuntu 24.04, Python 3.12.3, `jax[cuda13]` 0.12.0.1
+  (jax-cuda13-plugin 0.12.0.1, cuDNN 9.27.0.42), flax 0.12.12, optax 0.2.8, celo2-optax at commit
+  `bb7fd56`, frozen in `requirements-jax.txt`. JAX sees the GPU as `CudaDevice(id=0)`.
+- On that stack the full suite passes (98 tests), including the Flax-vs-smp parity check at 512² and
+  768×1152, with `--xla_gpu_deterministic_ops=true`.
+
+## 7. Optimizer cost on the GPU
+
+`bench_optim.py`: one jitted `update` on the real ResNet18-UNet parameter tree, fixed random gradients,
+20 warm-up and 200 timed calls, each arm in its own process (`results/optim_bench.csv`, 2026-10-28):
+
+| Arm | ms per update | Peak device memory | Optimizer state |
+|---|---|---|---|
+| Celo2 | 60.49 ± 0.83 | 1,414 MB | 219.6 MB |
+| AdamW | 2.07 ± 0.47 | 468 MB | 109.3 MB |
+
+A Celo2 update costs about 29× an AdamW update, and its state is twice as large. (Measured with the
+training flags below; an earlier run under XLA's default allocator gave 61.87 and 2.24 ms.)
+
+**WSL2 allocation cap.** Under WSL2, XLA's default device allocator (CUDA virtual memory management)
+cannot hand out one block of 4 GiB or more however much memory is free: 3.99 GiB works and 4.00 GiB
+fails under every JAX allocator mode, while plain `cuMemAlloc` and `cuMemCreate` give 8 GiB. The train
+step (batch 8, 512² crops) needs one ~4.1 GiB block, so the first sweep stopped in step 1 of both arms.
+`config.apply_xla_flags` therefore adds `--xla_gpu_experimental_vmm_disabled=true` under WSL2. It
+changes where memory comes from, not what is computed; env.json records it in `XLA_FLAGS`.
+
+**Cost of determinism.** One full train step (forward, backward, update; batch 8, 512² crops), median of
+15 steps after warm-up, 2026-10-28:
+
+| Arm, matmul precision | `--xla_gpu_deterministic_ops=true` | without |
+|---|---|---|
+| AdamW, `highest` (fp32) | 704 ms | 116 ms |
+| AdamW, `default` | 609 ms | 75 ms |
+| Celo2, `highest` (fp32) | 762 ms | – |
+
+Deterministic ops make a step about 6× slower; fp32 matmuls about 1.2–1.5×. The first comparison runs
+deterministic in fp32, as the spec says: ≈ 4 min per epoch, ≈ 2.7 h per arm for 40 epochs.
+
+## 8. First comparison: Celo2 vs AdamW (one LR, one seed)
+
+`sweep.py --config config.cfg` in the GPU environment, 2026-10-28: LR 1e-4 for both arms, weight decay
+0.1, seed 0, 40 epochs, batch 8, 512² crops, fp32 matmuls, deterministic ops. Each run is scored with its
+best checkpoint by validation micro Dice; records in `runs/<arm>/lr0.0001_seed0/` and `results/index.csv`
+(whose `run_dir` holds the WSL path).
+
+| | Celo2 | AdamW |
+|---|---|---|
+| Best epoch (val micro Dice) | 36 | 36 |
+| Val micro Dice / mean Dice | 0.7765 / 0.7207 | 0.7706 / 0.7101 |
+| Test micro Dice / mean Dice | 0.7841 / 0.7094 | 0.7899 / 0.7148 |
+| Test pixel precision / recall (micro) | 0.7992 / 0.7695 | 0.8206 / 0.7613 |
+| Test lesion F1 / AP, IoU ≥ 0.3 | 0.7292 / 0.6466 | 0.7419 / 0.6678 |
+| Test lesion F1 / AP, IoU ≥ 0.5 | 0.6441 / 0.4806 | 0.6586 / 0.5154 |
+| Val micro Dice, epochs 1 / 10 / 20 / 40 | 0.469 / 0.702 / 0.738 / 0.774 | 0.370 / 0.695 / 0.749 / 0.770 |
+| First epoch with val micro Dice ≥ 0.75 | 21 | 18 |
+| Epoch time (median) / total | 252 s / 2.83 h | 234 s / 2.61 h |
+| Peak device memory | 4,547 MB | 4,416 MB |
+
+Lesion metrics count each box once: 853 in val and 1,720 in test (train 5,871; 8,444 in all). Validation favours Celo2 and
+test favours AdamW, both by about 0.006 micro Dice. A paired bootstrap over images
+(`analysis/compare_runs.py`, 10,000 resamples, seed 0) puts every difference's 95% interval across or at
+zero:
+
+| Split, metric | Celo2 − AdamW | 95% interval | Celo2 ahead |
+|---|---|---|---|
+| Val micro Dice | +0.0059 | [−0.0041, +0.0159] | 87.2% |
+| Val mean Dice | +0.0106 | [−0.0060, +0.0280] | 88.6% |
+| Test micro Dice | −0.0058 | [−0.0123, +0.0005] | 3.5% |
+| Test mean Dice | −0.0054 | [−0.0169, +0.0061] | 17.1% |
+
+The interval covers evaluation-image noise only; with one seed, seed-to-seed noise is not measured. **At
+LR 1e-4 and seed 0 neither optimizer is ahead.** The question needs the LR sweep and more seeds.
+
+**Time.** Celo2's epoch is 18 s (8%) longer: 311 steps × about 58 ms of extra update time, as the
+benchmark in §7 predicts. The spec's estimate of ≈ 1 GPU-hour per arm assumed no deterministic ops;
+with them, an arm takes 2.6–2.8 h.
+
+**Restarts.** Both arms first stopped in step 1 on the WSL2 allocation cap (§7); each folder's
+`failed_attempts/` keeps that attempt's `FAILED_1.json` and `env_1.json`. Celo2's also keeps
+`env_resume_epoch1_1.json`, from a second attempt stopped by hand after 26 steps because it had recorded
+itself as a resume (fixed in `train.py`, commit c0a0bc4). No stopped attempt saved a checkpoint, so both
+runs trained from scratch, and each `env.json` records the flags they ran with.
