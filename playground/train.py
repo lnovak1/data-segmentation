@@ -12,7 +12,9 @@ finishes with one evaluation of the best checkpoint on val and test. Everything 
   dropped, so a resumed run's records equal an uninterrupted run's. It refuses to resume if the run's
   config keys or any input file's SHA-256 changed, naming them;
 * every stop leaves ``FAILED.json`` (a non-finite loss records its step, epoch and learning rate and keeps
-  the previous epoch's ``checkpoint_last/``); the next attempt moves it to ``failed_attempts/``;
+  the previous epoch's ``checkpoint_last/``); the next attempt moves it to ``failed_attempts/``. An
+  attempt that saved no checkpoint carried nothing over, so the next one is the run's start: its
+  ``env.json`` moves there too and a new one is written;
 * the evaluated best checkpoint must be the epoch ``epochs.csv`` names as best;
 * without a visible GPU the run refuses to start unless ``device="cpu"``.
 
@@ -30,6 +32,7 @@ import csv
 import json
 import math
 import os
+import re
 import shutil
 import time
 from functools import partial
@@ -134,6 +137,15 @@ def _truncate(path: Path, last_epoch: int) -> None:
 
 # ------------------------------------------------------------------------------------------- the run
 
+def _move_aside(run_dir: Path, path: Path) -> None:
+    """Keep an earlier attempt's record, out of the way: ``failed_attempts/<stem>_<n><suffix>``."""
+    attempts = run_dir / "failed_attempts"
+    attempts.mkdir(exist_ok=True)
+    pattern = rf"{re.escape(path.stem)}_\d+{re.escape(path.suffix)}"
+    n = sum(1 for p in attempts.iterdir() if re.fullmatch(pattern, p.name)) + 1
+    os.replace(path, attempts / f"{path.stem}_{n}{path.suffix}")
+
+
 def config_mismatch(run_dir: Path, cfg: dict, config_path: Path, arm: str) -> list[str]:
     """Keys that define this run (:func:`config.run_diff`) and differ between ``cfg`` and the run's snapshot."""
     snapshot = Path(run_dir) / "config.cfg"
@@ -155,9 +167,7 @@ def run(cfg: dict, spec: RunSpec, *, config_path: Path, data_dir: Path, device: 
         return run_dir
     rd = RunDir(run_dir)
     if (rd.path / "FAILED.json").exists():  # an earlier attempt's record: keep it, out of the way
-        attempts = rd.path / "failed_attempts"
-        attempts.mkdir(exist_ok=True)
-        os.replace(rd.path / "FAILED.json", attempts / f"FAILED_{len(list(attempts.glob('FAILED_*.json'))) + 1}.json")
+        _move_aside(rd.path, rd.path / "FAILED.json")
     placement = jax.default_device(jax.devices("cpu")[0]) if device == "cpu" else contextlib.nullcontext()
     try:
         with placement, jax.default_matmul_precision(cfg["train"]["matmul_precision"]):
@@ -220,7 +230,10 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
              "XLA_FLAGS": os.environ.get("XLA_FLAGS"), "device": device, "data_dir": str(data_dir),
              "steps_per_epoch": loader.steps_per_epoch, "resumed_at_epoch": start_epoch if start_epoch > 1 else None}
     first_env = rd.path / "env.json"
-    if first_env.exists():  # a resume (or restart): the inputs must be the ones this run started with
+    if first_env.exists() and not last_epoch:  # the earlier attempt saved no checkpoint: this one is the start
+        for old in [first_env, *sorted(rd.path.glob("env_resume_epoch*.json"))]:
+            _move_aside(rd.path, old)
+    if first_env.exists():  # a resume: the inputs must be the ones this run started with
         started = json.loads(first_env.read_text())["sha256"]
         differ = sorted(k for k in hashes if k in started and started[k] != hashes[k])
         if differ:

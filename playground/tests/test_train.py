@@ -166,6 +166,23 @@ def test_any_stop_writes_failed_and_a_later_success_moves_it_aside(tiny_cfg, tin
     assert len(list((d / "failed_attempts").glob("FAILED_*.json"))) == 1
 
 
+def test_restart_before_any_checkpoint_records_the_new_start(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    # an attempt that stopped before its first checkpoint carried nothing over: env.json must describe the
+    # attempt that trains, and the first attempt's env.json stays with its FAILED record
+    with monkeypatch.context() as m:
+        _patch_epoch(m, 1, "error")
+        m.setenv("XLA_FLAGS", "--first_attempt")
+        with pytest.raises(RuntimeError, match="disk full"):
+            run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    d = run_dir_for(tiny_cfg, ADAMW)
+    run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    assert "--first_attempt" not in (json.loads((d / "env.json").read_text())["flags"]["XLA_FLAGS"] or "")
+    assert not list(d.glob("env_resume_epoch*.json"))
+    attempts = d / "failed_attempts"
+    assert json.loads((attempts / "env_1.json").read_text())["flags"]["XLA_FLAGS"] == "--first_attempt"
+    assert (attempts / "FAILED_1.json").exists()
+
+
 def test_non_finite_loss_writes_failed(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
     _patch_epoch(monkeypatch, 2, "nan")
     with pytest.raises(TrainError, match="non-finite"):
