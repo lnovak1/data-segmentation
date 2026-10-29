@@ -63,7 +63,7 @@ def main(a_dir: Path, b_dir: Path, out: Path) -> None:
     scores, diffs = fig.add_axes((0.235, 0.09, 0.27, 0.30)), fig.add_axes((0.715, 0.09, 0.255, 0.30))
 
     # Top row: per-epoch curves.
-    panels = (("val_dice_micro", "Validation Dice (pooled pixels)", False),
+    panels = (("val_dice_micro", "Validation Dice (pooled); dots: best epoch", False),
               ("train_loss", "Training loss (BCE + Dice)", True), ("val_loss", "Validation loss", True))
     for ax, (key, title, log) in zip(curves, panels):
         style(ax, title, xlabel="Epoch")
@@ -71,7 +71,8 @@ def main(a_dir: Path, b_dir: Path, out: Path) -> None:
             ax.plot(run["epoch"], run[key], color=color, linewidth=2, label=run["name"])
         if log:
             ax.set_yscale("log")
-            ticks = [0.2, 0.3, 0.5, 1.0]
+            lo, hi = min(min(r[key]) for r in runs), max(max(r[key]) for r in runs)
+            ticks = [t for t in (0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5) if lo <= t <= hi]
             ax.set_yticks(ticks, [f"{t:g}" for t in ticks])
             ax.minorticks_off()
         ax.set_xlim(0, max(runs[0]["epoch"]) + 1)
@@ -79,10 +80,6 @@ def main(a_dir: Path, b_dir: Path, out: Path) -> None:
         e = run["done"]["best_epoch"]
         curves[0].scatter([e], [run["val_dice_micro"][e - 1]], s=40, color=color, edgecolors=SURFACE,
                           linewidths=2, zorder=3)
-    curves[0].annotate(f"best checkpoint\n(epoch {runs[0]['done']['best_epoch']})",
-                       (runs[0]["done"]["best_epoch"], runs[0]["val_dice_micro"][runs[0]["done"]["best_epoch"] - 1]),
-                       xytext=(-6, -38), textcoords="offset points", ha="right", fontsize=7.5, color=INK_2,
-                       arrowprops={"arrowstyle": "-", "color": MUTED, "linewidth": 0.8})
 
     # Bottom left: the best checkpoint's scores, one row per split and metric.
     rows = []
@@ -98,9 +95,11 @@ def main(a_dir: Path, b_dir: Path, out: Path) -> None:
             scores.scatter([v], [yy], s=48, color=color, edgecolors=SURFACE, linewidths=2, zorder=3)
     scores.set_yticks(y, [label for label, _ in rows])
     scores.grid(False, axis="y")
-    scores.set_xlim(0.69, 0.80)
+    values = [v for _, vs in rows for v in vs]
+    pad = 0.1 * (max(values) - min(values))
+    scores.set_xlim(min(values) - pad, max(values) + pad)
     scores.set_ylim(-0.6, len(rows) - 0.4)
-    scores.axhline(2.5, color=GRID, linewidth=0.8)
+    scores.axhline(len(rows) / 2 - 0.5, color=GRID, linewidth=0.8)  # between val and test
 
     # Bottom right: the paired bootstrap of the difference.
     a_name, b_name = runs[0]["name"], runs[1]["name"]
@@ -118,7 +117,7 @@ def main(a_dir: Path, b_dir: Path, out: Path) -> None:
     lim = max(max(abs(r["lo"]), abs(r["hi"])) for r in boot) * 1.45
     diffs.set_xlim(-lim, lim)
     diffs.set_ylim(-0.9, len(boot) - 0.4)
-    diffs.axhline(1.5, color=GRID, linewidth=0.8)
+    diffs.axhline(len(boot) / 2 - 0.5, color=GRID, linewidth=0.8)  # between val and test
     diffs.text(0.98, 0.02, f"{a_name} better →", transform=diffs.transAxes, ha="right", fontsize=7.5, color=MUTED)
     diffs.text(0.02, 0.02, f"← {b_name} better", transform=diffs.transAxes, ha="left", fontsize=7.5, color=MUTED)
 

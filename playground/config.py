@@ -5,8 +5,6 @@ value of the wrong type raises :class:`ConfigError` naming it as ``section.key``
 one value or a comma-separated list and always return a list, so a single value means one run and a
 list means a sweep. Path keys resolve against the config file's folder, never the working directory,
 so a run started from WSL or by the sweep reads the same files.
-
-This module imports no JAX: ``train.py`` reads the config before JAX is imported, to set XLA flags.
 """
 from __future__ import annotations
 
@@ -81,14 +79,9 @@ def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
     return _scalar(raw, kind, where)
 
 
-def load_config(path: Path, base_dir: Path | None = None) -> dict[str, dict[str, Any]]:
-    """Parse and validate ``path``; see the module docstring for the rules.
-
-    ``base_dir`` resolves relative paths against another folder than the file's own — used to compare a
-    run folder's config snapshot with the config it was copied from.
-    """
+def load_config(path: Path) -> dict[str, dict[str, Any]]:
+    """Parse and validate ``path``; see the module docstring for the rules."""
     path = Path(path).resolve()
-    base = Path(base_dir).resolve() if base_dir is not None else path.parent
     parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
     parser.optionxform = str
     if not parser.read(path, encoding="utf-8"):
@@ -104,7 +97,7 @@ def load_config(path: Path, base_dir: Path | None = None) -> dict[str, dict[str,
         missing = [key for key in keys if key not in parser[section]]
         if missing:
             raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
-        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", base)
+        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", path.parent)
                         for key, kind in keys.items()}
     for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
         if section not in out:
@@ -163,9 +156,10 @@ def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: st
     """:func:`config_diff` restricted to the keys that define one run of ``arm``.
 
     Left out: the sweep lists (``run.arms``, ``run.seeds``, the arm's own ``lr`` list — the run's lr and
-    seed are in its folder name), the other arms' sections, and ``data.dir`` (where the data lives may
-    change, e.g. on WSL; *what* the data is, is checked by hash).
+    seed are in its folder name), the other arms' sections, and every path: a path says where something
+    is, which may change (e.g. on WSL); *what* it is, is checked by hash.
     """
-    ignored = {"run.arms", "run.seeds", "data.dir", f"optim.{arm}.lr"}
+    ignored = {"run.arms", "run.seeds", f"optim.{arm}.lr"}
+    ignored |= {f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items() if kind == "path"}
     return [k for k in config_diff(a, b)
             if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))]

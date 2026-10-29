@@ -61,11 +61,12 @@ def main(a_dir: Path, b_dir: Path) -> None:
     print(f"A = {a_dir}\nB = {b_dir}\npaired bootstrap: {N_RESAMPLES} resamples of images, seed {SEED}\n")
     print(f"{'split':5} {'metric':10} {'A':>7} {'B':>7} {'A - B':>8} {'95% interval':>19} {'A ahead':>8}")
     rows = paired_bootstrap(a_dir, b_dir)
-    for k, r in enumerate(rows):
-        print(f"{r['split']:5} {r['metric']:10} {r['a']:7.4f} {r['b']:7.4f} {r['diff']:+8.4f} "
-              f"[{r['lo']:+.4f}, {r['hi']:+.4f}] {r['a_ahead']:8.1%}")
-        if k + 1 == len(rows) or rows[k + 1]["split"] != r["split"]:
-            print(f"{'':5} n_images {r['n_images']}")
+    for split in ("val", "test"):
+        split_rows = [r for r in rows if r["split"] == split]
+        for r in split_rows:
+            print(f"{split:5} {r['metric']:10} {r['a']:7.4f} {r['b']:7.4f} {r['diff']:+8.4f} "
+                  f"[{r['lo']:+.4f}, {r['hi']:+.4f}] {r['a_ahead']:8.1%}")
+        print(f"{'':5} n_images {split_rows[0]['n_images']}")
 
 
 if __name__ == "__main__":

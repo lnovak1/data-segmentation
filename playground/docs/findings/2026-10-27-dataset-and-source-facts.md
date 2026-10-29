@@ -176,6 +176,20 @@ table does not:
 benchmark in §7 predicts. The spec's estimate of ≈ 1 GPU-hour per arm assumed no deterministic ops;
 with them, an arm takes 2.6–2.8 h.
 
+**Every duration measured in WSL2 is about 9% short.** In this WSL2 instance `time.perf_counter()` runs
+slow:
+- On 2026-10-29, one interval read 60.00 s on it, 65.45 s on `CLOCK_MONOTONIC_RAW` and about 65.7 s on
+  the Windows clock.
+- The runs agree. Between the Windows timestamps of `checkpoint_best` (epoch 36) and `checkpoint_last`
+  (epoch 40), 1,107.6 s passed for Celo2 against 1,008.9 s of recorded `epoch_seconds`, a ratio of 1.098;
+  AdamW gives 1.096. About 7 s of each window is the four checkpoint saves, which `epoch_seconds` leaves
+  out, so the ratio is about 1.09.
+
+So `step_ms`, `epoch_seconds`, `images_per_sec`, `total_seconds`, the benchmark and the step times in §7
+all understate real time by about 9%: a real Celo2 epoch is about 275 s, not 252 s, and an arm takes 2.8–3.1 h.
+Ratios between the arms are unaffected. The cause is WSL's clock, not the code; fix the clock (or time
+with `CLOCK_MONOTONIC_RAW`) before timing the LR sweep.
+
 **Restarts.** Both arms first stopped in step 1 on the WSL2 allocation cap (§7); each folder's
 `failed_attempts/` keeps that attempt's `FAILED_1.json` and `env_1.json`. Celo2's also keeps
 `env_resume_epoch1_1.json`, from a second attempt stopped by hand after 26 steps because it had recorded

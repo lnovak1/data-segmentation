@@ -23,12 +23,18 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from data import load_split
+from data import draw_mask, load_split
 
 GT_RGB = (0xF5, 0xA6, 0x23)
 PRED_RGB = (0x2E, 0xC4, 0xB6)
 ALPHA = round(0.45 * 255)
 LAYERS = ("fill", "pred", "outline", "labels")
+
+
+def _tint(img: Image.Image, where: np.ndarray, rgb: tuple[int, int, int]) -> Image.Image:
+    rgba = np.zeros((*where.shape, 4), np.uint8)
+    rgba[where] = (*rgb, ALPHA)
+    return Image.alpha_composite(img, Image.fromarray(rgba))
 
 
 def render(gray: np.ndarray, boxes: list[dict], layers: set[str], pred_u8: np.ndarray | None = None,
@@ -41,15 +47,9 @@ def render(gray: np.ndarray, boxes: list[dict], layers: set[str], pred_u8: np.nd
         raise ValueError("the pred layer needs a prediction: pass --run RUN_DIR")
     img = Image.fromarray(np.asarray(gray, np.uint8)).convert("RGBA")
     if "fill" in layers:
-        fill = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        draw = ImageDraw.Draw(fill)
-        for b in boxes:
-            draw.rectangle([b["xmin"], b["ymin"], b["xmax"] - 1, b["ymax"] - 1], fill=(*GT_RGB, ALPHA))
-        img = Image.alpha_composite(img, fill)
+        img = _tint(img, draw_mask(boxes, 0, 0, *np.shape(gray)) == 1, GT_RGB)
     if "pred" in layers:
-        rgba = np.zeros((*pred_u8.shape, 4), np.uint8)
-        rgba[pred_u8 >= math.ceil(threshold * 255)] = (*PRED_RGB, ALPHA)
-        img = Image.alpha_composite(img, Image.fromarray(rgba))
+        img = _tint(img, pred_u8 >= math.ceil(threshold * 255), PRED_RGB)
     draw = ImageDraw.Draw(img)
     if "outline" in layers:
         for b in boxes:
@@ -84,12 +84,12 @@ def main(argv: list[str] | None = None) -> None:
         chosen = args.ids
     else:
         chosen = sorted(np.random.default_rng(args.seed).choice(ids, size=min(args.sample, len(ids)), replace=False))
+    if "pred" in layers and args.run is None:
+        raise SystemExit("the pred layer needs --run RUN_DIR")
     args.out.mkdir(parents=True, exist_ok=True)
     for image_id in chosen:
         pred = None
         if "pred" in layers:
-            if args.run is None:
-                raise SystemExit("the pred layer needs --run RUN_DIR")
             with Image.open(args.run / f"predictions_{args.split}" / f"{image_id}.png") as im:
                 pred = np.array(im)
         out = args.out / f"{args.split}_{image_id}.png"

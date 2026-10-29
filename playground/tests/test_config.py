@@ -34,12 +34,6 @@ def test_paths_resolve_against_config_dir(tmp_cfg, tmp_path, monkeypatch):
     assert load_config(path)["optim.celo2"]["theta"] == path.parent / "celo2" / "theta.state"
 
 
-def test_base_dir_overrides_path_resolution(tmp_cfg, tmp_path):
-    path = tmp_cfg({})
-    other = tmp_path / "elsewhere"
-    assert load_config(path, base_dir=other)["run"]["runs_dir"] == other.resolve() / "runs"
-
-
 def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
     import config
     monkeypatch.setattr(config, "_on_wsl", lambda: False, raising=False)
@@ -67,8 +61,10 @@ def test_run_diff_ignores_the_sweep_lists_but_not_the_run_settings(cfg):
     other["run"]["seeds"] = [0, 1, 2]
     other["optim.celo2"]["lr"] = [1e-5, 1e-4]  # this run's own lr is in its folder name
     other["optim.celo2"]["mult_1d"] = 2.0  # the other arm's settings
-    other["data"]["dir"] = cfg["data"]["dir"].parent / "elsewhere"  # data identity is checked by hash
+    for section, key in (("data", "dir"), ("run", "results_dir"), ("optim.celo2", "theta")):
+        other[section][key] = other[section][key].parent / "elsewhere"  # paths: identity is checked by hash
     assert run_diff(cfg, other, "adamw") == []
+    assert run_diff(cfg, other, "celo2") == ["optim.celo2.mult_1d"]  # its theta path is ignored, not its settings
     other["train"]["epochs"] = 41
     other["optim.adamw"]["weight_decay"] = 0.0
     assert run_diff(cfg, other, "adamw") == ["optim.adamw.weight_decay", "train.epochs"]

@@ -12,8 +12,6 @@ Usage, from playground/:  python bench_optim.py --config config.cfg   (appends t
 from __future__ import annotations
 
 import argparse
-import csv
-import datetime as dt
 import json
 import subprocess
 import sys
@@ -26,6 +24,7 @@ import numpy as np
 from config import apply_xla_flags, load_config
 from model import init_variables
 from optim import build_optimizer, state_nbytes
+from records import append_csv, now
 
 BENCH_COLUMNS = ["arm", "lr", "ms_mean", "ms_std", "peak_mem_mb", "opt_state_mb", "device", "n_steps", "time"]
 
@@ -68,18 +67,13 @@ def main(argv: list[str] | None = None) -> None:
         return
     out = cfg["run"]["results_dir"] / "optim_bench.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
-    new = not out.exists()
-    with out.open("a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=BENCH_COLUMNS)
-        if new:
-            writer.writeheader()
-        for arm in cfg["run"]["arms"]:
-            cmd = [sys.executable, str(Path(__file__).resolve()), "--config", str(args.config), "--arm", arm,
-                   "--n-warmup", str(args.n_warmup), "--n-steps", str(args.n_steps)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-            r = json.loads(proc.stdout.strip().splitlines()[-1])
-            writer.writerow({**r, "n_steps": args.n_steps, "time": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
-            print(r)
+    for arm in cfg["run"]["arms"]:
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--config", str(args.config), "--arm", arm,
+               "--n-warmup", str(args.n_warmup), "--n-steps", str(args.n_steps)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        r = json.loads(proc.stdout.strip().splitlines()[-1])
+        append_csv(out, BENCH_COLUMNS, {**r, "n_steps": args.n_steps, "time": now()})
+        print(r)
 
 
 if __name__ == "__main__":

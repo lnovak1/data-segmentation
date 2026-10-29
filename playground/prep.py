@@ -20,7 +20,6 @@ Usage, from playground/:  .venv/Scripts/python.exe prep.py [--src ../data/caries
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -28,6 +27,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+from records import sha256_file
 
 CROP_W, CROP_H = 1920, 1280
 OUT_W, OUT_H = 1152, 768
@@ -92,14 +93,6 @@ def check_group_disjoint(splits: dict, groups: dict) -> None:
         raise PrepError(f"patient groups in more than one split: {', '.join(leaks)}")
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _pct(values: list[int], q: float) -> int:
     v = sorted(values)
     return v[min(len(v) - 1, int(q / 100 * len(v)))]
@@ -147,7 +140,7 @@ def _build(src: Path, tmp: Path) -> dict:
                 boxes_out[image_id] = scaled
                 sides += [min(b["xmax"] - b["xmin"], b["ymax"] - b["ymin"]) for b in scaled]
                 nested += _nested(scaled)
-                image_sha[image_id] = _sha256(path)
+                image_sha[image_id] = sha256_file(path)
             arr.flush()
         finally:
             # Release the memmap even on error: Windows keeps open files locked, which would block
@@ -169,10 +162,10 @@ def _build(src: Path, tmp: Path) -> dict:
         "nested_boxes": nested,
         "set_aside": ({"images": len(set_aside["images"]), "rule": set_aside["rule"]} if set_aside else None),
         "sha256": {
-            "inputs": {name: _sha256(src / name) for name in ("boxes.json", "groups.json", "splits.json")}
-                      | ({"set_aside.json": _sha256(src / "set_aside.json")} if set_aside else {})
-                      | {"input_images_sha256.json": _sha256(tmp / "input_images_sha256.json")},
-            "outputs": {p.name: _sha256(p) for p in sorted(tmp.iterdir())},
+            "inputs": {name: sha256_file(src / name) for name in ("boxes.json", "groups.json", "splits.json")}
+                      | ({"set_aside.json": sha256_file(src / "set_aside.json")} if set_aside else {})
+                      | {"input_images_sha256.json": sha256_file(tmp / "input_images_sha256.json")},
+            "outputs": {p.name: sha256_file(p) for p in sorted(tmp.iterdir())},
         },
     }
     (tmp / "prep_report.json").write_text(json.dumps(report, indent=1) + "\n")

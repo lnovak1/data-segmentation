@@ -183,6 +183,31 @@ def test_restart_before_any_checkpoint_records_the_new_start(tiny_cfg, tiny_data
     assert (attempts / "FAILED_1.json").exists()
 
 
+def test_restart_before_any_checkpoint_may_change_the_config(tiny_cfg, tiny_data_dir, cfg_path, tmp_cfg, monkeypatch):
+    # nothing was carried over, so the config may be fixed (a smaller batch after an out-of-memory stop)
+    with monkeypatch.context() as m:
+        _patch_epoch(m, 1, "error")
+        with pytest.raises(RuntimeError, match="disk full"):
+            run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    edited = tmp_cfg(tiny_edits(train={"batch_size": "3"}))
+    d = run(load_config(edited), ADAMW, config_path=edited, data_dir=tiny_data_dir, device="cpu")
+    assert (d / "DONE.json").exists() and "batch_size = 3" in (d / "config.cfg").read_text()
+    assert "batch_size = 2" in (d / "failed_attempts/config_1.cfg").read_text()
+
+
+def test_a_stop_before_training_replaces_the_earlier_failed_record(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    with monkeypatch.context() as m:
+        _patch_epoch(m, 1, "error")
+        with pytest.raises(RuntimeError, match="disk full"):
+            run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    monkeypatch.setattr(train, "_gpu_available", lambda: False)
+    with pytest.raises(TrainError, match="--device cpu"):
+        run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="gpu")
+    d = run_dir_for(tiny_cfg, ADAMW)
+    assert "no GPU visible" in json.loads((d / "FAILED.json").read_text())["error"]
+    assert "disk full" in json.loads((d / "failed_attempts/FAILED_1.json").read_text())["error"]
+
+
 def test_non_finite_loss_writes_failed(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
     _patch_epoch(monkeypatch, 2, "nan")
     with pytest.raises(TrainError, match="non-finite"):

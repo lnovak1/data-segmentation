@@ -26,7 +26,6 @@ Xavier-uniform head, BN γ = 1 and β = 0, zero biases.
 from __future__ import annotations
 
 import functools
-import hashlib
 import re
 from functools import partial
 from pathlib import Path
@@ -38,6 +37,8 @@ import numpy as np
 import safetensors.numpy
 from flax import traverse_util
 from huggingface_hub import hf_hub_download
+
+from records import sha256_file
 
 DECODER_CHANNELS = (256, 128, 64, 32, 16)
 STAGES = ((64, 1), (128, 2), (256, 2), (512, 2))  # (channels, stride of the first block)
@@ -232,18 +233,10 @@ def convert_smp_state(arrays: dict[str, np.ndarray], *, encoder_only: bool) -> d
     return traverse_util.unflatten_dict(flat)
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with Path(path).open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def download_encoder(repo: str, revision: str, sha256: str | None) -> tuple[Path, str]:
     """Fetch (or reuse the cached) ``model.safetensors`` at ``revision``; refuse it unless it matches ``sha256``."""
     path = Path(hf_hub_download(repo, "model.safetensors", revision=revision))
-    actual = _sha256(path)
+    actual = sha256_file(path)
     if sha256 is not None and actual != sha256:
         raise WeightsError(f"{repo}@{revision}: sha256 {actual} != pinned {sha256}")
     return path, actual

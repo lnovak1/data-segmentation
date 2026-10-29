@@ -17,7 +17,6 @@ never optimised.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from importlib import metadata
 from pathlib import Path
@@ -25,6 +24,8 @@ from pathlib import Path
 import jax
 import optax
 from celo2_optax import load_checkpoint, scale_by_celo2
+
+from records import sha256_file
 
 
 class ThetaError(Exception):
@@ -50,7 +51,7 @@ def make_schedule(lr: float, total_steps: int, warmup_frac: float) -> optax.Sche
 
 def load_theta(path: Path, sha256: str) -> dict:
     """The Celo2 MLP weights, refused unless the file's SHA-256 equals the pinned one."""
-    actual = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    actual = sha256_file(path)
     if actual != sha256:
         raise ThetaError(f"{path}: sha256 {actual} != pinned {sha256}")
     return load_checkpoint(str(path))

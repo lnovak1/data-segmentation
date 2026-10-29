@@ -4,46 +4,29 @@ Reads the real image sizes from the JPEG headers (the XML <size> is not trusted)
 the Pascal VOC XMLs, then prints: image sizes, lesion box sizes, how close boxes get to the edges,
 what centred crops to a common width would cut, and the accounting of the chosen transform
 (centre crop 1920x1280, scale 0.6 to 1152x768, boxes rounded outward so a lesion never shrinks).
+That accounting is computed here independently of prep.py, as a cross-check of it.
 
 Usage, from playground/:  .venv/Scripts/python.exe -I analysis/dataset_checks.py dataset
 """
 import math
-import struct
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 CROP_W, CROP_H, SCALE = 1920, 1280, 0.6
 OUT_W, OUT_H = 1152, 768
-SOF_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
-
-
-def jpeg_size(path: Path) -> tuple[int, int]:
-    """(width, height) from the first start-of-frame marker, without decoding the image."""
-    with path.open("rb") as f:
-        if f.read(2) != b"\xff\xd8":
-            raise ValueError(f"{path}: not a JPEG")
-        while True:
-            b = f.read(1)
-            while b == b"\xff":
-                b = f.read(1)
-            if b[0] in SOF_MARKERS:
-                _, height, width = struct.unpack(">BHH", f.read(7)[2:7])
-                return width, height
-            (length,) = struct.unpack(">H", f.read(2))
-            f.seek(length - 2, 1)
-            if f.read(1) != b"\xff":
-                raise ValueError(f"{path}: corrupt marker stream")
 
 
 def load(dataset: Path) -> list[tuple[str, int, int, list[tuple[int, int, int, int]]]]:
     """[(image_id, width, height, boxes)], boxes as (xmin, ymin, xmax, ymax) with exclusive max."""
     records = []
     for xml in sorted((dataset / "Annotations").glob("*.xml")):
-        w, h = jpeg_size(dataset / "JPEGImages" / f"{xml.stem}.jpg")
+        with Image.open(dataset / "JPEGImages" / f"{xml.stem}.jpg") as im:  # reads the header only
+            w, h = im.size
         boxes = [tuple(round(float(b.findtext(k))) for k in ("xmin", "ymin", "xmax", "ymax"))
                  for b in ET.parse(xml).getroot().iter("bndbox")]
         records.append((xml.stem, w, h, boxes))

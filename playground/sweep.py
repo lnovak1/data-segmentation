@@ -34,7 +34,7 @@ def sweep(config_path: Path, data_dir: Path | None, device: str) -> list[tuple[R
     for spec in expand_runs(cfg):
         run_dir = run_dir_for(cfg, spec)
         if (run_dir / "DONE.json").exists():
-            changed = config_mismatch(run_dir, cfg, config_path, spec.arm)
+            changed = config_mismatch(run_dir, cfg, spec.arm)
             statuses.append((spec, f"conflict: {', '.join(changed)}" if changed else "skipped"))
             continue
         cmd = [sys.executable, str(TRAIN), "--config", str(config_path), "--arm", spec.arm, "--lr", repr(spec.lr),

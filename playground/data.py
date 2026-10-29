@@ -116,34 +116,26 @@ class TrainLoader:
             yield encode(np.stack(imgs)), np.stack(masks).astype(np.float32)[..., None]
 
     def epoch(self, e: int) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-        """The batches of epoch ``e``, produced by a prefetching daemon thread."""
+        """The batches of epoch ``e``, produced by a prefetching daemon thread.
+
+        If training stops mid-epoch, the thread stays blocked until the process exits (each run is its own
+        process), holding at most ``PREFETCH`` batches.
+        """
         q: queue.Queue = queue.Queue(maxsize=PREFETCH)
-        stop = threading.Event()
-        done = object()
 
         def produce() -> None:
             try:
                 for batch in self._batches(e):
-                    while not stop.is_set():
-                        try:
-                            q.put(batch, timeout=0.1)
-                            break
-                        except queue.Full:
-                            pass
-                    if stop.is_set():
-                        return
-                q.put(done)
+                    q.put(batch)
+                q.put(None)
             except BaseException as exc:  # surface loader errors in the training loop
                 q.put(exc)
 
         threading.Thread(target=produce, daemon=True).start()
-        try:
-            while (item := q.get()) is not done:
-                if isinstance(item, BaseException):
-                    raise item
-                yield item
-        finally:
-            stop.set()
+        while (item := q.get()) is not None:
+            if isinstance(item, BaseException):
+                raise item
+            yield item
 
 
 def iter_eval(images: np.ndarray, ids: list[str], boxes: dict[str, list[dict]],

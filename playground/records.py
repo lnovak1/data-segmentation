@@ -35,20 +35,32 @@ PACKAGES = ("jax", "jaxlib", "jax-cuda13-plugin", "jax-cuda12-plugin", "flax", "
             "numpy", "scipy", "opencv-python-headless", "pillow", "safetensors", "huggingface_hub")
 
 
-def _now() -> str:
+def now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
 def sha256_file(path: Path) -> str:
-    """Hex SHA-256 of a file, read in 1 MiB chunks."""
-    h = hashlib.sha256()
+    """Hex SHA-256 of a file."""
     with Path(path).open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _append_csv(path: Path, columns: list[str], row: dict) -> None:
+def read_rows(path: Path) -> list[dict]:
+    """The rows of a CSV file, or ``[]`` if it does not exist."""
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def append_csv(path: Path, columns: list[str], row: dict) -> None:
     unknown, missing = sorted(row.keys() - set(columns)), [c for c in columns if c not in row]
     if unknown or missing:
         raise KeyError(f"{path.name}: unknown columns {unknown}, missing columns {missing}")
@@ -70,7 +82,7 @@ def _run(cmd: list[str], cwd: Path | None = None) -> str | None:
 
 def env_info(hashes: dict[str, str], flags: dict, provenance: dict) -> dict:
     """Everything needed to say exactly what produced a run."""
-    import jax  # imported here so this module stays importable before JAX flags are set
+    import jax  # imported here so that importing this module (prep.py does, to hash) does not load JAX
 
     versions = {"python": platform.python_version()}
     for pkg in PACKAGES:
@@ -82,7 +94,7 @@ def env_info(hashes: dict[str, str], flags: dict, provenance: dict) -> dict:
             "gpu": _run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"]),
             "host": platform.node(), "os": platform.platform(),
             "git_commit": _run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent),
-            "start_time": _now(), "flags": flags, "sha256": hashes, "optimizer": provenance}
+            "start_time": now(), "flags": flags, "sha256": hashes, "optimizer": provenance}
 
 
 class RunDir:
@@ -95,37 +107,27 @@ class RunDir:
     def write_config(self, src: Path) -> None:
         shutil.copyfile(src, self.path / "config.cfg")
 
-    def write_env(self, info: dict) -> None:
-        self.write_json("env.json", info)
-
     def write_json(self, name: str, obj) -> None:
         (self.path / name).write_text(json.dumps(obj, indent=1, default=str) + "\n", encoding="utf-8")
 
     def append_step(self, row: dict) -> None:
-        _append_csv(self.path / "steps.csv", STEP_COLUMNS, row)
+        append_csv(self.path / "steps.csv", STEP_COLUMNS, row)
 
     def append_epoch(self, row: dict) -> None:
-        _append_csv(self.path / "epochs.csv", EPOCH_COLUMNS, row)
+        append_csv(self.path / "epochs.csv", EPOCH_COLUMNS, row)
 
     def epochs_logged(self) -> int:
-        path = self.path / "epochs.csv"
-        if not path.exists():
-            return 0
-        with path.open(newline="", encoding="utf-8") as f:
-            return sum(1 for _ in csv.DictReader(f))
+        return len(read_rows(self.path / "epochs.csv"))
 
     def mark_done(self, summary: dict) -> None:
-        self.write_json("DONE.json", {"finished": _now(), **summary})
+        self.write_json("DONE.json", {"finished": now(), **summary})
 
     def mark_failed(self, error: str, context: dict) -> None:
-        self.write_json("FAILED.json", {"failed": _now(), "error": error, "context": context})
-
-    def is_done(self) -> bool:
-        return (self.path / "DONE.json").exists()
+        self.write_json("FAILED.json", {"failed": now(), "error": error, "context": context})
 
 
 def append_index(results_dir: Path, row: dict) -> None:
     """Append one finished run to ``results_dir/index.csv`` (created with its header on first use)."""
     results_dir = Path(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
-    _append_csv(results_dir / "index.csv", INDEX_COLUMNS, row)
+    append_csv(results_dir / "index.csv", INDEX_COLUMNS, row)

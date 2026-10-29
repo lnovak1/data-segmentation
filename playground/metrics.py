@@ -47,7 +47,7 @@ def _ratio(num: float, den: float) -> float:
     return 1.0 if den == 0 else num / den
 
 
-def _scores(tp: float, fp: float, fn: float) -> dict[str, float]:
+def pixel_scores(tp: float, fp: float, fn: float) -> dict[str, float]:
     return {"dice": _ratio(2 * tp, 2 * tp + fp + fn), "iou": _ratio(tp, tp + fp + fn),
             "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn)}
 
@@ -56,20 +56,17 @@ def summarize_pixels(counts: np.ndarray) -> dict[str, dict[str, float]]:
     """``{"micro": scores, "mean": scores}`` from N×4 ``[tp, fp, fn, tn]`` counts."""
     counts = np.asarray(counts, dtype=np.int64)
     tp, fp, fn, _ = counts.sum(axis=0)
-    per_image = [_scores(*row[:3]) for row in counts]
-    return {"micro": _scores(tp, fp, fn),
+    per_image = [pixel_scores(*row[:3]) for row in counts]
+    return {"micro": pixel_scores(tp, fp, fn),
             "mean": {k: float(np.mean([s[k] for s in per_image])) for k in ("dice", "iou", "precision", "recall")}}
 
 
 def components(prob_u8: np.ndarray, threshold: float) -> list[tuple[Box, float]]:
     """8-connected components of ``prob_u8 >= ceil(threshold·255)`` as (box, peak probability)."""
     labels, n = ndimage.label(prob_u8 >= math.ceil(threshold * 255), structure=np.ones((3, 3), int))
-    out = []
-    for k, slices in enumerate(ndimage.find_objects(labels), start=1):
-        ys, xs = slices
-        peak = int(prob_u8[slices][labels[slices] == k].max())
-        out.append(((xs.start, ys.start, xs.stop, ys.stop), peak / 255.0))
-    return out
+    peaks = ndimage.maximum(prob_u8, labels, np.arange(1, n + 1)) if n else []
+    return [((xs.start, ys.start, xs.stop, ys.stop), int(peak) / 255.0)
+            for (ys, xs), peak in zip(ndimage.find_objects(labels), peaks)]
 
 
 def _iou(a: Box, b: Box) -> float:
@@ -122,23 +119,22 @@ def lesion_summary(images: list[tuple[str, np.ndarray, list[dict]]]) -> tuple[di
     ``images``: ``(image_id, prob_u8 H×W, ground-truth boxes as dicts with box_id, xmin, ymin, xmax, ymax)``.
     """
     rows: list[dict] = []
-    totals = {t: {"tp": 0, "n_pred": 0, "matched": 0, "ap_scores": [], "ap_tp": []} for t in IOU_THRESHOLDS}
-    n_gt = 0
+    totals = {t: {"tp": 0, "matched": 0, "ap_tp": []} for t in IOU_THRESHOLDS}
+    n_gt, n_pred, ap_scores = 0, 0, []
     for image_id, prob, gt_dicts in images:
         gts = [(b["xmin"], b["ymin"], b["xmax"], b["ymax"]) for b in gt_dicts]
         n_gt += len(gts)
         ops = sorted(components(prob, OPERATING_THRESHOLD), key=lambda p: -p[1])
-        aps = components(prob, AP_THRESHOLD)
+        aps = sorted(components(prob, AP_THRESHOLD), key=lambda p: -p[1])
+        n_pred += len(ops)
+        ap_scores += [s for _, s in aps]  # in the order match() returns its flags
         hits_pred, hits_gt = {}, {}
         for t in IOU_THRESHOLDS:
             tp, matched = match(ops, gts, t)
             hits_pred[t], hits_gt[t] = tp, matched
             totals[t]["tp"] += sum(tp)
-            totals[t]["n_pred"] += len(ops)
             totals[t]["matched"] += sum(matched)
-            ap_tp, _ = match(aps, gts, t)
-            totals[t]["ap_scores"] += sorted((s for _, s in aps), reverse=True)
-            totals[t]["ap_tp"] += ap_tp
+            totals[t]["ap_tp"] += match(aps, gts, t)[0]
         for g, b in enumerate(gt_dicts):
             rows.append({"image_id": image_id, "kind": "gt", "box_id": b["box_id"], "x0": b["xmin"], "y0": b["ymin"],
                          "x1": b["xmax"], "y1": b["ymax"], "score": "",
@@ -149,9 +145,9 @@ def lesion_summary(images: list[tuple[str, np.ndarray, list[dict]]]) -> tuple[di
                          **{f"hit_iou{t}": hits_pred[t][p] for t in IOU_THRESHOLDS}})
     summary = {}
     for t, tot in totals.items():
-        precision = _ratio(tot["tp"], tot["n_pred"])
+        precision = _ratio(tot["tp"], n_pred)
         recall = _ratio(tot["matched"], n_gt)
         f1 = 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
-        summary[f"iou{t}"] = {"n_gt": n_gt, "n_pred": tot["n_pred"], "precision": precision, "recall": recall,
-                              "f1": f1, "ap": average_precision(tot["ap_scores"], tot["ap_tp"], n_gt)}
+        summary[f"iou{t}"] = {"n_gt": n_gt, "n_pred": n_pred, "precision": precision, "recall": recall,
+                              "f1": f1, "ap": average_precision(ap_scores, tot["ap_tp"], n_gt)}
     return summary, rows

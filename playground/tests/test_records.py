@@ -30,12 +30,13 @@ def test_index_is_append_only(tmp_path):
 
 def test_done_and_failed_markers(tmp_path):
     r = RunDir(tmp_path / "r")
-    assert not r.is_done()
+    assert not (tmp_path / "r/DONE.json").exists()
     r.mark_done({"best_val_dice": 0.5})
-    assert r.is_done() and json.loads((tmp_path / "r/DONE.json").read_text())["best_val_dice"] == 0.5
+    assert json.loads((tmp_path / "r/DONE.json").read_text())["best_val_dice"] == 0.5
     r2 = RunDir(tmp_path / "r2")
     r2.mark_failed("non-finite loss", {"step": 7})
-    assert json.loads((tmp_path / "r2/FAILED.json").read_text())["context"]["step"] == 7 and not r2.is_done()
+    assert json.loads((tmp_path / "r2/FAILED.json").read_text())["context"]["step"] == 7
+    assert not (tmp_path / "r2/DONE.json").exists()
 
 
 def test_config_snapshot_and_hash(tmp_path):
