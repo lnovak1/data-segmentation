@@ -109,14 +109,17 @@ A Celo2 update costs about 29× an AdamW update, and its state is twice as large
 training flags below; an earlier run under XLA's default allocator gave 61.87 and 2.24 ms.)
 
 **WSL2 allocation cap.** Under WSL2, XLA's default device allocator (CUDA virtual memory management)
-cannot hand out one block of 4 GiB or more however much memory is free: 3.99 GiB works and 4.00 GiB
-fails under every JAX allocator mode, while plain `cuMemAlloc` and `cuMemCreate` give 8 GiB. The train
-step (batch 8, 512² crops) needs one ~4.1 GiB block, so the first sweep stopped in step 1 of both arms.
+cannot hand out one block of 4 GiB or more however much memory is free, while plain `cuMemAlloc` and
+`cuMemCreate` give 8 GiB. The largest block that works is not fixed: on 2026-10-28 17:18 UTC 3.99 GiB
+worked and 4.00 GiB failed under every JAX allocator mode; after both runs (2026-10-29 00:01 UTC,
+`analysis/alloc_cap.py`) 3.75 GiB worked and 3.9 GiB failed. With VMM off, every size up to 4.5 GiB
+works both times. The train step (batch 8, 512² crops) needs one ~4.1 GiB block, so the first sweep
+stopped in step 1 of both arms.
 `config.apply_xla_flags` therefore adds `--xla_gpu_experimental_vmm_disabled=true` under WSL2. It
 changes where memory comes from, not what is computed; env.json records it in `XLA_FLAGS`.
 
 **Cost of determinism.** One full train step (forward, backward, update; batch 8, 512² crops), median of
-15 steps after warm-up, 2026-10-28:
+15 steps after warm-up, VMM off in every row (`analysis/step_time.py`), 2026-10-28:
 
 | Arm, matmul precision | `--xla_gpu_deterministic_ops=true` | without |
 |---|---|---|
