@@ -267,3 +267,4 @@ node_modules/
 
 # Training study outputs (pre-trained gate weights, hardware runs live under /results/)
 /gates/
+*/dataset
