@@ -165,6 +165,13 @@ zero:
 The interval covers evaluation-image noise only; with one seed, seed-to-seed noise is not measured. **At
 LR 1e-4 and seed 0 neither optimizer is ahead.** The question needs the LR sweep and more seeds.
 
+Figure: `results/figures/first_comparison.png` (and `.pdf`), drawn from the run records alone by
+`analysis/plot_comparison.py` (matplotlib 3.11.2, in `requirements-dev.txt`). It also shows two things the
+table does not:
+- AdamW's training loss is below Celo2's from epoch 7 to the end (0.191 vs 0.205 at epoch 40). Its
+  validation loss is not lower overall: the two cross back and forth, ending at 0.310 vs 0.300.
+- Validation lesion F1 at IoU ≥ 0.3 favours AdamW (0.728 vs 0.719), although validation Dice favours Celo2.
+
 **Time.** Celo2's epoch is 18 s (8%) longer: 311 steps × about 58 ms of extra update time, as the
 benchmark in §7 predicts. The spec's estimate of ≈ 1 GPU-hour per arm assumed no deterministic ops;
 with them, an arm takes 2.6–2.8 h.

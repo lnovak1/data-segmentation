@@ -29,10 +29,16 @@ def micro_dice(tp: np.ndarray, fp: np.ndarray, fn: np.ndarray) -> np.ndarray:
     return 2 * tp.sum(-1) / (2 * tp.sum(-1) + fp.sum(-1) + fn.sum(-1))
 
 
-def main(a_dir: Path, b_dir: Path) -> None:
+STATS = {
+    "micro dice": (lambda c, ix: micro_dice(c["tp"][ix], c["fp"][ix], c["fn"][ix])),
+    "mean dice": (lambda c, ix: c["dice"][ix].mean(-1)),
+}
+
+
+def paired_bootstrap(a_dir: Path, b_dir: Path) -> list[dict]:
+    """One row per split and metric: ``split, metric, a, b, diff, lo, hi, a_ahead, n_images``."""
     rng = np.random.default_rng(SEED)
-    print(f"A = {a_dir}\nB = {b_dir}\npaired bootstrap: {N_RESAMPLES} resamples of images, seed {SEED}\n")
-    print(f"{'split':5} {'metric':10} {'A':>7} {'B':>7} {'A - B':>8} {'95% interval':>19} {'A ahead':>8}")
+    out = []
     for split in ("val", "test"):
         a, b = per_image(a_dir, split), per_image(b_dir, split)
         if a.keys() != b.keys():
@@ -41,18 +47,25 @@ def main(a_dir: Path, b_dir: Path) -> None:
         col = {run: {k: np.array([rows[i][k] for i in ids]) for k in ("tp", "fp", "fn", "dice")}
                for run, rows in (("a", a), ("b", b))}
         idx = rng.integers(0, len(ids), (N_RESAMPLES, len(ids)))
-        stats = {
-            "micro dice": (lambda c, ix: micro_dice(c["tp"][ix], c["fp"][ix], c["fn"][ix])),
-            "mean dice": (lambda c, ix: c["dice"][ix].mean(-1)),
-        }
-        for name, stat in stats.items():
-            full = np.arange(len(ids))
+        full = np.arange(len(ids))
+        for name, stat in STATS.items():
             va, vb = stat(col["a"], full), stat(col["b"], full)
             diff = stat(col["a"], idx) - stat(col["b"], idx)
             lo, hi = np.percentile(diff, [2.5, 97.5])
-            print(f"{split:5} {name:10} {va:7.4f} {vb:7.4f} {va - vb:+8.4f} [{lo:+.4f}, {hi:+.4f}] "
-                  f"{(diff > 0).mean():8.1%}")
-        print(f"{'':5} n_images {len(ids)}")
+            out.append({"split": split, "metric": name, "a": va, "b": vb, "diff": va - vb, "lo": lo, "hi": hi,
+                        "a_ahead": (diff > 0).mean(), "n_images": len(ids)})
+    return out
+
+
+def main(a_dir: Path, b_dir: Path) -> None:
+    print(f"A = {a_dir}\nB = {b_dir}\npaired bootstrap: {N_RESAMPLES} resamples of images, seed {SEED}\n")
+    print(f"{'split':5} {'metric':10} {'A':>7} {'B':>7} {'A - B':>8} {'95% interval':>19} {'A ahead':>8}")
+    rows = paired_bootstrap(a_dir, b_dir)
+    for k, r in enumerate(rows):
+        print(f"{r['split']:5} {r['metric']:10} {r['a']:7.4f} {r['b']:7.4f} {r['diff']:+8.4f} "
+              f"[{r['lo']:+.4f}, {r['hi']:+.4f}] {r['a_ahead']:8.1%}")
+        if k + 1 == len(rows) or rows[k + 1]["split"] != r["split"]:
+            print(f"{'':5} n_images {r['n_images']}")
 
 
 if __name__ == "__main__":

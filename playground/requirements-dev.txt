@@ -25,3 +25,4 @@ scipy
 pillow
 opencv-python-headless
 pytest
+matplotlib==3.11.2  # analysis/plot_comparison.py only
