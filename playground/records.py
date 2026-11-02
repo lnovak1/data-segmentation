@@ -11,6 +11,9 @@ A run folder ``runs/<arm>/lr<lr>_seed<seed>/`` holds:
 * ``DONE.json`` — written last; ``FAILED.json`` with the error and its context if the run stopped.
 
 Finished runs append one row to ``results/index.csv`` (:data:`INDEX_COLUMNS`), which is never rewritten.
+
+Files that are rewritten go through :func:`replace_durably`, so a crash or a power cut leaves the whole old file
+or the whole new one, never a mix.
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import csv
 import datetime as dt
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -45,6 +49,23 @@ def sha256_file(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _fsync(path: Path) -> None:
+    """Make the disk, not just the operating system's memory, hold a file or a folder."""
+    fd = os.open(path, os.O_RDONLY if Path(path).is_dir() else os.O_RDWR)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def replace_durably(tmp: Path, path: Path) -> None:
+    """Move the finished file ``tmp`` onto ``path``. Without the first fsync, the rename could reach the disk
+    before the data it points to, and a power cut would leave an empty or partial file under the real name."""
+    _fsync(tmp)
+    os.replace(tmp, path)
+    _fsync(Path(path).parent)
+
+
 def read_rows(path: Path) -> list[dict]:
     """The rows of a CSV file, or ``[]`` if it does not exist."""
     if not path.exists():
@@ -54,10 +75,12 @@ def read_rows(path: Path) -> list[dict]:
 
 
 def write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
+    replace_durably(tmp, path)
 
 
 def append_csv(path: Path, columns: list[str], row: dict) -> None:
@@ -108,13 +131,21 @@ class RunDir:
         shutil.copyfile(src, self.path / "config.cfg")
 
     def write_json(self, name: str, obj) -> None:
-        (self.path / name).write_text(json.dumps(obj, indent=1, default=str) + "\n", encoding="utf-8")
+        tmp = self.path / f"{name}.tmp"
+        tmp.write_text(json.dumps(obj, indent=1, default=str) + "\n", encoding="utf-8")
+        replace_durably(tmp, self.path / name)
 
     def append_step(self, row: dict) -> None:
         append_csv(self.path / "steps.csv", STEP_COLUMNS, row)
 
     def append_epoch(self, row: dict) -> None:
         append_csv(self.path / "epochs.csv", EPOCH_COLUMNS, row)
+
+    def sync_records(self) -> None:
+        """Force the rows logged so far onto the disk. Call it before saving the checkpoint that covers them."""
+        for name in ("steps.csv", "epochs.csv"):
+            _fsync(self.path / name)
+        _fsync(self.path)
 
     def epochs_logged(self) -> int:
         return len(read_rows(self.path / "epochs.csv"))
@@ -124,6 +155,25 @@ class RunDir:
 
     def mark_failed(self, error: str, context: dict) -> None:
         self.write_json("FAILED.json", {"failed": now(), "error": error, "context": context})
+
+
+def backup_run(run_dir: Path, backup_dir: Path) -> None:
+    """Bring ``backup_dir`` up to date with a run folder, copying only what changed.
+
+    The records go first, then ``checkpoint_last/``, then ``checkpoint_best/``, each file whole. That way, if the
+    copy stops anywhere, the backup is still a folder a run can resume from: a resume copes with records ahead of
+    a checkpoint, and with a best checkpoint behind the last one.
+    """
+    rank = {"checkpoint_last": 1, "checkpoint_best": 2}
+    files = (p for p in Path(run_dir).rglob("*") if p.is_file() and p.suffix != ".tmp")
+    for src in sorted(files, key=lambda p: (rank.get(p.parent.name, 0), p)):
+        dst = Path(backup_dir) / src.relative_to(run_dir)
+        if dst.exists() and dst.stat().st_mtime_ns >= src.stat().st_mtime_ns:
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(dst.name + ".tmp")
+        shutil.copyfile(src, tmp)
+        replace_durably(tmp, dst)
 
 
 def append_index(results_dir: Path, row: dict) -> None:

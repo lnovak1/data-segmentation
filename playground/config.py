@@ -4,7 +4,8 @@ Every key the study uses is declared in :data:`SCHEMA`. An unknown section or ke
 value of the wrong type raises :class:`ConfigError` naming it as ``section.key``. List-typed keys accept
 one value or a comma-separated list and always return a list, so a single value means one run and a
 list means a sweep. Path keys resolve against the config file's folder, never the working directory,
-so a run started from WSL or by the sweep reads the same files.
+so a run started from WSL or by the sweep reads the same files. An ``optional_path`` key may be blank or
+absent, which gives ``None``: run folders written before ``run.backup_dir`` existed have to stay readable.
 """
 from __future__ import annotations
 
@@ -18,9 +19,10 @@ from typing import Any
 ARMS = ("celo2", "adamw")
 MATMUL_PRECISIONS = ("default", "high", "highest")
 
-# Value kinds: a Python type, "path", "optional_str", or ("list", item_type).
+# Value kinds: a Python type, "path", "optional_path", "optional_str", or ("list", item_type).
 SCHEMA: dict[str, dict[str, Any]] = {
-    "run": {"arms": ("list", str), "seeds": ("list", int), "runs_dir": "path", "results_dir": "path"},
+    "run": {"arms": ("list", str), "seeds": ("list", int), "runs_dir": "path", "results_dir": "path",
+            "backup_dir": "optional_path"},
     "data": {"dir": "path", "crop": int, "lesion_crop_prob": float},
     "model": {"encoder_repo": str, "encoder_revision": str, "encoder_sha256": "optional_str", "pretrained": bool},
     "train": {"epochs": int, "batch_size": int, "eval_batch_size": int, "warmup_frac": float, "threshold": float,
@@ -67,6 +69,8 @@ def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
     raw = raw.strip()
     if kind == "optional_str":
         return raw or None
+    if kind == "optional_path":
+        return (base / Path(raw).expanduser()).resolve() if raw else None
     if raw == "":
         raise ConfigError(f"{where}: empty value")
     if kind == "path":
@@ -94,10 +98,10 @@ def load_config(path: Path) -> dict[str, dict[str, Any]]:
         for key in parser[section]:
             if key not in keys:
                 raise ConfigError(f"unknown key {section}.{key}")
-        missing = [key for key in keys if key not in parser[section]]
+        missing = [key for key, kind in keys.items() if key not in parser[section] and kind != "optional_path"]
         if missing:
             raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
-        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", path.parent)
+        out[section] = {key: _value(parser[section].get(key, ""), kind, f"{section}.{key}", path.parent)
                         for key, kind in keys.items()}
     for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
         if section not in out:
@@ -160,6 +164,7 @@ def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: st
     is, which may change (e.g. on WSL); *what* it is, is checked by hash.
     """
     ignored = {"run.arms", "run.seeds", f"optim.{arm}.lr"}
-    ignored |= {f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items() if kind == "path"}
+    ignored |= {f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items()
+                if kind in ("path", "optional_path")}
     return [k for k in config_diff(a, b)
             if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))]

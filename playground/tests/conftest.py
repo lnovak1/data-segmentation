@@ -74,7 +74,8 @@ def tiny_data_dir(tmp_path):
     return out
 
 
-TINY_EDITS = {"model": {"pretrained": "false"}, "data": {"crop": "64"},
+TINY_EDITS = {"run": {"backup_dir": ""},  # tests must never write to the real backup disk
+              "model": {"pretrained": "false"}, "data": {"crop": "64"},
               "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
               "optim.celo2": {"theta": str(PLAYGROUND / "celo2" / "theta.state")}}
 

@@ -1,18 +1,57 @@
 import csv
 import json
+import os
 import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 import train
 from config import RunSpec, load_config
-from conftest import tiny_edits
+from conftest import PLAYGROUND, tiny_edits
 from data import TrainLoader
 from train import TrainError, run, run_dir_for
 
 pytestmark = pytest.mark.slow
 ADAMW = RunSpec("adamw", 1e-3, 0)
+
+# A real process that kills itself with SIGKILL, as a crash or the out-of-memory killer would: no exception is
+# raised, so nothing gets the chance to clean up or to write FAILED.json.
+KILLED_RUN = """
+import os, signal, sys
+from pathlib import Path
+
+import train
+from config import RunSpec, load_config
+from data import TrainLoader
+
+config_path, data_dir, where = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+real_epoch, real_replace = TrainLoader.epoch, os.replace
+saves = []
+
+def die():
+    os.kill(os.getpid(), signal.SIGKILL)
+
+def dying_epoch(self, e):
+    for i, batch in enumerate(real_epoch(self, e)):
+        if where == "mid_epoch" and e == 2 and i == 2:
+            die()
+        yield batch
+
+def dying_replace(src, dst):
+    if where == "mid_save" and Path(dst).parent.name == "checkpoint_last" and Path(dst).name == "state.msgpack":
+        saves.append(dst)
+        if len(saves) == 2:  # the second epoch's checkpoint is written but not yet in place
+            die()
+    return real_replace(src, dst)
+
+TrainLoader.epoch, os.replace = dying_epoch, dying_replace
+train.run(load_config(config_path), RunSpec("adamw", 1e-3, 0), config_path=config_path, data_dir=data_dir, device="cpu")
+"""
 
 
 def _epochs(run_dir):
@@ -46,6 +85,20 @@ def _interrupt(monkeypatch, cfg, cfg_path, data_dir, at_epoch, after=0):
         _patch_epoch(m, at_epoch, "interrupt", after)
         with pytest.raises(KeyboardInterrupt):
             run(cfg, ADAMW, config_path=cfg_path, data_dir=data_dir, device="cpu")
+
+
+def _reference(tmp_path, cfg_path, data_dir):
+    """The folder of an uninterrupted run of ``ADAMW``, for a recovered run to be compared with."""
+    ref_dir = tmp_path / "reference"
+    ref_dir.mkdir()
+    ref_cfg_path = ref_dir / "config.cfg"
+    shutil.copyfile(cfg_path, ref_cfg_path)
+    return run(load_config(ref_cfg_path), ADAMW, config_path=ref_cfg_path, data_dir=data_dir, device="cpu")
+
+
+def _assert_same_run(d, ref):
+    assert _steps(d) == _steps(ref) and _epochs(d) == [1, 2]
+    assert (d / "checkpoint_last/state.msgpack").read_bytes() == (ref / "checkpoint_last/state.msgpack").read_bytes()
 
 
 def test_two_epoch_run_writes_every_record(tiny_cfg, tiny_data_dir, cfg_path, tmp_path):
@@ -87,16 +140,147 @@ def test_resume_after_interruption(tiny_cfg, tiny_data_dir, cfg_path, monkeypatc
 @pytest.mark.parametrize("at_epoch", [1, 2])
 def test_resume_mid_epoch_matches_an_uninterrupted_run(at_epoch, tiny_cfg, tiny_data_dir, cfg_path, tmp_path,
                                                         monkeypatch):
-    ref_dir = tmp_path / "reference"
-    ref_dir.mkdir()
-    ref_cfg_path = ref_dir / "config.cfg"
-    shutil.copyfile(cfg_path, ref_cfg_path)
-    ref = run(load_config(ref_cfg_path), ADAMW, config_path=ref_cfg_path, data_dir=tiny_data_dir, device="cpu")
-
+    ref = _reference(tmp_path, cfg_path, tiny_data_dir)
     _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=at_epoch, after=2)
     d = run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
-    assert _steps(d) == _steps(ref) and _epochs(d) == [1, 2]
-    assert (d / "checkpoint_last/state.msgpack").read_bytes() == (ref / "checkpoint_last/state.msgpack").read_bytes()
+    _assert_same_run(d, ref)
+
+
+@pytest.mark.parametrize("where", ["mid_epoch", "mid_save"])
+def test_a_killed_process_resumes_to_the_same_numbers(where, tiny_cfg, tiny_data_dir, cfg_path, tmp_path):
+    ref = _reference(tmp_path, cfg_path, tiny_data_dir)
+    killed = subprocess.run([sys.executable, "-c", KILLED_RUN, str(cfg_path), str(tiny_data_dir), where],
+                            cwd=PLAYGROUND, capture_output=True, text=True, env={**os.environ, "JAX_PLATFORMS": "cpu"})
+    assert killed.returncode == -signal.SIGKILL, killed.stderr
+    d = run_dir_for(tiny_cfg, ADAMW)
+    assert not (d / "FAILED.json").exists()
+    _assert_same_run(run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu"), ref)
+
+
+@pytest.mark.parametrize("torn", ["9", "14,1", "\0\0\0\0"])
+def test_a_row_torn_by_a_power_cut_is_dropped_on_resume(torn, tiny_cfg, tiny_data_dir, cfg_path, tmp_path, monkeypatch):
+    ref = _reference(tmp_path, cfg_path, tiny_data_dir)
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
+    d = run_dir_for(tiny_cfg, ADAMW)
+    for name in ("steps.csv", "epochs.csv"):
+        with (d / name).open("a", newline="") as f:
+            f.write(torn)
+    _assert_same_run(run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu"), ref)
+
+
+def test_files_reach_the_disk_in_a_safe_order(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    """After a power cut the rows a checkpoint covers must be there, and each file must be whole under its name."""
+    events, real_fsync, real_replace = [], os.fsync, os.replace
+
+    def fsync(fd):
+        events.append(("fsync", Path(os.readlink(f"/proc/self/fd/{fd}")).name))
+        return real_fsync(fd)
+
+    def replace(src, dst):
+        events.append(("replace", Path(dst).name))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    first_save = events.index(("replace", "state.msgpack"))
+    assert {("fsync", "steps.csv"), ("fsync", "epochs.csv")} <= set(events[:first_save])
+    assert events[first_save - 1:first_save + 2] == [("fsync", "state.msgpack.tmp"), ("replace", "state.msgpack"),
+                                                     ("fsync", "checkpoint_last")]
+    done = events.index(("replace", "DONE.json"))
+    assert events[done - 1] == ("fsync", "DONE.json.tmp")
+
+
+@pytest.mark.parametrize("damage", [b"", b"half a checkpoint", b"\0" * 64])
+def test_an_unreadable_checkpoint_stops_the_resume_and_says_so(damage, tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
+    _interrupt(monkeypatch, tiny_cfg, cfg_path, tiny_data_dir, at_epoch=2)
+    d = run_dir_for(tiny_cfg, ADAMW)
+    (d / "checkpoint_last/state.msgpack").write_bytes(damage)
+    with pytest.raises(TrainError, match="cannot be read"):
+        run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+
+
+@pytest.fixture
+def second_disk(tmp_path):
+    folder = tmp_path / "second_disk"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def backed_up(tmp_cfg, second_disk):
+    """The tiny config with backups on, and its parsed form."""
+    path = tmp_cfg(tiny_edits(run={"backup_dir": str(second_disk)}))
+    return path, load_config(path)
+
+
+def test_every_finished_epoch_is_backed_up(backed_up, second_disk, tiny_data_dir, monkeypatch):
+    path, cfg = backed_up
+    _interrupt(monkeypatch, cfg, path, tiny_data_dir, at_epoch=2)
+    d, copy = run_dir_for(cfg, ADAMW), second_disk / "adamw" / ADAMW.name
+    assert (copy / "checkpoint_last/state.msgpack").read_bytes() == (d / "checkpoint_last/state.msgpack").read_bytes()
+    assert _epochs(copy) == [1]
+
+
+def test_a_run_recovers_from_its_backup_after_losing_its_disk(second_disk, tiny_data_dir, tmp_path, tmp_cfg,
+                                                               monkeypatch):
+    ref = _reference(tmp_path, tmp_cfg(tiny_edits()), tiny_data_dir)  # with no backup of its own to confuse things
+    path = tmp_cfg(tiny_edits(run={"backup_dir": str(second_disk)}))
+    cfg = load_config(path)
+    _interrupt(monkeypatch, cfg, path, tiny_data_dir, at_epoch=2)
+    shutil.rmtree(cfg["run"]["runs_dir"])
+    moved = tmp_cfg(tiny_edits(run={"runs_dir": str(second_disk), "backup_dir": ""}))
+    d = run(load_config(moved), ADAMW, config_path=moved, data_dir=tiny_data_dir, device="cpu")
+    assert d == second_disk / "adamw" / ADAMW.name and (d / "DONE.json").exists()
+    assert (d / "env_resume_epoch2.json").exists()  # it carried on; an empty folder would have started over
+    _assert_same_run(d, ref)
+
+
+def test_a_finished_run_is_backed_up_whole(backed_up, second_disk, tiny_data_dir):
+    path, cfg = backed_up
+    d = run(cfg, ADAMW, config_path=path, data_dir=tiny_data_dir, device="cpu")
+    copy = second_disk / "adamw" / ADAMW.name
+    assert (copy / "DONE.json").read_bytes() == (d / "DONE.json").read_bytes()
+    assert len(list((copy / "predictions_test").glob("*.png"))) == 5
+    assert json.loads((d / "env.json").read_text())["flags"]["backup_dir"] == str(second_disk)
+
+
+def test_backups_off_is_recorded_as_null(tiny_cfg, tiny_data_dir, cfg_path):
+    d = run(tiny_cfg, ADAMW, config_path=cfg_path, data_dir=tiny_data_dir, device="cpu")
+    assert json.loads((d / "env.json").read_text())["flags"]["backup_dir"] is None
+
+
+def test_a_run_will_not_start_without_its_backup_disk(tmp_cfg, tmp_path, tiny_data_dir):
+    path = tmp_cfg(tiny_edits(run={"backup_dir": str(tmp_path / "unplugged")}))
+    cfg = load_config(path)
+    with pytest.raises(TrainError, match="unplugged"):
+        run(cfg, ADAMW, config_path=path, data_dir=tiny_data_dir, device="cpu")
+    assert not (run_dir_for(cfg, ADAMW) / "steps.csv").exists()
+    assert not (tmp_path / "unplugged").exists()  # creating it would hide a missing disk
+
+
+def test_losing_the_backup_disk_mid_run_warns_and_training_finishes(backed_up, second_disk, tiny_data_dir, monkeypatch,
+                                                                    capfd):
+    path, cfg = backed_up
+    original = TrainLoader.epoch
+
+    def unplugged_at_epoch_2(self, e):
+        if e == 2:
+            shutil.rmtree(second_disk)
+        return original(self, e)
+
+    monkeypatch.setattr(TrainLoader, "epoch", unplugged_at_epoch_2)
+    d = run(cfg, ADAMW, config_path=path, data_dir=tiny_data_dir, device="cpu")
+    assert (d / "DONE.json").exists() and "backup" in capfd.readouterr().err
+    assert not second_disk.exists()  # not recreated on whatever disk is left under the mount point
+
+
+def test_an_unreadable_checkpoint_names_the_backup_to_restore(backed_up, second_disk, tiny_data_dir, monkeypatch):
+    path, cfg = backed_up
+    _interrupt(monkeypatch, cfg, path, tiny_data_dir, at_epoch=2)
+    (run_dir_for(cfg, ADAMW) / "checkpoint_last/state.msgpack").write_bytes(b"")
+    with pytest.raises(TrainError, match=str(second_disk / "adamw" / ADAMW.name)):
+        run(cfg, ADAMW, config_path=path, data_dir=tiny_data_dir, device="cpu")
 
 
 def test_best_checkpoint_survives_interrupt_between_saves(tiny_cfg, tiny_data_dir, cfg_path, monkeypatch):
