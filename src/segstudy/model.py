@@ -28,8 +28,10 @@ from __future__ import annotations
 
 import functools
 import re
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 import flax.linen as nn
 import jax
@@ -164,6 +166,47 @@ def init_variables(rng: jax.Array, input_hw: tuple[int, int] = (512, 512)) -> di
     """Fresh ``{"params", "batch_stats"}`` (random encoder; see ``pretrained_variables`` for ImageNet)."""
     variables = UNetResNet18().init(rng, jnp.zeros((1, *input_hw, 3), jnp.float32), False)
     return {"params": variables["params"], "batch_stats": variables["batch_stats"]}
+
+
+# ------------------------------------------------------------------------------------- input and features
+
+# The normalisation the ImageNet encoder was trained with (torchvision's constants, which smp uses).
+IMAGENET_MEAN = np.array((0.485, 0.456, 0.406), np.float32)
+IMAGENET_STD = np.array((0.229, 0.224, 0.225), np.float32)
+
+
+def normalize_u8(images_u8: np.ndarray) -> np.ndarray:
+    """uint8 (…, 3) → float32: ÷255, then ImageNet mean and std per channel. Fixed constants: nothing is fitted
+    on the study's data (D09)."""
+    return ((np.asarray(images_u8, np.float32) / 255.0) - IMAGENET_MEAN) / IMAGENET_STD
+
+
+@functools.lru_cache(maxsize=1)
+def _pooled_layer4() -> Callable[[dict, jax.Array], jax.Array]:
+    model = UNetResNet18()
+
+    def fn(variables: dict, x: jax.Array) -> jax.Array:
+        stages = cast(list[jax.Array], model.apply(variables, x, False, method=UNetResNet18.encode))
+        feats = stages[-1].mean(axis=(1, 2))
+        return feats / jnp.linalg.norm(feats, axis=-1, keepdims=True)
+
+    return jax.jit(fn)
+
+
+def encoder_features(variables: dict, images_u8: np.ndarray, batch_size: int = 64) -> np.ndarray:
+    """N×H×W×3 uint8 → N×512 float32: L2-normalised global average of the encoder's ``layer4`` (D08).
+
+    Batches are padded to ``batch_size`` so the jitted function compiles once per image size.
+    """
+    fn = _pooled_layer4()
+    out = []
+    for s in range(0, len(images_u8), batch_size):
+        batch = normalize_u8(images_u8[s : s + batch_size])
+        real = len(batch)
+        if real < batch_size:
+            batch = np.concatenate([batch, np.zeros((batch_size - real, *batch.shape[1:]), np.float32)])
+        out.append(np.asarray(fn(variables, jnp.asarray(batch)))[:real])
+    return np.concatenate(out).astype(np.float32)
 
 
 # ----------------------------------------------------------------------------------------------- weights
