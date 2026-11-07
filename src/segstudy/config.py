@@ -13,6 +13,7 @@ from __future__ import annotations
 import configparser
 import os
 import platform
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -200,3 +201,70 @@ def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: st
         for k in config_diff(a, b)
         if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))
     ]
+
+
+# ------------------------------------------------------------------------------------------- machine paths
+
+
+@dataclass(frozen=True)
+class MachinePaths:
+    """Where things live on this machine. Set only by environment variables, never by the study config, and
+    never part of a run's identity: a path says where something is, its hash says what it is.
+
+    ``SEGSTUDY_HOME`` (default ``~/segstudy``), ``SEGSTUDY_TRACKING_URI`` (no default: the MLflow server),
+    ``SEGSTUDY_BACKUP_DIR`` (default ``/mnt/d/segstudy-backup``, i.e. ``D:\\segstudy-backup`` from WSL2).
+    """
+
+    home: Path
+    tracking_uri: str | None
+    backup_dir: Path
+
+    @property
+    def weights_dir(self) -> Path:
+        return self.home / "weights"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.home / "data" / "coco"
+
+    @property
+    def images_dir(self) -> Path:
+        return self.data_dir / "images"
+
+    @property
+    def annotations_dir(self) -> Path:
+        return self.data_dir / "annotations"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.data_dir / "cache"
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.home / "runs"
+
+    @property
+    def mlflow_dir(self) -> Path:
+        return self.home / "mlflow"
+
+    @property
+    def repo_dir(self) -> Path:
+        return self.home / "repo"
+
+    @property
+    def worktrees_dir(self) -> Path:
+        return self.home / "worktrees"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.home / "logs"
+
+
+def machine_paths(environ: Mapping[str, str] | None = None) -> MachinePaths:
+    """This machine's :class:`MachinePaths`, from ``environ`` (default: ``os.environ``)."""
+    env = os.environ if environ is None else environ
+    return MachinePaths(
+        home=Path(env.get("SEGSTUDY_HOME") or "~/segstudy").expanduser(),
+        tracking_uri=env.get("SEGSTUDY_TRACKING_URI") or None,
+        backup_dir=Path(env.get("SEGSTUDY_BACKUP_DIR") or "/mnt/d/segstudy-backup").expanduser(),
+    )

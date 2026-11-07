@@ -1,10 +1,15 @@
+import inspect
+
 import jax
 import jax.numpy as jnp
 import optax
 import pytest
+from conftest import THETA_FILE, THETA_SHA256, optimizer_for
 
 from segstudy.model import init_variables
-from segstudy.optim import ThetaError, build_optimizer, load_theta, make_schedule, param_labels
+from segstudy.optim import ARMS, build_optimizer, state_nbytes
+from segstudy.optim.celo2 import ThetaError, load_theta, param_labels
+from segstudy.optim.schedule import make_schedule
 
 
 @pytest.fixture(scope="module")
@@ -31,9 +36,7 @@ def test_schedule_shape():
 
 
 def test_state_nbytes_is_larger_for_celo2(cfg, tiny_params):
-    from segstudy.optim import state_nbytes
-
-    sizes = {arm: state_nbytes(build_optimizer(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
+    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
     param_bytes = sum(p.nbytes for p in jax.tree.leaves(tiny_params))
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
 
@@ -46,7 +49,7 @@ def test_theta_hash_refusal(tmp_path):
 
 @pytest.mark.parametrize("arm", ["celo2", "adamw"])
 def test_three_steps_change_params_and_stay_finite(arm, cfg, tiny_params, tiny_grads):
-    tx, prov = build_optimizer(cfg, arm, 1e-3, total_steps=10)
+    tx, prov = optimizer_for(cfg, arm, 1e-3, 10)
     params, state = tiny_params, tx.init(tiny_params)
     for _ in range(3):
         updates, state = tx.update(tiny_grads, state, params)
@@ -61,9 +64,40 @@ def test_weight_decay_reaches_1d_params_in_both_arms(arm, cfg, tiny_params):
     params = jax.tree.map(lambda p: p, tiny_params)
     params["segmentation_head"]["conv"]["bias"] = jnp.ones((1,))
     zeros = jax.tree.map(jnp.zeros_like, params)
-    tx, _ = build_optimizer(cfg, arm, 1e-2, total_steps=100)  # 5 warm-up steps
+    tx, _ = optimizer_for(cfg, arm, 1e-2, 100)  # 5 warm-up steps
     state = tx.init(params)
     for _ in range(8):
         updates, state = tx.update(zeros, state, params)
         params = optax.apply_updates(params, updates)
     assert float(params["segmentation_head"]["conv"]["bias"][0]) < 1.0
+
+
+def test_arm_modules_are_separate():
+    """One module per optimizer (teaching rule); Celo2 hands 1-D parameters to AdamW, so it names it."""
+    import segstudy.optim.adamw as adamw_module
+    import segstudy.optim.celo2 as celo2_module
+
+    assert "celo2" not in inspect.getsource(adamw_module).lower()
+    assert "optax.adamw(" in inspect.getsource(celo2_module)
+    assert ARMS == ("celo2", "adamw")
+
+
+def test_celo2_needs_the_pinned_theta():
+    with pytest.raises(ValueError, match="theta"):
+        build_optimizer("celo2", lr=1e-3, total_steps=10, warmup_frac=0.05, weight_decay=0.1, mult_1d=1.0)
+    _, prov = build_optimizer(
+        "celo2",
+        lr=1e-3,
+        total_steps=10,
+        warmup_frac=0.05,
+        weight_decay=0.1,
+        mult_1d=1.0,
+        theta_file=THETA_FILE,
+        theta_sha256=THETA_SHA256,
+    )
+    assert prov["theta_sha256"] == THETA_SHA256 and prov["mult_1d"] == 1.0
+
+
+def test_unknown_arm_is_refused():
+    with pytest.raises(ValueError, match="muon"):
+        build_optimizer("muon", lr=1e-3, total_steps=10, warmup_frac=0.05, weight_decay=0.1)

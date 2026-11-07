@@ -33,7 +33,17 @@ BENCH_COLUMNS = ["arm", "lr", "ms_mean", "ms_std", "peak_mem_mb", "opt_state_mb"
 def bench(cfg: dict, arm: str, lr: float, n_warmup: int = 20, n_steps: int = 200) -> dict:
     """Mean and standard deviation (ms) of one jitted ``tx.update`` call for ``arm``."""
     params = init_variables(jax.random.key(0))["params"]
-    tx, _ = build_optimizer(cfg, arm, lr, total_steps=n_warmup + n_steps)
+    o = cfg[f"optim.{arm}"]
+    tx, _ = build_optimizer(
+        arm,
+        lr=lr,
+        total_steps=n_warmup + n_steps,
+        warmup_frac=cfg["train"]["warmup_frac"],
+        weight_decay=o["weight_decay"],
+        mult_1d=o.get("mult_1d"),
+        theta_file=o.get("theta"),
+        theta_sha256=o.get("theta_sha256"),
+    )
     state = tx.init(params)
     leaves, treedef = jax.tree.flatten(params)
     keys = jax.random.split(jax.random.key(1), len(leaves))

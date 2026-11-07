@@ -49,12 +49,13 @@ import optax
 from flax import serialization
 from PIL import Image
 
-from segstudy.config import ARMS, RunSpec, apply_xla_flags, load_config, run_diff
+from segstudy.config import ARMS, RunSpec, apply_xla_flags, load_config, run_diff, machine_paths
 from segstudy.legacy.caries_data import TrainLoader, iter_eval, load_split
 from segstudy.losses import dice_bce
 from segstudy.legacy.lesion_metrics import LESION_COLUMNS, lesion_summary
 from segstudy.metrics import pixel_counts, pixel_scores, summarize_pixels
 from segstudy.model import UNetResNet18, pretrained_variables
+from segstudy.weights import fetch_encoder
 from segstudy.optim import build_optimizer, make_schedule, state_nbytes
 from segstudy.legacy.records import (EPOCH_COLUMNS, STEP_COLUMNS, RunDir, append_index, backup_run, env_info, read_rows,
                      replace_durably, sha256_file, write_csv)
@@ -204,8 +205,18 @@ def _train(cfg: dict, spec: RunSpec, config_path: Path, data_dir: Path, rd: RunD
     total_steps = t_cfg["epochs"] * loader.steps_per_epoch
     schedule = make_schedule(spec.lr, total_steps, t_cfg["warmup_frac"])
     lrs = np.asarray(jax.vmap(schedule)(jnp.arange(total_steps)))  # the logged lr of every step, computed once
-    variables = pretrained_variables(jax.random.key(spec.seed), cfg)
-    tx, provenance = build_optimizer(cfg, spec.arm, spec.lr, total_steps)
+    m_cfg, o_cfg = cfg["model"], cfg[f"optim.{spec.arm}"]
+    encoder_file = (
+        fetch_encoder(m_cfg["encoder_repo"], m_cfg["encoder_revision"], m_cfg["encoder_sha256"],
+                      machine_paths().weights_dir / "encoder")
+        if m_cfg["pretrained"] else None
+    )
+    variables = pretrained_variables(jax.random.key(spec.seed), encoder_file)
+    tx, provenance = build_optimizer(
+        spec.arm, lr=spec.lr, total_steps=total_steps, warmup_frac=t_cfg["warmup_frac"],
+        weight_decay=o_cfg["weight_decay"], mult_1d=o_cfg.get("mult_1d"), theta_file=o_cfg.get("theta"),
+        theta_sha256=o_cfg.get("theta_sha256"),
+    )
     opt_state = tx.init(variables["params"])
 
     provenance["opt_state_mb"] = state_nbytes(opt_state) / 2**20

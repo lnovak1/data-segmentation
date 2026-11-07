@@ -37,9 +37,8 @@ import jax.numpy as jnp
 import numpy as np
 import safetensors.numpy
 from flax import traverse_util
-from huggingface_hub import hf_hub_download
 
-from segstudy.hashing import sha256_file
+from segstudy.weights import WeightsError
 
 DECODER_CHANNELS = (256, 128, 64, 32, 16)
 STAGES = ((64, 1), (128, 2), (256, 2), (512, 2))  # (channels, stride of the first block)
@@ -170,10 +169,6 @@ def init_variables(rng: jax.Array, input_hw: tuple[int, int] = (512, 512)) -> di
 # ----------------------------------------------------------------------------------------------- weights
 
 
-class WeightsError(Exception):
-    """A weight file does not fit the model, or is not the pinned file; the message names the tensor."""
-
-
 _LEAF = {"kernel": "weight", "scale": "weight", "bias": "bias", "mean": "running_mean", "var": "running_var"}
 
 
@@ -237,23 +232,13 @@ def convert_smp_state(arrays: dict[str, np.ndarray], *, encoder_only: bool) -> d
     return traverse_util.unflatten_dict(flat)
 
 
-def download_encoder(repo: str, revision: str, sha256: str | None) -> tuple[Path, str]:
-    """Fetch (or reuse the cached) ``model.safetensors`` at ``revision``; refuse it unless it matches ``sha256``."""
-    path = Path(hf_hub_download(repo, "model.safetensors", revision=revision))
-    actual = sha256_file(path)
-    if sha256 is not None and actual != sha256:
-        raise WeightsError(f"{repo}@{revision}: sha256 {actual} != pinned {sha256}")
-    return path, actual
+def pretrained_variables(rng: jax.Array, encoder_file: Path | None, input_hw: tuple[int, int] = (512, 512)) -> dict:
+    """Fresh variables with the ImageNet encoder from ``encoder_file`` loaded; ``None`` keeps the random init.
 
-
-def pretrained_variables(rng: jax.Array, cfg: dict) -> dict:
-    """Fresh variables with the pinned ImageNet encoder loaded (``cfg["model"]["pretrained"]``), else random."""
-    variables = init_variables(rng)
-    m = cfg["model"]
-    if not m["pretrained"]:
+    ``encoder_file`` is the verified ``model.safetensors`` from :func:`segstudy.weights.fetch_encoder`.
+    """
+    variables = init_variables(rng, input_hw)
+    if encoder_file is None:
         return variables
-    if m["encoder_sha256"] is None:
-        raise WeightsError("model.encoder_sha256 is not pinned in config.cfg")
-    path, _ = download_encoder(m["encoder_repo"], m["encoder_revision"], m["encoder_sha256"])
-    encoder = convert_smp_state(safetensors.numpy.load_file(path), encoder_only=True)
+    encoder = convert_smp_state(safetensors.numpy.load_file(encoder_file), encoder_only=True)
     return {c: {**variables[c], "encoder": encoder[c]["encoder"]} for c in ("params", "batch_stats")}

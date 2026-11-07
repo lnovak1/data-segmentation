@@ -408,11 +408,11 @@ def test_checkpoint_round_trip_keeps_celo2_state(tiny_cfg, tmp_path):
     import jax.numpy as jnp
 
     from segstudy.model import init_variables
-    from segstudy.optim import build_optimizer
+    from conftest import optimizer_for
     from segstudy.legacy.train import load_checkpoint, save_checkpoint
 
     v = init_variables(jax.random.key(0), (64, 64))
-    tx, _ = build_optimizer(tiny_cfg, "celo2", 1e-3, 10)
+    tx, _ = optimizer_for(tiny_cfg, "celo2", 1e-3, 10)
     state = tx.init(v["params"])
     grads = jax.tree.map(lambda p: jnp.full_like(p, 0.01), v["params"])
     _, state = tx.update(grads, state, v["params"])  # non-trivial optimizer statistics

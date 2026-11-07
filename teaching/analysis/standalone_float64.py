@@ -10,14 +10,13 @@ Usage, from playground/:
     JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 .venv/Scripts/python.exe -m analysis.standalone_float64
 """
 
-from pathlib import Path
-
 import jax
 import numpy as np
 import optax
 
-from segstudy.config import load_config
+from segstudy.config import machine_paths
 from segstudy.optim import build_optimizer, make_schedule
+from segstudy.weights import fetch_theta
 from teaching import adamw_standalone, celo2_standalone
 
 SHAPES = {
@@ -32,12 +31,23 @@ LR, TOTAL_STEPS = 1e-2, 40
 HUGE_GRAD_STEP = 7
 
 assert jax.config.jax_enable_x64, "run with JAX_ENABLE_X64=1"
-cfg = load_config(Path("config.cfg"))
-real_schedule = make_schedule(LR, TOTAL_STEPS, cfg["train"]["warmup_frac"])
+WARMUP_FRAC, WEIGHT_DECAY, MULT_1D = 0.05, 0.1, 1.0  # the study's values (D13)
+THETA_SHA256 = "3cc2eb5faa73dc2636257cff206e5e146ffbfc69f1497cb069173c119fa49159"
+theta_file = fetch_theta(THETA_SHA256, machine_paths().weights_dir / "celo2")
+real_schedule = make_schedule(LR, TOTAL_STEPS, WARMUP_FRAC)
 
 for arm, standalone in (("adamw", adamw_standalone), ("celo2", celo2_standalone)):
     standalone.schedule = lambda step, lr, total_steps: real_schedule(step)
-    real, _ = build_optimizer(cfg, arm, LR, TOTAL_STEPS)
+    real, _ = build_optimizer(
+        arm,
+        lr=LR,
+        total_steps=TOTAL_STEPS,
+        warmup_frac=WARMUP_FRAC,
+        weight_decay=WEIGHT_DECAY,
+        mult_1d=MULT_1D,
+        theta_file=theta_file,
+        theta_sha256=THETA_SHA256,
+    )
     keys = jax.random.split(jax.random.PRNGKey(0), len(SHAPES))
     real_params = ours_params = {
         n: 0.05 * jax.random.normal(k, s) for k, (n, s) in zip(keys, SHAPES.items(), strict=True)

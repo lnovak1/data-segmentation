@@ -14,8 +14,9 @@ import numpy as np
 import optax
 import pytest
 from celo2_optax import load_checkpoint
+from conftest import optimizer_for
 
-from segstudy.optim import build_optimizer, make_schedule
+from segstudy.optim import make_schedule
 from teaching import adamw_standalone, celo2_standalone
 
 GARDEN = Path(__file__).resolve().parents[2] / "teaching"
@@ -47,7 +48,7 @@ def _grads(params, step):
 
 @pytest.mark.parametrize("arm, standalone", [("adamw", adamw_standalone), ("celo2", celo2_standalone)])
 def test_same_steps_as_the_real_optimizer(cfg, arm, standalone):
-    real, _ = build_optimizer(cfg, arm, LR, TOTAL_STEPS)
+    real, _ = optimizer_for(cfg, arm, LR, TOTAL_STEPS)
     real_params = ours_params = _params()
     real_state, ours_state = real.init(real_params), standalone.init(ours_params)
     for step in range(TOTAL_STEPS):
@@ -70,8 +71,8 @@ def test_same_schedule_over_a_long_run(cfg, standalone):
     np.testing.assert_allclose(standalone.schedule(steps, LR, total_steps), real(steps), rtol=0, atol=1e-8)
 
 
-def test_embedded_weights_equal_the_pinned_file(cfg):
-    theta = load_checkpoint(str(cfg["optim.celo2"]["theta"]))["ff_mod_stack"]["~"]
+def test_embedded_weights_equal_the_pinned_file(theta_file):
+    theta = load_checkpoint(str(theta_file))["ff_mod_stack"]["~"]
     assert theta.keys() == celo2_standalone.THETA.keys()
     for name, weights in theta.items():
         np.testing.assert_array_equal(celo2_standalone.THETA[name], weights)

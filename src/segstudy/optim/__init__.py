@@ -1,0 +1,68 @@
+"""The two optimizer arms of the study: Celo2 (:mod:`.celo2`) and AdamW (:mod:`.adamw`), one module each.
+
+``build_optimizer`` is the only place that chooses between them; the training loop never branches on the
+arm. Both share the schedule of :mod:`.schedule` and apply weight decay to every parameter. BatchNorm
+running statistics are not parameters and are never optimised.
+"""
+
+from __future__ import annotations
+
+import json
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+import jax
+import optax
+
+from segstudy.optim.adamw import build_adamw
+from segstudy.optim.celo2 import build_celo2, load_theta
+from segstudy.optim.schedule import make_schedule
+
+ARMS = ("celo2", "adamw")
+
+
+def state_nbytes(opt_state: Any) -> int:
+    """Bytes held by an optimizer state — a deterministic memory figure, unlike allocator peaks."""
+    return int(sum(getattr(x, "nbytes", 0) for x in jax.tree.leaves(opt_state)))
+
+
+def _celo2_commit() -> str | None:
+    """The git commit of the installed ``celo2-optax`` (recorded in every run's provenance)."""
+    try:
+        direct_url = metadata.distribution("celo2-optax").read_text("direct_url.json")
+    except metadata.PackageNotFoundError:
+        return None
+    return json.loads(direct_url or "{}").get("vcs_info", {}).get("commit_id")
+
+
+def build_optimizer(
+    arm: str,
+    *,
+    lr: float,
+    total_steps: int,
+    warmup_frac: float,
+    weight_decay: float,
+    mult_1d: float | None = None,
+    theta_file: Path | None = None,
+    theta_sha256: str | None = None,
+) -> tuple[optax.GradientTransformation, dict]:
+    """The arm's transformation and its provenance (logged with every run)."""
+    schedule = make_schedule(lr, total_steps, warmup_frac)
+    provenance: dict[str, Any] = {
+        "arm": arm,
+        "lr": lr,
+        "weight_decay": weight_decay,
+        "total_steps": total_steps,
+        "warmup_frac": warmup_frac,
+    }
+    if arm == "celo2":
+        if theta_file is None or theta_sha256 is None or mult_1d is None:
+            raise ValueError("celo2 needs theta_file and theta_sha256 (the pinned theta.state) and mult_1d")
+        tx = build_celo2(load_theta(Path(theta_file), theta_sha256), schedule, weight_decay, mult_1d)
+        provenance |= {"mult_1d": mult_1d, "theta_sha256": theta_sha256, "celo2_optax_commit": _celo2_commit()}
+    elif arm == "adamw":
+        tx = build_adamw(schedule, weight_decay)
+    else:
+        raise ValueError(f"unknown arm {arm!r} (known: {', '.join(ARMS)})")
+    return tx, provenance

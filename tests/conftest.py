@@ -45,6 +45,23 @@ def theta_file() -> Path:
     return THETA_FILE
 
 
+def optimizer_for(cfg: dict, arm: str, lr: float, total_steps: int):
+    """``segstudy.optim.build_optimizer`` with the arm's settings taken from a parsed config."""
+    from segstudy.optim import build_optimizer
+
+    o = cfg[f"optim.{arm}"]
+    return build_optimizer(
+        arm,
+        lr=lr,
+        total_steps=total_steps,
+        warmup_frac=cfg["train"]["warmup_frac"],
+        weight_decay=o["weight_decay"],
+        mult_1d=o.get("mult_1d"),
+        theta_file=o.get("theta", THETA_FILE),
+        theta_sha256=o.get("theta_sha256"),
+    )
+
+
 @pytest.fixture
 def cfg():
     """The legacy config, parsed, with ``optim.celo2.theta`` pointing at the pinned weight file."""

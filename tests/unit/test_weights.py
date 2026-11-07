@@ -5,9 +5,12 @@ import pytest
 import safetensors.numpy
 from smp_names import to_smp_names
 
-from segstudy.model import WeightsError, convert_smp_state, download_encoder, init_variables
+from segstudy.hashing import sha256_file
+from segstudy.model import WeightsError, convert_smp_state, init_variables
+from segstudy.weights import fetch_encoder
 
 REVISION = "3f2325ff978283d47aa6a1d6878ca20565622683"
+ENCODER_SHA256 = "b1d1d36f298c29c07afa9d5be76d888b01d174824177026613bbd64a26612d19"
 
 
 def test_round_trip_through_smp_names():
@@ -45,9 +48,10 @@ def test_encoder_only_drops_fc_and_counters():
 
 
 @pytest.mark.network
-def test_pinned_encoder_downloads_and_converts():
-    path, sha = download_encoder("smp-hub/resnet18.imagenet", REVISION, None)
-    print(f"\nencoder sha256 = {sha}")
-    assert len(sha) == 64 and convert_smp_state(safetensors.numpy.load_file(path), encoder_only=True)
+def test_pinned_encoder_downloads_and_converts(request):
+    dest = request.config.cache.mkdir("encoder")  # persists across runs: the file is 45 MB
+    path = fetch_encoder("smp-hub/resnet18.imagenet", REVISION, ENCODER_SHA256, dest)
+    assert sha256_file(path) == ENCODER_SHA256
+    assert convert_smp_state(safetensors.numpy.load_file(path), encoder_only=True)
     with pytest.raises(WeightsError, match="sha256"):
-        download_encoder("smp-hub/resnet18.imagenet", REVISION, "0" * 64)
+        fetch_encoder("smp-hub/resnet18.imagenet", REVISION, "0" * 64, dest)
