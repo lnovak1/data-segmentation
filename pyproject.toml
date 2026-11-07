@@ -1,0 +1,70 @@
+[project]
+name = "segstudy"
+version = "0.1.0"
+description = "Celo2 vs AdamW on COCO 2017 person segmentation: a reproducible optimizer study."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Leonardo Novak" }]
+dependencies = [
+    # The JAX stack, pinned exactly (spec §11; the versions celo2-optax was verified with on the RTX 5070).
+    "jax==0.12.0.1",
+    "jaxlib==0.12.0.1",
+    "flax==0.12.12",
+    "optax==0.2.8",
+    "dm-haiku==0.0.17",
+    "celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313",
+    # Everything else is locked by uv.lock.
+    "numpy",
+    "scipy",
+    "pillow",
+    "opencv-python-headless",
+    "safetensors",
+    "huggingface_hub",
+    "mlflow",
+    "pycocotools",
+    "scikit-learn",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+# The training PC (WSL2 Ubuntu 24.04, RTX 5070).
+cuda = ["jax[cuda13]==0.12.0.1; sys_platform == 'linux'"]
+
+[project.scripts]
+segstudy = "segstudy.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov", "ruff", "mypy", "pre-commit"]
+# Only tools/export_smp_reference.py: the PyTorch reference the Flax model is checked against.
+parity = ["torch", "segmentation-models-pytorch==0.6.0"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/segstudy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+markers = [
+    "network: needs internet access",
+    "parity: compares with the smp 0.6.0 reference export",
+    "gpu: needs a CUDA GPU",
+    "slow: runs a real (tiny) training loop",
+]

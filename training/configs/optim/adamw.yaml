@@ -1,8 +1,0 @@
-# AdamW baseline (dentseg/optimizers/adamw.py). lr is swept by the study; weight_decay is
-# fixed at 0.1 for every arm (spec 2026-10-17 §8).
-name: adamw
-arm: adamw
-lr: 1.0e-4
-weight_decay: 0.1
-betas: [0.9, 0.999]
-eps: 1.0e-8
