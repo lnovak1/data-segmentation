@@ -16,3 +16,10 @@ def test_counts_and_conventions():
 def test_pixel_counts_threshold():
     m = jnp.zeros((1, 2, 2, 1)).at[0, 0, 0].set(1.0)
     assert pixel_counts(jnp.array([[[[2.0], [-2.0]], [[0.1], [-3.0]]]]), m, 0.5).tolist() == [[1, 1, 0, 2]]
+
+
+def test_pixel_counts_skip_ignore():
+    import jax.numpy as jnp
+
+    c = pixel_counts(jnp.array([[[[3.0], [3.0], [-3.0]]]]), jnp.array([[[[1], [255], [0]]]], jnp.uint8), 0.5)
+    assert c.tolist() == [[1, 0, 0, 1]]
