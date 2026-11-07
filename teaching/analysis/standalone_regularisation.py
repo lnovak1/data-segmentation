@@ -8,6 +8,7 @@ a small classroom problem, so the numbers describe that problem, not the U-Net s
 Usage, from playground/:
     JAX_PLATFORMS=cpu python -m analysis.standalone_regularisation
 """
+
 import contextlib
 import csv
 import io
@@ -28,10 +29,18 @@ OUT = Path(__file__).resolve().parents[1] / "results" / "standalone_regularisati
 def one_run(standalone, data, lr, dropout, patience, seed):
     with contextlib.redirect_stdout(io.StringIO()):  # fit logs its progress
         run = standalone.fit(data["train"], data["val"], lr, TOTAL_STEPS, dropout, patience, seed)
-    return {"optimizer": standalone.OPTIMIZER, "lr": lr, "dropout": dropout, "patience": patience, "seed": seed,
-            "steps_run": len(run["history"]), "best_step": run["best_step"], "best_val_loss": run["best_val_loss"],
-            "final_val_loss": run["history"][-1]["val_loss"],
-            "test_loss": float(standalone.evaluate(run["params"], data["test"]))}
+    return {
+        "optimizer": standalone.OPTIMIZER,
+        "lr": lr,
+        "dropout": dropout,
+        "patience": patience,
+        "seed": seed,
+        "steps_run": len(run["history"]),
+        "best_step": run["best_step"],
+        "best_val_loss": run["best_val_loss"],
+        "final_val_loss": run["history"][-1]["val_loss"],
+        "test_loss": float(standalone.evaluate(run["params"], data["test"])),
+    }
 
 
 def main():
@@ -44,11 +53,14 @@ def main():
             rows += group
             mean = {k: np.mean([r[k] for r in group]) for k in group[0] if k != "optimizer"}
             spread = {k: np.std([r[k] for r in group]) for k in ("best_val_loss", "test_loss")}
-            print(f"{standalone.OPTIMIZER} lr {lr:<6} dropout {dropout:<4} patience {patience:<4}"
-                  f"steps {mean['steps_run']:5.0f}   best step {mean['best_step']:5.0f}"
-                  f"   best val {mean['best_val_loss']:.3f} ± {spread['best_val_loss']:.3f}"
-                  f"   final val {mean['final_val_loss']:.3f}"
-                  f"   test {mean['test_loss']:.3f} ± {spread['test_loss']:.3f}", flush=True)
+            print(
+                f"{standalone.OPTIMIZER} lr {lr:<6} dropout {dropout:<4} patience {patience:<4}"
+                f"steps {mean['steps_run']:5.0f}   best step {mean['best_step']:5.0f}"
+                f"   best val {mean['best_val_loss']:.3f} ± {spread['best_val_loss']:.3f}"
+                f"   final val {mean['final_val_loss']:.3f}"
+                f"   test {mean['test_loss']:.3f} ± {spread['test_loss']:.3f}",
+                flush=True,
+            )
     with OUT.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
         writer.writeheader()

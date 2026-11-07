@@ -3,6 +3,7 @@
 Until Task 12 replaces the legacy CariesXrays pipeline, ``cfg``/``tmp_cfg``/``tiny_*`` describe
 ``configs/caries_legacy.cfg``. ``theta_file`` is the pinned Celo2 weight file from Hugging Face.
 """
+
 import configparser
 import json
 import os
@@ -79,8 +80,10 @@ def tiny_split():
     rng = np.random.default_rng(0)
     images = rng.integers(0, 256, (5, 96, 128), dtype=np.uint8)
     ids = [f"00000{i}" for i in range(1, 6)]
-    boxes = {i: [{"box_id": f"{i}_b00", "xmin": 10 + 8 * k, "ymin": 20, "xmax": 30 + 8 * k, "ymax": 44}]
-             for k, i in enumerate(ids[:4])}
+    boxes = {
+        i: [{"box_id": f"{i}_b00", "xmin": 10 + 8 * k, "ymin": 20, "xmax": 30 + 8 * k, "ymax": 44}]
+        for k, i in enumerate(ids[:4])
+    }
     boxes[ids[4]] = []
     return images, ids, boxes
 
@@ -97,17 +100,23 @@ def tiny_data_dir(tmp_path):
         np.save(out / f"images_{split}.npy", rng.integers(0, 256, (n, 96, 128), dtype=np.uint8))
         index[split] = ids
         for k, image_id in enumerate(ids):
-            boxes[image_id] = [] if k == n - 1 else [
-                {"box_id": f"{image_id}_b00", "xmin": 20 + 4 * k, "ymin": 30, "xmax": 44 + 4 * k, "ymax": 60}]
+            boxes[image_id] = (
+                []
+                if k == n - 1
+                else [{"box_id": f"{image_id}_b00", "xmin": 20 + 4 * k, "ymin": 30, "xmax": 44 + 4 * k, "ymax": 60}]
+            )
     (out / "index.json").write_text(json.dumps(index))
     (out / "boxes.json").write_text(json.dumps(boxes))
     return out
 
 
-TINY_EDITS = {"run": {"backup_dir": ""},  # tests must never write to the real backup disk
-              "model": {"pretrained": "false"}, "data": {"crop": "64"},
-              "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
-              "optim.celo2": {"theta": str(THETA_FILE)}}
+TINY_EDITS = {
+    "run": {"backup_dir": ""},  # tests must never write to the real backup disk
+    "model": {"pretrained": "false"},
+    "data": {"crop": "64"},
+    "train": {"batch_size": "2", "eval_batch_size": "4", "epochs": "2"},
+    "optim.celo2": {"theta": str(THETA_FILE)},
+}
 
 
 def tiny_edits(**changes: dict[str, str]) -> dict[str, dict[str, str]]:

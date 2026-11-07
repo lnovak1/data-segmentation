@@ -1,4 +1,5 @@
 """The installed JAX stack can run one official Celo2 update (spec §10, version risk)."""
+
 from pathlib import Path
 
 from conftest import LEGACY_CFG, THETA_FILE
@@ -26,13 +27,16 @@ def test_gpu_allocates_one_block_of_more_than_4_gib():
 
     import pytest
 
-    code = ("import sys, jax, jax.numpy as jnp\n"
-            "from segstudy.config import apply_xla_flags, load_config\n"
-            f"apply_xla_flags(load_config({str(LEGACY_CFG)!r}))\n"
-            "if jax.default_backend() != 'gpu': sys.exit(3)\n"
-            "jnp.zeros((int(4.5 * 2**30) // 4,), jnp.float32).block_until_ready()\n")
-    r = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2],
-                       capture_output=True, text=True)
+    code = (
+        "import sys, jax, jax.numpy as jnp\n"
+        "from segstudy.config import apply_xla_flags, load_config\n"
+        f"apply_xla_flags(load_config({str(LEGACY_CFG)!r}))\n"
+        "if jax.default_backend() != 'gpu': sys.exit(3)\n"
+        "jnp.zeros((int(4.5 * 2**30) // 4,), jnp.float32).block_until_ready()\n"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True
+    )
     if r.returncode == 3:
         pytest.skip("no GPU")
     assert r.returncode == 0, r.stderr[-800:]

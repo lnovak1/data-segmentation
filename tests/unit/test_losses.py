@@ -10,7 +10,8 @@ def test_perfect_logits_give_near_zero_loss():
 
 
 def test_all_empty_batch_has_zero_dice_term():
-    assert float(dice_bce(jnp.full((1, 8, 8, 1), -50.0), jnp.zeros((1, 8, 8, 1)), 0.0, 1.0)) == pytest.approx(0.0, abs=1e-6)
+    loss = dice_bce(jnp.full((1, 8, 8, 1), -50.0), jnp.zeros((1, 8, 8, 1)), 0.0, 1.0)
+    assert float(loss) == pytest.approx(0.0, abs=1e-6)
 
 
 def test_wrong_prediction_costs_more_than_right():

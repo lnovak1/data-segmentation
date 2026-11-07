@@ -18,8 +18,15 @@ def test_main_runs_each_arm_in_its_own_process(monkeypatch, cfg_path, tmp_path):
     def fake(cmd, **kwargs):
         calls.append(cmd)
         arm = cmd[cmd.index("--arm") + 1]
-        out = {"arm": arm, "lr": 1e-4, "ms_mean": 1.0, "ms_std": 0.1, "peak_mem_mb": None, "opt_state_mb": 2.0,
-               "device": "cpu"}
+        out = {
+            "arm": arm,
+            "lr": 1e-4,
+            "ms_mean": 1.0,
+            "ms_std": 0.1,
+            "peak_mem_mb": None,
+            "opt_state_mb": 2.0,
+            "device": "cpu",
+        }
         return subprocess.CompletedProcess(cmd, 0, stdout="log line\n" + json.dumps(out) + "\n")
 
     monkeypatch.setattr(bench_optim.subprocess, "run", fake)

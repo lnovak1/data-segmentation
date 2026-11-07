@@ -22,7 +22,7 @@ def test_lists_and_expand_runs(tmp_cfg):
 
 
 def test_unknown_key_and_section_raise(tmp_cfg):
-    with pytest.raises(ConfigError, match="train.foo"):
+    with pytest.raises(ConfigError, match=r"train\.foo"):
         load_config(tmp_cfg({"train": {"foo": "1"}}))
     with pytest.raises(ConfigError, match="bar"):
         load_config(tmp_cfg({"bar": {"x": "1"}}))
@@ -36,27 +36,30 @@ def test_paths_resolve_against_config_dir(tmp_cfg, tmp_path, monkeypatch):
 
 def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
     from segstudy import config
+
     monkeypatch.setattr(config, "_on_wsl", lambda: False, raising=False)
     monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
     config.apply_xla_flags(cfg)
     config.apply_xla_flags(cfg)
     import os
+
     assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_deterministic_ops=true"
 
 
 def test_apply_xla_flags_disables_vmm_once_under_wsl(cfg, monkeypatch):
     from segstudy import config
+
     monkeypatch.setattr(config, "_on_wsl", lambda: True, raising=False)
     monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
     cfg["train"]["deterministic"] = False  # the allocator flag does not depend on determinism
     config.apply_xla_flags(cfg)
     config.apply_xla_flags(cfg)
     import os
+
     assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_experimental_vmm_disabled=true"
 
 
 def test_run_diff_ignores_the_sweep_lists_but_not_the_run_settings(cfg):
-    from segstudy.config import run_diff
     other = copy.deepcopy(cfg)
     other["run"]["seeds"] = [0, 1, 2]
     other["optim.celo2"]["lr"] = [1e-5, 1e-4]  # this run's own lr is in its folder name

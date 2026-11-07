@@ -23,6 +23,7 @@ kernel tap is the last two axes, as its authors intended. Decoder and head start
 initialises them (``base/initialization.py``): Kaiming-uniform (fan_in, ReLU) decoder convs,
 Xavier-uniform head, BN γ = 1 and β = 0, zero biases.
 """
+
 from __future__ import annotations
 
 import functools
@@ -100,8 +101,7 @@ class Conv2dReLU(nn.Module):
 
     @nn.compact
     def __call__(self, x: jax.Array, train: bool) -> jax.Array:
-        x = nn.Conv(self.features, (3, 3), padding=_pad(1), use_bias=False, kernel_init=KAIMING_UNIFORM,
-                    name="conv")(x)
+        x = nn.Conv(self.features, (3, 3), padding=_pad(1), use_bias=False, kernel_init=KAIMING_UNIFORM, name="conv")(x)
         return nn.relu(_bn(train, "bn")(x))
 
 
@@ -126,7 +126,7 @@ class Decoder(nn.Module):
         self.blocks = [DecoderBlock(ch) for ch in DECODER_CHANNELS]
 
     def __call__(self, feats: list[jax.Array], train: bool) -> jax.Array:
-        shapes = [f.shape[1:3] for f in feats][::-1]  # deepest first: hw/32, hw/16, ..., hw
+        shapes = [(f.shape[1], f.shape[2]) for f in feats][::-1]  # (h, w), deepest first: hw/32, hw/16, ..., hw
         skips = feats[1:-1][::-1]  # layer3, layer2, layer1, stem; the input itself is not a skip
         x = feats[-1]
         for i, block in enumerate(self.blocks):
@@ -139,8 +139,9 @@ class SegmentationHead(nn.Module):
 
     @nn.compact
     def __call__(self, x: jax.Array) -> jax.Array:
-        return nn.Conv(1, (3, 3), padding=_pad(1), kernel_init=XAVIER_UNIFORM,
-                       bias_init=nn.initializers.zeros, name="conv")(x)
+        return nn.Conv(
+            1, (3, 3), padding=_pad(1), kernel_init=XAVIER_UNIFORM, bias_init=nn.initializers.zeros, name="conv"
+        )(x)
 
 
 class UNetResNet18(nn.Module):
@@ -168,6 +169,7 @@ def init_variables(rng: jax.Array, input_hw: tuple[int, int] = (512, 512)) -> di
 
 # ----------------------------------------------------------------------------------------------- weights
 
+
 class WeightsError(Exception):
     """A weight file does not fit the model, or is not the pinned file; the message names the tensor."""
 
@@ -191,7 +193,7 @@ def _smp_name(path: tuple[str, ...]) -> str:
             parts.append("0" if key == "conv" else "1")
         else:
             parts.append(key)
-    return ".".join(parts + [_LEAF[path[-1]]])
+    return ".".join([*parts, _LEAF[path[-1]]])
 
 
 @functools.cache
@@ -212,11 +214,13 @@ def convert_smp_state(arrays: dict[str, np.ndarray], *, encoder_only: bool) -> d
     and only the encoder subtrees are returned. ``num_batches_tracked`` counters are always dropped. Any
     other unmapped, missing or wrongly shaped tensor raises :class:`WeightsError` naming it.
     """
-    expected = {name: entry for name, entry in _template().items()
-                if not encoder_only or entry[1][0] == "encoder"}
+    expected = {name: entry for name, entry in _template().items() if not encoder_only or entry[1][0] == "encoder"}
     prefix = "encoder." if encoder_only else ""
-    given = {prefix + k: v for k, v in arrays.items()
-             if not k.endswith("num_batches_tracked") and not (encoder_only and k.startswith("fc."))}
+    given = {
+        prefix + k: v
+        for k, v in arrays.items()
+        if not k.endswith("num_batches_tracked") and not (encoder_only and k.startswith("fc."))
+    }
     unexpected, missing = sorted(given.keys() - expected.keys()), sorted(expected.keys() - given.keys())
     if unexpected:
         raise WeightsError(f"unmapped tensors: {', '.join(unexpected)}")

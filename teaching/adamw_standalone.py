@@ -32,6 +32,7 @@ Run it, from playground/:
     python celo2_garden/adamw_standalone.py --patience 0    # early stopping off
     python celo2_garden/adamw_standalone.py --help          # every setting
 """
+
 import argparse
 import hashlib
 import json
@@ -62,9 +63,11 @@ def schedule(step, lr, total_steps):
 
 def init(params):
     """The state: the step count, and two zero-filled copies of ``params``."""
-    return {"step": jnp.zeros([], jnp.int32),
-            "m": jax.tree.map(jnp.zeros_like, params),
-            "v": jax.tree.map(jnp.zeros_like, params)}
+    return {
+        "step": jnp.zeros([], jnp.int32),
+        "m": jax.tree.map(jnp.zeros_like, params),
+        "v": jax.tree.map(jnp.zeros_like, params),
+    }
 
 
 def update(params, grads, state, lr, total_steps):
@@ -108,18 +111,26 @@ def make_data():
     y = x @ jax.random.normal(key_a, (N_FEATURES, N_OUTPUTS)) + 1.0
     y = y + NOISE * jax.random.normal(key_noise, y.shape)
     val_end = N_TRAIN + N_VAL
-    return {"train": (x[:N_TRAIN], y[:N_TRAIN]),
-            "val": (x[N_TRAIN:val_end], y[N_TRAIN:val_end]),
-            "test": (x[val_end:], y[val_end:])}
+    return {
+        "train": (x[:N_TRAIN], y[:N_TRAIN]),
+        "val": (x[N_TRAIN:val_end], y[N_TRAIN:val_end]),
+        "test": (x[val_end:], y[val_end:]),
+    }
 
 
 def init_params(key):
     """The weights of a network with one hidden layer. The scales keep the signal's size steady through it."""
     key_hidden, key_output = jax.random.split(key)
-    return {"hidden": {"kernel": jnp.sqrt(2 / N_FEATURES) * jax.random.normal(key_hidden, (N_FEATURES, N_HIDDEN)),
-                       "bias": jnp.zeros(N_HIDDEN)},
-            "output": {"kernel": jnp.sqrt(1 / N_HIDDEN) * jax.random.normal(key_output, (N_HIDDEN, N_OUTPUTS)),
-                       "bias": jnp.zeros(N_OUTPUTS)}}
+    return {
+        "hidden": {
+            "kernel": jnp.sqrt(2 / N_FEATURES) * jax.random.normal(key_hidden, (N_FEATURES, N_HIDDEN)),
+            "bias": jnp.zeros(N_HIDDEN),
+        },
+        "output": {
+            "kernel": jnp.sqrt(1 / N_HIDDEN) * jax.random.normal(key_output, (N_HIDDEN, N_OUTPUTS)),
+            "bias": jnp.zeros(N_OUTPUTS),
+        },
+    }
 
 
 def dropout(x, rate, key):
@@ -193,8 +204,12 @@ def main(argv=None):
     parser.add_argument("--lr", type=float, default=LR)
     parser.add_argument("--total-steps", type=int, default=500)
     parser.add_argument("--dropout", type=float, default=0.0, help="share of hidden units dropped; 0 turns it off")
-    parser.add_argument("--patience", type=int, default=100,
-                        help="steps without a better validation loss before stopping; 0 turns it off")
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=100,
+        help="steps without a better validation loss before stopping; 0 turns it off",
+    )
     parser.add_argument("--seed", type=int, default=0, help="sets the first weights and dropout masks, not the data")
     args = parser.parse_args(argv)
     if not 0 <= args.dropout < 1:
@@ -203,10 +218,20 @@ def main(argv=None):
     data = make_data()
     run = fit(data["train"], data["val"], args.lr, args.total_steps, args.dropout, args.patience, args.seed)
     test_loss = float(evaluate(run["params"], data["test"]))  # the only use of the test data
-    print(json.dumps({"optimizer": OPTIMIZER, "settings": vars(args), "jax": jax.__version__,
-                      "code_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                      "steps_run": len(run["history"]), "best_step": run["best_step"],
-                      "best_val_loss": run["best_val_loss"], "test_loss": test_loss}))
+    print(
+        json.dumps(
+            {
+                "optimizer": OPTIMIZER,
+                "settings": vars(args),
+                "jax": jax.__version__,
+                "code_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                "steps_run": len(run["history"]),
+                "best_step": run["best_step"],
+                "best_val_loss": run["best_val_loss"],
+                "test_loss": test_loss,
+            }
+        )
+    )
 
 
 # -------------------------------------------------------------------------------------------

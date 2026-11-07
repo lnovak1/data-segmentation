@@ -30,8 +30,9 @@ def test_stem_padding_is_symmetric():
     kernel = jnp.zeros_like(params["encoder"]["conv1"]["kernel"]).at[3, 3, 0, 0].set(1.0)
     params["encoder"]["conv1"]["kernel"] = kernel
     x = jnp.zeros((1, 64, 64, 3)).at[0, 0, 0, 0].set(1.0)
-    feats = UNetResNet18().apply({"params": params, "batch_stats": v["batch_stats"]}, x, False,
-                                 method=UNetResNet18.encode)
+    feats = UNetResNet18().apply(
+        {"params": params, "batch_stats": v["batch_stats"]}, x, False, method=UNetResNet18.encode
+    )
     assert float(feats[1][0, 0, 0, 0]) == pytest.approx(1.0, rel=1e-4)  # BN at init: x / sqrt(1 + 1e-5)
 
 

@@ -3,9 +3,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 import safetensors.numpy
+from smp_names import to_smp_names
 
 from segstudy.model import WeightsError, convert_smp_state, download_encoder, init_variables
-from smp_names import to_smp_names
 
 REVISION = "3f2325ff978283d47aa6a1d6878ca20565622683"
 
@@ -18,19 +18,29 @@ def test_round_trip_through_smp_names():
 
 def test_unmapped_missing_and_shape_errors():
     s = to_smp_names(init_variables(jax.random.key(0)))
-    with pytest.raises(WeightsError, match="decoder.blocks.9"):
+    with pytest.raises(WeightsError, match=r"decoder\.blocks\.9"):
         convert_smp_state({**s, "decoder.blocks.9.x": np.zeros(1)}, encoder_only=False)
-    with pytest.raises(WeightsError, match="segmentation_head.0.weight"):
+    with pytest.raises(WeightsError, match=r"segmentation_head\.0\.weight"):
         convert_smp_state({k: a for k, a in s.items() if k != "segmentation_head.0.weight"}, encoder_only=False)
-    with pytest.raises(WeightsError, match="encoder.conv1.weight"):
+    with pytest.raises(WeightsError, match=r"encoder\.conv1\.weight"):
         convert_smp_state({**s, "encoder.conv1.weight": np.zeros((64, 1, 7, 7), np.float32)}, encoder_only=False)
 
 
 def test_encoder_only_drops_fc_and_counters():
-    enc = {k[len("encoder."):]: a for k, a in to_smp_names(init_variables(jax.random.key(0))).items()
-           if k.startswith("encoder.")}
-    out = convert_smp_state({**enc, "fc.weight": np.zeros((1000, 512)), "fc.bias": np.zeros(1000),
-                             "bn1.num_batches_tracked": np.zeros((), np.int64)}, encoder_only=True)
+    enc = {
+        k[len("encoder.") :]: a
+        for k, a in to_smp_names(init_variables(jax.random.key(0))).items()
+        if k.startswith("encoder.")
+    }
+    out = convert_smp_state(
+        {
+            **enc,
+            "fc.weight": np.zeros((1000, 512)),
+            "fc.bias": np.zeros(1000),
+            "bn1.num_batches_tracked": np.zeros((), np.int64),
+        },
+        encoder_only=True,
+    )
     assert set(out["params"]) == {"encoder"} and set(out["batch_stats"]) == {"encoder"}
 
 

@@ -1,5 +1,6 @@
 """The standalone files in celo2_garden/: their optimizers take the same steps as the real arms in optim.py, and
 their training parts behave the same way in both files."""
+
 import hashlib
 import json
 import os
@@ -14,8 +15,8 @@ import optax
 import pytest
 from celo2_optax import load_checkpoint
 
-from teaching import adamw_standalone, celo2_standalone
 from segstudy.optim import build_optimizer, make_schedule
+from teaching import adamw_standalone, celo2_standalone
 
 GARDEN = Path(__file__).resolve().parents[2] / "teaching"
 LR, TOTAL_STEPS = 1e-2, 40
@@ -25,12 +26,13 @@ TOLERANCE = 1e-6  # float32 rounding; analysis/standalone_float64.py shows the a
 
 def _params():
     """This model's kinds of parameter: kernels whose factored axes differ, and 1-D biases and scales."""
-    shapes = {"encoder": {"stem": (7, 7, 3, 64), "conv": (3, 3, 64, 128), "shortcut": (1, 1, 64, 128),
-                          "bn_scale": (64,)},
-              "head": {"kernel": (3, 3, 16, 1), "bias": (1,)}}
+    shapes = {
+        "encoder": {"stem": (7, 7, 3, 64), "conv": (3, 3, 64, 128), "shortcut": (1, 1, 64, 128), "bn_scale": (64,)},
+        "head": {"kernel": (3, 3, 16, 1), "bias": (1,)},
+    }
     leaves, treedef = jax.tree.flatten(shapes, is_leaf=lambda x: isinstance(x, tuple))
     keys = jax.random.split(jax.random.PRNGKey(0), len(leaves))
-    return treedef.unflatten([0.05 * jax.random.normal(k, s) for k, s in zip(keys, leaves)])
+    return treedef.unflatten([0.05 * jax.random.normal(k, s) for k, s in zip(keys, leaves, strict=True)])
 
 
 def _grads(params, step):
@@ -38,7 +40,9 @@ def _grads(params, step):
     scale = 1e4 if step == HUGE_GRAD_STEP else 1.0
     leaves, treedef = jax.tree.flatten(params)
     keys = jax.random.split(jax.random.PRNGKey(step), len(leaves))
-    return treedef.unflatten([scale * (p + 0.1 * jax.random.normal(k, p.shape)) for k, p in zip(keys, leaves)])
+    return treedef.unflatten(
+        [scale * (p + 0.1 * jax.random.normal(k, p.shape)) for k, p in zip(keys, leaves, strict=True)]
+    )
 
 
 @pytest.mark.parametrize("arm, standalone", [("adamw", adamw_standalone), ("celo2", celo2_standalone)])
@@ -51,8 +55,11 @@ def test_same_steps_as_the_real_optimizer(cfg, arm, standalone):
         updates, real_state = real.update(grads, real_state, real_params)
         real_params = optax.apply_updates(real_params, updates)
         ours_params, ours_state = standalone.update(ours_params, grads, ours_state, LR, TOTAL_STEPS)
-        jax.tree.map(lambda a, b: np.testing.assert_allclose(a, b, rtol=0, atol=TOLERANCE, err_msg=f"step {step}"),
-                     ours_params, real_params)
+        jax.tree.map(
+            lambda a, b, step=step: np.testing.assert_allclose(a, b, rtol=0, atol=TOLERANCE, err_msg=f"step {step}"),
+            ours_params,
+            real_params,
+        )
 
 
 @pytest.mark.parametrize("standalone", [adamw_standalone, celo2_standalone])
@@ -72,10 +79,17 @@ def test_embedded_weights_equal_the_pinned_file(cfg):
 
 @pytest.mark.parametrize("name", ["adamw_standalone", "celo2_standalone"])
 def test_runs_alone_in_an_empty_folder_without_the_optimizer_libraries(name, tmp_path):
-    code = (f"import runpy, sys; runpy.run_path({str(GARDEN / f'{name}.py')!r}, run_name='__main__'); "
-            "assert not {'optax', 'flax', 'haiku', 'celo2_optax'} & set(sys.modules)")
-    result = subprocess.run([sys.executable, "-I", "-c", code], cwd=tmp_path, capture_output=True, text=True,
-                            env={**os.environ, "JAX_PLATFORMS": "cpu"})
+    code = (
+        f"import runpy, sys; runpy.run_path({str(GARDEN / f'{name}.py')!r}, run_name='__main__'); "
+        "assert not {'optax', 'flax', 'haiku', 'celo2_optax'} & set(sys.modules)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "JAX_PLATFORMS": "cpu"},
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -92,8 +106,13 @@ def _fit(standalone, **changes):
 
 
 def _script(name, tmp_path, *args):
-    return subprocess.run([sys.executable, str(GARDEN / f"{name}.py"), *args], cwd=tmp_path, capture_output=True,
-                          text=True, env={**os.environ, "JAX_PLATFORMS": "cpu"})
+    return subprocess.run(
+        [sys.executable, str(GARDEN / f"{name}.py"), *args],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "JAX_PLATFORMS": "cpu"},
+    )
 
 
 @pytest.mark.parametrize("standalone", BOTH)
@@ -127,8 +146,10 @@ def test_dropout_changes_training_but_not_validation(standalone):
 @pytest.mark.parametrize("standalone", BOTH)
 def test_evaluation_uses_every_unit(standalone):
     """Hidden units of 1 and 2 add up to exactly 3. With dropout on, the sum could only be 0, 2, 4 or 6."""
-    params = {"hidden": {"kernel": jnp.array([[1.0, 2.0]]), "bias": jnp.zeros(2)},
-              "output": {"kernel": jnp.array([[1.0], [1.0]]), "bias": jnp.zeros(1)}}
+    params = {
+        "hidden": {"kernel": jnp.array([[1.0, 2.0]]), "bias": jnp.zeros(2)},
+        "output": {"kernel": jnp.array([[1.0], [1.0]]), "bias": jnp.zeros(1)},
+    }
     assert standalone.evaluate(params, (jnp.array([[1.0]]), jnp.array([[3.0]]))) == 0.0
 
 
@@ -148,12 +169,15 @@ def test_the_seed_sets_the_run(standalone):
 
 
 @pytest.mark.parametrize("standalone", BOTH)
-@pytest.mark.parametrize("curve, patience, best_step, steps_run", [
-    ([3.0, 2.0, 2.5, 2.4, 2.3, 1.0], 3, 2, 5),  # steps 3, 4 and 5 miss, so the 1.0 is never reached
-    ([3.0, 2.0, 2.0, 2.0, 1.0, 1.0], 2, 2, 4),  # a tie is not an improvement
-    ([3.0, 2.0, 1.0, 0.9, 0.8, 0.7], 1, 6, 6),  # always improving: it runs to the end
-    ([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 0, 1, 6),  # patience 0 turns early stopping off
-])
+@pytest.mark.parametrize(
+    "curve, patience, best_step, steps_run",
+    [
+        ([3.0, 2.0, 2.5, 2.4, 2.3, 1.0], 3, 2, 5),  # steps 3, 4 and 5 miss, so the 1.0 is never reached
+        ([3.0, 2.0, 2.0, 2.0, 1.0, 1.0], 2, 2, 4),  # a tie is not an improvement
+        ([3.0, 2.0, 1.0, 0.9, 0.8, 0.7], 1, 6, 6),  # always improving: it runs to the end
+        ([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 0, 1, 6),  # patience 0 turns early stopping off
+    ],
+)
 def test_early_stopping_follows_the_validation_curve(monkeypatch, standalone, curve, patience, best_step, steps_run):
     losses = iter(curve)
     monkeypatch.setattr(standalone, "evaluate", lambda params, split: next(losses))
@@ -191,6 +215,7 @@ def test_a_non_finite_loss_stops_the_run(standalone):
 
 def test_the_two_files_differ_only_in_the_optimizer(monkeypatch):
     """With both optimizers swapped for one plain SGD, what is left must give the same run."""
+
     def sgd(params, grads, state, lr, total_steps):
         return jax.tree.map(lambda p, g: p - lr * g, params, grads), state
 

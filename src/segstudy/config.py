@@ -7,6 +7,7 @@ list means a sweep. Path keys resolve against the config file's folder, never th
 so a run started from WSL or by the sweep reads the same files. An ``optional_path`` key may be blank or
 absent, which gives ``None``: run folders written before ``run.backup_dir`` existed have to stay readable.
 """
+
 from __future__ import annotations
 
 import configparser
@@ -21,15 +22,32 @@ MATMUL_PRECISIONS = ("default", "high", "highest")
 
 # Value kinds: a Python type, "path", "optional_path", "optional_str", or ("list", item_type).
 SCHEMA: dict[str, dict[str, Any]] = {
-    "run": {"arms": ("list", str), "seeds": ("list", int), "runs_dir": "path", "results_dir": "path",
-            "backup_dir": "optional_path"},
+    "run": {
+        "arms": ("list", str),
+        "seeds": ("list", int),
+        "runs_dir": "path",
+        "results_dir": "path",
+        "backup_dir": "optional_path",
+    },
     "data": {"dir": "path", "crop": int, "lesion_crop_prob": float},
     "model": {"encoder_repo": str, "encoder_revision": str, "encoder_sha256": "optional_str", "pretrained": bool},
-    "train": {"epochs": int, "batch_size": int, "eval_batch_size": int, "warmup_frac": float, "threshold": float,
-              "matmul_precision": str, "deterministic": bool},
+    "train": {
+        "epochs": int,
+        "batch_size": int,
+        "eval_batch_size": int,
+        "warmup_frac": float,
+        "threshold": float,
+        "matmul_precision": str,
+        "deterministic": bool,
+    },
     "loss": {"bce_weight": float, "dice_weight": float},
-    "optim.celo2": {"lr": ("list", float), "weight_decay": float, "mult_1d": float, "theta": "path",
-                    "theta_sha256": str},
+    "optim.celo2": {
+        "lr": ("list", float),
+        "weight_decay": float,
+        "mult_1d": float,
+        "theta": "path",
+        "theta_sha256": str,
+    },
     "optim.adamw": {"lr": ("list", float), "weight_decay": float},
 }
 OPTIONAL_SECTIONS = {f"optim.{arm}" for arm in ARMS}
@@ -83,11 +101,17 @@ def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
     return _scalar(raw, kind, where)
 
 
+class _CaseSensitiveParser(configparser.ConfigParser):
+    """A ConfigParser that keeps keys as written (the default lower-cases them)."""
+
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 def load_config(path: Path) -> dict[str, dict[str, Any]]:
     """Parse and validate ``path``; see the module docstring for the rules."""
     path = Path(path).resolve()
-    parser = configparser.ConfigParser(inline_comment_prefixes=(";",), interpolation=None)
-    parser.optionxform = str
+    parser = _CaseSensitiveParser(inline_comment_prefixes=(";",), interpolation=None)
     if not parser.read(path, encoding="utf-8"):
         raise ConfigError(f"{path}: cannot read")
     out: dict[str, dict[str, Any]] = {}
@@ -101,8 +125,10 @@ def load_config(path: Path) -> dict[str, dict[str, Any]]:
         missing = [key for key, kind in keys.items() if key not in parser[section] and kind != "optional_path"]
         if missing:
             raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
-        out[section] = {key: _value(parser[section].get(key, ""), kind, f"{section}.{key}", path.parent)
-                        for key, kind in keys.items()}
+        out[section] = {
+            key: _value(parser[section].get(key, ""), kind, f"{section}.{key}", path.parent)
+            for key, kind in keys.items()
+        }
     for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
         if section not in out:
             raise ConfigError(f"missing section [{section}]")
@@ -118,10 +144,12 @@ def load_config(path: Path) -> dict[str, dict[str, Any]]:
 
 def expand_runs(cfg: dict[str, dict[str, Any]]) -> list[RunSpec]:
     """Every run the config asks for: arms in config order, then that arm's ``lr`` list, then ``seeds``."""
-    return [RunSpec(arm, lr, seed)
-            for arm in cfg["run"]["arms"]
-            for lr in cfg[f"optim.{arm}"]["lr"]
-            for seed in cfg["run"]["seeds"]]
+    return [
+        RunSpec(arm, lr, seed)
+        for arm in cfg["run"]["arms"]
+        for lr in cfg[f"optim.{arm}"]["lr"]
+        for seed in cfg["run"]["seeds"]
+    ]
 
 
 DETERMINISTIC_FLAG = "--xla_gpu_deterministic_ops=true"
@@ -164,7 +192,11 @@ def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: st
     is, which may change (e.g. on WSL); *what* it is, is checked by hash.
     """
     ignored = {"run.arms", "run.seeds", f"optim.{arm}.lr"}
-    ignored |= {f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items()
-                if kind in ("path", "optional_path")}
-    return [k for k in config_diff(a, b)
-            if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))]
+    ignored |= {
+        f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items() if kind in ("path", "optional_path")
+    }
+    return [
+        k
+        for k in config_diff(a, b)
+        if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))
+    ]

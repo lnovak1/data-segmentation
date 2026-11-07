@@ -32,6 +32,7 @@ def test_schedule_shape():
 
 def test_state_nbytes_is_larger_for_celo2(cfg, tiny_params):
     from segstudy.optim import state_nbytes
+
     sizes = {arm: state_nbytes(build_optimizer(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
     param_bytes = sum(p.nbytes for p in jax.tree.leaves(tiny_params))
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]

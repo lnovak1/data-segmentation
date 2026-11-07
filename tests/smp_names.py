@@ -1,4 +1,5 @@
 """Test helper: write Flax UNet variables back out under smp's full state-dict names (OIHW kernels)."""
+
 import re
 
 import numpy as np
@@ -28,5 +29,5 @@ def to_smp_names(variables: dict) -> dict[str, np.ndarray]:
             arr = np.asarray(value)
             if path[-1] == "kernel":
                 arr = arr.transpose(3, 2, 0, 1)  # HWIO -> OIHW
-            out[".".join(_module_parts(path[:-1]) + [LEAF[path[-1]]])] = arr
+            out[".".join([*_module_parts(path[:-1]), LEAF[path[-1]]])] = arr
     return out

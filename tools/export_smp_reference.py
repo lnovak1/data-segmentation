@@ -9,6 +9,7 @@ library versions. ``tests/test_parity.py`` loads these into the Flax model and c
 
 Usage, from playground/:  .venv-torch/Scripts/python tools/export_smp_reference.py --out ../data/smp_reference
 """
+
 from __future__ import annotations
 
 import argparse
@@ -45,9 +46,13 @@ def export(out_dir: Path, seed: int = 0) -> None:
             io[f"x{name}"] = x.numpy().astype(np.float32)
             io[f"y{name}"] = model(x).numpy().astype(np.float32)
     np.savez(out_dir / "smp_unet_r18_io.npz", **io)
-    meta = {"torch": torch.__version__, "smp": smp.__version__, "seed": seed,
-            "model": 'smp.Unet("resnet18", encoder_weights="imagenet", classes=1)',
-            "bn_randomised": "running_mean~N(0,0.1), running_var~U(0.5,1.5), weight~U(0.5,1.5), bias~N(0,0.1)"}
+    meta = {
+        "torch": torch.__version__,
+        "smp": smp.__version__,
+        "seed": seed,
+        "model": 'smp.Unet("resnet18", encoder_weights="imagenet", classes=1)',
+        "bn_randomised": "running_mean~N(0,0.1), running_var~U(0.5,1.5), weight~U(0.5,1.5), bias~N(0,0.1)",
+    }
     (out_dir / "smp_unet_r18_meta.json").write_text(json.dumps(meta, indent=1) + "\n")
 
 

@@ -7,6 +7,7 @@
 
 The loss is ``bce_weight · BCE + dice_weight · (1 − soft Dice)``.
 """
+
 from __future__ import annotations
 
 import jax
@@ -14,8 +15,9 @@ import jax.numpy as jnp
 import optax
 
 
-def dice_bce(logits: jax.Array, masks: jax.Array, bce_weight: float, dice_weight: float,
-             smooth: float = 1.0) -> jax.Array:
+def dice_bce(
+    logits: jax.Array, masks: jax.Array, bce_weight: float, dice_weight: float, smooth: float = 1.0
+) -> jax.Array:
     """Scalar loss for logits and {0, 1} masks of the same shape."""
     bce = optax.sigmoid_binary_cross_entropy(logits, masks).mean()
     p = jax.nn.sigmoid(logits)

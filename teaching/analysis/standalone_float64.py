@@ -9,18 +9,25 @@ docs/findings/2026-11-01-celo2-vs-adamw-update.md.
 Usage, from playground/:
     JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 .venv/Scripts/python.exe -m analysis.standalone_float64
 """
+
 from pathlib import Path
 
 import jax
 import numpy as np
 import optax
 
-from teaching import adamw_standalone, celo2_standalone
 from segstudy.config import load_config
 from segstudy.optim import build_optimizer, make_schedule
+from teaching import adamw_standalone, celo2_standalone
 
-SHAPES = {"stem": (7, 7, 3, 64), "conv": (3, 3, 64, 128), "shortcut": (1, 1, 64, 128), "head": (3, 3, 16, 1),
-          "bias": (1,), "bn_scale": (64,)}
+SHAPES = {
+    "stem": (7, 7, 3, 64),
+    "conv": (3, 3, 64, 128),
+    "shortcut": (1, 1, 64, 128),
+    "head": (3, 3, 16, 1),
+    "bias": (1,),
+    "bn_scale": (64,),
+}
 LR, TOTAL_STEPS = 1e-2, 40
 HUGE_GRAD_STEP = 7
 
@@ -32,13 +39,18 @@ for arm, standalone in (("adamw", adamw_standalone), ("celo2", celo2_standalone)
     standalone.schedule = lambda step, lr, total_steps: real_schedule(step)
     real, _ = build_optimizer(cfg, arm, LR, TOTAL_STEPS)
     keys = jax.random.split(jax.random.PRNGKey(0), len(SHAPES))
-    real_params = ours_params = {n: 0.05 * jax.random.normal(k, s) for k, (n, s) in zip(keys, SHAPES.items())}
+    real_params = ours_params = {
+        n: 0.05 * jax.random.normal(k, s) for k, (n, s) in zip(keys, SHAPES.items(), strict=True)
+    }
     real_state, ours_state = real.init(real_params), standalone.init(ours_params)
     worst = 0.0
     for step in range(TOTAL_STEPS):
         scale = 1e4 if step == HUGE_GRAD_STEP else 1.0
         keys = jax.random.split(jax.random.PRNGKey(step), len(SHAPES))
-        grads = {n: scale * (p + 0.1 * jax.random.normal(k, p.shape)) for k, (n, p) in zip(keys, real_params.items())}
+        grads = {
+            n: scale * (p + 0.1 * jax.random.normal(k, p.shape))
+            for k, (n, p) in zip(keys, real_params.items(), strict=True)
+        }
         updates, real_state = real.update(grads, real_state, real_params)
         real_params = optax.apply_updates(real_params, updates)
         ours_params, ours_state = standalone.update(ours_params, grads, ours_state, LR, TOTAL_STEPS)
