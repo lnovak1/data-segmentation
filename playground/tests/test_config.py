@@ -2,7 +2,8 @@ import copy
 
 import pytest
 
-from config import ConfigError, config_diff, expand_runs, load_config
+from config import ConfigError, config_diff, expand_runs, load_config, run_diff
+from conftest import PLAYGROUND
 
 
 def test_single_values_become_lists(cfg):
@@ -74,3 +75,14 @@ def test_config_diff_names_keys(cfg):
     other = copy.deepcopy(cfg)
     other["train"]["epochs"] = 41
     assert config_diff(cfg, other) == ["train.epochs"]
+
+
+def test_backup_dir_may_be_blank_or_a_path(tmp_cfg, tmp_path):
+    assert load_config(tmp_cfg({"run": {"backup_dir": ""}}))["run"]["backup_dir"] is None
+    assert load_config(tmp_cfg({"run": {"backup_dir": str(tmp_path / "b")}}))["run"]["backup_dir"] == tmp_path / "b"
+
+
+def test_a_run_finished_before_backups_existed_still_matches_the_config(cfg):
+    snapshot = load_config(PLAYGROUND / "runs/celo2/lr0.0001_seed0/config.cfg")
+    assert snapshot["run"]["backup_dir"] is None
+    assert run_diff(snapshot, cfg, "celo2") == []

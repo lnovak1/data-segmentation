@@ -1,0 +1,15 @@
+{
+ "started": "2026-11-02T20:46:10+00:00",
+ "finished": "2026-11-02T21:11:26+00:00",
+ "arm": "celo2",
+ "run": "lr0.0001_seed0",
+ "reference": "/mnt/d/projetos/data-segmentation/playground/runs/celo2/lr0.0001_seed0",
+ "backup_disk": "/mnt/e/caries-backup",
+ "kills": "SIGKILL mid epoch 2, mid epoch 3, after epoch 3",
+ "resumed_at_epoch_2_on_the_same_disk": true,
+ "resumed_at_epoch_3_from_the_backup": true,
+ "steps_compared": 933,
+ "steps_differing": 0,
+ "epochs_compared": 3,
+ "epochs_differing": 0
+}

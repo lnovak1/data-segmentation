@@ -165,6 +165,27 @@ zero:
 The interval covers evaluation-image noise only; with one seed, seed-to-seed noise is not measured. **At
 LR 1e-4 and seed 0 neither optimizer is ahead.** The question needs the LR sweep and more seeds.
 
+Both runs used the same data (`analysis/check_same_data.py`, 2026-11-01, from the run records). Seed 0 and
+all six recorded input hashes match: the three image arrays, `index.json`, `boxes.json` and the encoder. Val
+(356) and test (713) have the same image ids and the same ground-truth pixels on every image, the learning
+rate matches on all 12,440 steps, and train, val and test (2,490 / 356 / 713) share no image. Loss and
+gradient norm are exactly equal on steps 1 and 2 and differ from step 3: step 1 has LR 0, so step 2 still
+runs on the starting weights. That shows the same starting weights and the same first two batches. The records
+cannot show the later batches, because the weights differ by then; those rest on the loader's
+`PCG64([seed, epoch])` stream, which does not depend on the arm (`data.py`).
+
+Neither run used early stopping or dropout (checked 2026-11-02 against `model.py`, `optim.py`, `train.py`
+and the installed `celo2_optax.py`). Both trained all 40 epochs; the best checkpoint by validation micro
+Dice is picked from them, which ends nothing. Label smoothing, EMA, mixed precision, gradient accumulation,
+a frozen encoder and test-time augmentation are absent from both. The arms share the pretrained encoder,
+BatchNorm, augmentation and lesion-centred crops, weight decay 0.1 on every parameter, warm-up plus cosine
+decay, and the Dice + BCE loss. Celo2 adds only its published recipe: on parameters with ≥ 2 dimensions,
+Newton–Schulz orthogonalisation and per-matrix RMS normalisation of the update, and an element-wise gradient
+clip at ±1000; on 1-D parameters, AdamW with β₂ = 0.95 rather than 0.999. The clip never fired: the largest
+global gradient norm in the Celo2 run was 41.6 (`grad_norm` in `steps.csv`). AdamW has no gradient clipping.
+Commit c818456 landed after the runs, but it changes only bookkeeping: `loss_fn` and `train_step` are
+identical before and after it.
+
 Figure: `results/figures/first_comparison.png` (and `.pdf`), drawn from the run records alone by
 `analysis/plot_comparison.py` (matplotlib 3.11.2, in `requirements-dev.txt`). It also shows two things the
 table does not:

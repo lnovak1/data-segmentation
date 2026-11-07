@@ -1,9 +1,12 @@
+import csv
 import hashlib
 import json
 
 import pytest
 
-from records import EPOCH_COLUMNS, INDEX_COLUMNS, STEP_COLUMNS, RunDir, append_index, env_info, sha256_file
+import records
+from records import (EPOCH_COLUMNS, INDEX_COLUMNS, STEP_COLUMNS, RunDir, append_index, backup_run, env_info,
+                     read_rows, sha256_file, write_csv)
 
 
 def test_csv_header_written_once_and_columns_fixed(tmp_path):
@@ -20,6 +23,76 @@ def test_unknown_and_missing_columns_raise(tmp_path):
         r.append_step({**dict.fromkeys(STEP_COLUMNS, 0), "bogus": 1})
     with pytest.raises(KeyError, match="loss"):
         r.append_step({k: 0 for k in STEP_COLUMNS if k != "loss"})
+
+
+def test_a_crash_while_rewriting_a_csv_keeps_the_old_file(tmp_path, monkeypatch):
+    path = tmp_path / "steps.csv"
+    write_csv(path, ["a"], [{"a": 1}])
+
+    def crash(self, rows):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(csv.DictWriter, "writerows", crash)
+    with pytest.raises(OSError, match="disk full"):
+        write_csv(path, ["a"], [{"a": 2}])
+    assert read_rows(path) == [{"a": "1"}]
+
+
+def _run_folder(tmp_path):
+    run = tmp_path / "run"
+    for name in ("checkpoint_best/state.msgpack", "checkpoint_last/state.msgpack", "epochs.csv", "steps.csv"):
+        (run / name).parent.mkdir(exist_ok=True, parents=True)
+        (run / name).write_text(name)
+    return run
+
+
+def test_backup_copies_records_then_last_then_best(tmp_path, monkeypatch):
+    """If the copy stops anywhere, a resume can cope: records ahead of a checkpoint, or a best behind the last."""
+    copied, real_copy = [], records.shutil.copyfile
+
+    def copyfile(src, dst):
+        copied.append(records.Path(src).relative_to(tmp_path / "run").as_posix())
+        return real_copy(src, dst)
+
+    monkeypatch.setattr(records.shutil, "copyfile", copyfile)
+    backup_run(_run_folder(tmp_path), tmp_path / "backup")
+    assert copied == ["epochs.csv", "steps.csv", "checkpoint_last/state.msgpack", "checkpoint_best/state.msgpack"]
+    assert (tmp_path / "backup/checkpoint_best/state.msgpack").read_text() == "checkpoint_best/state.msgpack"
+
+
+def test_backup_copies_only_what_changed(tmp_path, monkeypatch):
+    run = _run_folder(tmp_path)
+    backup_run(run, tmp_path / "backup")
+    (run / "steps.csv").write_text("a new row")
+    copied, real_copy = [], records.shutil.copyfile
+
+    def copyfile(src, dst):
+        copied.append(records.Path(src).name)
+        return real_copy(src, dst)
+
+    monkeypatch.setattr(records.shutil, "copyfile", copyfile)
+    backup_run(run, tmp_path / "backup")
+    assert copied == ["steps.csv"]
+    assert (tmp_path / "backup/steps.csv").read_text() == "a new row"
+
+
+def test_backup_files_land_whole(tmp_path, monkeypatch):
+    landed, real_replace = [], records.replace_durably
+
+    def replace_durably(tmp, path):
+        landed.append(path.name)
+        return real_replace(tmp, path)
+
+    monkeypatch.setattr(records, "replace_durably", replace_durably)
+    backup_run(_run_folder(tmp_path), tmp_path / "backup")
+    assert landed == ["epochs.csv", "steps.csv", "state.msgpack", "state.msgpack"]
+
+
+def test_backup_skips_a_file_left_half_written(tmp_path):
+    run = _run_folder(tmp_path)
+    (run / "checkpoint_last/state.msgpack.tmp").write_text("half")
+    backup_run(run, tmp_path / "backup")
+    assert not (tmp_path / "backup/checkpoint_last/state.msgpack.tmp").exists()
 
 
 def test_index_is_append_only(tmp_path):

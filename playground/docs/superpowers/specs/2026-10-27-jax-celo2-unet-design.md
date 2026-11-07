@@ -200,6 +200,10 @@ is an edit of the `lr`, `seeds` and `epochs` lines, with the chosen LRs written 
 - Validation on all val images after every epoch; `checkpoint_best/` keeps the best val micro Dice,
   `checkpoint_last/` is rewritten every epoch. A run folder without `DONE.json` resumes from
   `checkpoint_last/` (same RNG stream, by epoch).
+- Each epoch reaches the disk in a safe order, its rows and then its checkpoints, each file whole, and is then
+  copied to `run.backup_dir`, a folder on another physical disk with the layout of `run.runs_dir`. If the run's
+  own disk is lost, pointing `run.runs_dir` at the backup resumes the run (added 2026-11-02; see
+  `docs/findings/2026-11-02-crash-recovery.md`).
 - At the end: load `checkpoint_best/`, evaluate val and test once, write the records, write
   `DONE.json`, append to `results/index.csv`.
 - `sweep.py --config config.cfg` runs every arm × LR × seed in order and skips folders with `DONE.json`.
