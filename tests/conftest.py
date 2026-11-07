@@ -153,3 +153,44 @@ def cfg_path(tmp_cfg):
 @pytest.fixture
 def tiny_cfg(cfg_path):
     return load_config(cfg_path)
+
+
+# ------------------------------------------------------------------------------------- tiny COCO pipeline
+
+
+@pytest.fixture(scope="session")
+def tiny_coco(tmp_path_factory):
+    """The synthetic COCO of ``tests/fixtures/tiny_coco.py`` (session-wide; never modify it)."""
+    from fixtures.tiny_coco import make_tiny_coco
+
+    return make_tiny_coco(tmp_path_factory.mktemp("tiny_coco"))
+
+
+@pytest.fixture(scope="session")
+def tiny_dataset(tiny_coco, tmp_path_factory):
+    """``(manifest, manifest_sha, manifest_path, indexes, images_dir)`` over the tiny COCO (pool 48, 5 folds)."""
+    from fixtures.tiny_coco import build_tiny_manifest
+
+    from segstudy.data.manifest import write_manifest
+
+    root = tmp_path_factory.mktemp("tiny_dataset")
+    images_dir = root / "images"
+    manifest, indexes = build_tiny_manifest(tiny_coco, images_dir)
+    path = root / "coco_person_v1.json"
+    write_manifest(path, manifest)
+    return manifest, sha256_file(path), path, indexes, images_dir
+
+
+@pytest.fixture(scope="session")
+def tiny_manifest(tiny_dataset):
+    return tiny_dataset[0]
+
+
+@pytest.fixture(scope="session")
+def tiny_cache(tiny_dataset, tmp_path_factory):
+    """The 64-px cache of ``tiny_manifest`` (session-wide)."""
+    from segstudy.data.cache import Cache, build_cache
+
+    manifest, sha, _, indexes, images_dir = tiny_dataset
+    out = build_cache(manifest, sha, indexes, images_dir, tmp_path_factory.mktemp("tiny_cache"), 64)
+    return Cache.open(out, sha)

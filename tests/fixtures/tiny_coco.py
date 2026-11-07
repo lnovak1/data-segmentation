@@ -224,3 +224,49 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
         special_ids=special,
         split_of=split_of,
     )
+
+
+def build_tiny_manifest(tiny: TinyCoco, images_dir: Path, pool_size: int = 48, n_folds: int = 5, seed: int = 0):
+    """A valid manifest over ``tiny`` (downloading its images into ``images_dir``), built with the same pieces
+    the real build uses: person-area bins, the seeded pool, near-duplicate groups and drops, grouped folds."""
+    from segstudy.data.coco import CocoIndex, download_images, person_fraction, person_label
+    from segstudy.data.manifest import (
+        Manifest,
+        groups_from_links,
+        make_folds,
+        person_bins,
+        sample_pool,
+        validate_manifest,
+    )
+    from segstudy.hashing import sha256_file
+
+    train = CocoIndex.from_json(tiny.train_json, "train2017")
+    val = CocoIndex.from_json(tiny.val_json, "val2017")
+    shas = download_images([*train.images.values(), *val.images.values()], images_dir, workers=4)
+    fractions = {i: person_fraction(person_label(train, i)) for i in train.images}
+    bins, m = person_bins(fractions)
+    pool = sample_pool(bins, pool_size, seed)
+    test_dups = {a: b for a, b in tiny.near_duplicates if a in train.images and b in val.images and a in pool}
+    pool = [i for i in pool if i not in test_dups]
+    links = [(a, b) for a, b in tiny.near_duplicates if a in pool and b in pool]
+    groups = groups_from_links(pool, links)
+    folds = make_folds(pool, bins, groups, n_folds, seed)
+    members: dict[str, list[str]] = {}
+    for i, g in groups.items():
+        members.setdefault(g, []).append(i)
+    manifest = Manifest(
+        version=1,
+        created="2026-11-07T00:00:00Z",
+        git_commit="0" * 40,
+        params={"pool_size": pool_size, "pool_seed": seed, "n_folds": n_folds, "median_person_fraction": m},
+        annotations_sha256=sha256_file(tiny.annotations_zip),
+        test=tuple(sorted(val.images)),
+        pool=tuple(pool),
+        dropped_test_duplicates=test_dups,
+        groups={g: tuple(sorted(v)) for g, v in members.items() if len(v) > 1},
+        folds=tuple(tuple(f) for f in folds),
+        counts={"pool": len(pool), "test": len(val.images)},
+        sha256={i: shas[i] for i in (*pool, *val.images)},
+    )
+    validate_manifest(manifest, links)
+    return manifest, {"train2017": train, "val2017": val}
