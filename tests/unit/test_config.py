@@ -1,0 +1,87 @@
+"""The study config (spec §10): strict parsing, run identity, XLA flags."""
+
+import copy
+import os
+
+import pytest
+from conftest import REPO
+
+from segstudy import config
+from segstudy.config import ConfigError, config_diff, config_sha256, load_config, run_diff, run_identity
+
+
+def test_shipped_config_matches_spec(cfg):
+    assert cfg["train"]["max_steps"] == 12500 and cfg["train"]["eval_every"] == 1250
+    assert cfg["train"]["batch_size"] == 8 and cfg["train"]["eval_batch_size"] == 16
+    assert cfg["screen"]["lrs"] == [1e-5, 3e-5, 1e-4, 3e-4, 1e-3] and cfg["screen"]["max_extensions"] == 2
+    assert cfg["data"]["pool_seed"] == 20261107 and cfg["data"]["pool_size"] == 20000 and cfg["data"]["n_folds"] == 5
+    assert cfg["data"]["phash_max_distance"] == 8 and cfg["data"]["feature_min_cosine"] == 0.95
+    assert cfg["study"]["manifest"] == REPO / "manifests" / "coco_person_v1.json"
+    assert cfg["optim.celo2"]["weight_decay"] == cfg["optim.adamw"]["weight_decay"] == 0.1
+    assert cfg["model"]["encoder_sha256"] == "b1d1d36f298c29c07afa9d5be76d888b01d174824177026613bbd64a26612d19"
+
+
+def test_unknown_key_and_section_raise(tmp_cfg):
+    with pytest.raises(ConfigError, match=r"train\.foo"):
+        load_config(tmp_cfg({"train": {"foo": "1"}}))
+    with pytest.raises(ConfigError, match="bar"):
+        load_config(tmp_cfg({"bar": {"x": "1"}}))
+
+
+def test_wrong_type_and_rules_raise(tmp_cfg):
+    with pytest.raises(ConfigError, match=r"train\.max_steps"):
+        load_config(tmp_cfg({"train": {"max_steps": "many"}}))
+    with pytest.raises(ConfigError, match="eval_every"):
+        load_config(tmp_cfg({"train": {"eval_every": "1000"}}))  # 12500 is not a multiple of 1000
+    with pytest.raises(ConfigError, match="image_size"):
+        load_config(tmp_cfg({"data": {"image_size": "500"}}))
+    with pytest.raises(ConfigError, match="matmul_precision"):
+        load_config(tmp_cfg({"train": {"matmul_precision": "fast"}}))
+
+
+def test_paths_resolve_against_the_repository_root(tmp_cfg, tmp_path, monkeypatch):
+    path = tmp_cfg({})
+    monkeypatch.chdir(tmp_path.parent)
+    assert load_config(path)["study"]["manifest"] == tmp_path / "manifests" / "coco_person_v1.json"
+
+
+def test_identity_ignores_screen_manifest_only_keys_and_the_other_arm(tmp_cfg):
+    a = load_config(tmp_cfg({}))
+    b = load_config(
+        tmp_cfg(
+            {
+                "screen": {"lrs": "1e-4"},
+                "data": {"pool_size": "10", "phash_max_distance": "4"},
+                "study": {"manifest": "elsewhere.json"},
+                "optim.celo2": {"mult_1d": "2.0"},
+            }
+        )
+    )
+    assert config_sha256(a, "adamw") == config_sha256(b, "adamw") and run_diff(a, b, "adamw") == []
+    assert run_diff(a, b, "celo2") == ["optim.celo2.mult_1d"]
+    c = load_config(tmp_cfg({"train": {"batch_size": "4"}}))
+    assert config_sha256(a, "adamw") != config_sha256(c, "adamw") and run_diff(a, c, "adamw") == ["train.batch_size"]
+    assert "optim.celo2" not in run_identity(a, "adamw") and "screen" not in run_identity(a, "adamw")
+
+
+def test_config_diff_names_keys(cfg):
+    other = copy.deepcopy(cfg)
+    other["train"]["max_steps"] = 41
+    assert config_diff(cfg, other) == ["train.max_steps"]
+
+
+def test_apply_xla_flags_adds_determinism_once(cfg, monkeypatch):
+    monkeypatch.setattr(config, "_on_wsl", lambda: False)
+    monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
+    config.apply_xla_flags(cfg)
+    config.apply_xla_flags(cfg)
+    assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_deterministic_ops=true"
+
+
+def test_apply_xla_flags_disables_vmm_once_under_wsl(cfg, monkeypatch):
+    monkeypatch.setattr(config, "_on_wsl", lambda: True)
+    monkeypatch.setenv("XLA_FLAGS", "--xla_foo=1")
+    cfg["train"]["deterministic"] = False  # the allocator flag does not depend on determinism
+    config.apply_xla_flags(cfg)
+    config.apply_xla_flags(cfg)
+    assert os.environ["XLA_FLAGS"] == "--xla_foo=1 --xla_gpu_experimental_vmm_disabled=true"

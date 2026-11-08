@@ -1,0 +1,103 @@
+import inspect
+
+import jax
+import jax.numpy as jnp
+import optax
+import pytest
+from conftest import THETA_FILE, THETA_SHA256, optimizer_for
+
+from segstudy.model import init_variables
+from segstudy.optim import ARMS, build_optimizer, state_nbytes
+from segstudy.optim.celo2 import ThetaError, load_theta, param_labels
+from segstudy.optim.schedule import make_schedule
+
+
+@pytest.fixture(scope="module")
+def tiny_params():
+    return init_variables(jax.random.key(0), (64, 64))["params"]
+
+
+@pytest.fixture(scope="module")
+def tiny_grads(tiny_params):
+    return jax.tree.map(lambda p: jnp.full_like(p, 0.01), tiny_params)
+
+
+def test_routing(tiny_params):
+    labels = param_labels(tiny_params)
+    assert labels["encoder"]["conv1"]["kernel"] == "celo2" and labels["encoder"]["bn1"]["scale"] == "adam"
+    assert labels["segmentation_head"]["conv"]["bias"] == "adam"
+    assert labels["decoder"]["blocks_0"]["conv1"]["conv"]["kernel"] == "celo2"
+
+
+def test_schedule_shape():
+    s = make_schedule(1e-4, 1000, 0.05)
+    assert float(s(0)) == 0.0 and float(s(50)) == pytest.approx(1e-4, rel=1e-6) and float(s(1000)) == 0.0
+    assert float(s(25)) == pytest.approx(0.5e-4, rel=1e-6) and float(s(500)) < 1e-4
+
+
+def test_state_nbytes_is_larger_for_celo2(cfg, tiny_params):
+    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
+    param_bytes = sum(p.nbytes for p in jax.tree.leaves(tiny_params))
+    assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
+
+
+def test_theta_hash_refusal(tmp_path):
+    (tmp_path / "t.state").write_bytes(b"not theta")
+    with pytest.raises(ThetaError, match="sha256"):
+        load_theta(tmp_path / "t.state", "3cc2eb5f" + "0" * 56)
+
+
+@pytest.mark.parametrize("arm", ["celo2", "adamw"])
+def test_three_steps_change_params_and_stay_finite(arm, cfg, tiny_params, tiny_grads):
+    tx, prov = optimizer_for(cfg, arm, 1e-3, 10)
+    params, state = tiny_params, tx.init(tiny_params)
+    for _ in range(3):
+        updates, state = tx.update(tiny_grads, state, params)
+        params = optax.apply_updates(params, updates)
+    changed = jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.any(a != b)), params, tiny_params))
+    assert any(changed) and all(bool(jnp.all(jnp.isfinite(p))) for p in jax.tree.leaves(params))
+    assert prov["arm"] == arm and prov["lr"] == 1e-3
+
+
+@pytest.mark.parametrize("arm", ["celo2", "adamw"])
+def test_weight_decay_reaches_1d_params_in_both_arms(arm, cfg, tiny_params):
+    params = jax.tree.map(lambda p: p, tiny_params)
+    params["segmentation_head"]["conv"]["bias"] = jnp.ones((1,))
+    zeros = jax.tree.map(jnp.zeros_like, params)
+    tx, _ = optimizer_for(cfg, arm, 1e-2, 100)  # 5 warm-up steps
+    state = tx.init(params)
+    for _ in range(8):
+        updates, state = tx.update(zeros, state, params)
+        params = optax.apply_updates(params, updates)
+    assert float(params["segmentation_head"]["conv"]["bias"][0]) < 1.0
+
+
+def test_arm_modules_are_separate():
+    """One module per optimizer (teaching rule); Celo2 hands 1-D parameters to AdamW, so it names it."""
+    import segstudy.optim.adamw as adamw_module
+    import segstudy.optim.celo2 as celo2_module
+
+    assert "celo2" not in inspect.getsource(adamw_module).lower()
+    assert "optax.adamw(" in inspect.getsource(celo2_module)
+    assert ARMS == ("celo2", "adamw")
+
+
+def test_celo2_needs_the_pinned_theta():
+    with pytest.raises(ValueError, match="theta"):
+        build_optimizer("celo2", lr=1e-3, total_steps=10, warmup_frac=0.05, weight_decay=0.1, mult_1d=1.0)
+    _, prov = build_optimizer(
+        "celo2",
+        lr=1e-3,
+        total_steps=10,
+        warmup_frac=0.05,
+        weight_decay=0.1,
+        mult_1d=1.0,
+        theta_file=THETA_FILE,
+        theta_sha256=THETA_SHA256,
+    )
+    assert prov["theta_sha256"] == THETA_SHA256 and prov["mult_1d"] == 1.0
+
+
+def test_unknown_arm_is_refused():
+    with pytest.raises(ValueError, match="muon"):
+        build_optimizer("muon", lr=1e-3, total_steps=10, warmup_frac=0.05, weight_decay=0.1)

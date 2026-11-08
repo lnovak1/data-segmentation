@@ -219,29 +219,26 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# --- Dental segmentation project ---
-# Local datasets and generated data (never commit patient images or derived masks)
+# --- segstudy (Celo2 vs AdamW) ---
+# Local datasets and generated data (never commit dataset images or derived masks)
 /base2/
 /data/
-/AlphaDent.zip
-# Annotator: real projects hold patient-derived masks, backups and the cookie-signing .secret
-annotator/projects/
-annotator/dev-projects/
-# Training outputs
+# Training outputs, MLflow stores and downloaded weights (they live under $SEGSTUDY_HOME on the PC)
 /runs/
 /results/
+mlruns/
+mlartifacts/
+weights/
 
-# Safety net: dataset images, masks, databases and model weights are never committed,
-# wherever they end up. The only images allowed are the expert guide's screenshots and
-# the app icons, which are synthetic and made by us.
+# Safety net: dataset images, masks, arrays and model weights are never committed, wherever they end
+# up. The only images allowed are the article figures in reports/.
 *.jpg
 *.jpeg
 *.png
 *.tif
 *.tiff
 *.dcm
-!annotator/docs/img/*.png
-!annotator/web/icons/*.png
+!reports/**/*.png
 *.zip
 *.sqlite
 *.sqlite-wal
@@ -253,6 +250,7 @@ annotator/dev-projects/
 *.pth
 *.ckpt
 *.state
+*.safetensors
 
 # AI-assisted workflow files: the build record and the specs/plans stay local
 .superpowers/
@@ -264,7 +262,3 @@ docs/superpowers/
 # OS / tooling noise
 .DS_Store
 node_modules/
-
-# Training study outputs (pre-trained gate weights, hardware runs live under /results/)
-/gates/
-*/dataset
