@@ -121,6 +121,25 @@ def _resume(args: argparse.Namespace) -> None:
     print(f"{args.run_id} queued again")
 
 
+def _worker(args: argparse.Namespace) -> None:
+    import signal
+    import threading
+
+    from segstudy.worker import Worker
+
+    tracker = _tracker()
+    worker = Worker(tracker, machine_paths(), experiment=args.experiment, poll_seconds=args.poll)
+    stop = threading.Event()
+
+    def on_term(*_: object) -> None:
+        stop.set()
+        worker.stop_child()  # the running job checkpoints and ends KILLED; it is resumed on the next start
+
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+    worker.serve_forever(stop)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="segstudy", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -153,6 +172,11 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--config", default="configs/coco_person.cfg")
     st.add_argument("--repo", type=Path, default=Path.cwd())
     st.set_defaults(func=_status)
+
+    wk = sub.add_parser("worker", help="run queued jobs one at a time (the training server starts this)")
+    wk.add_argument("--experiment", default="coco-person")
+    wk.add_argument("--poll", type=float, default=30.0, help="seconds between queue checks")
+    wk.set_defaults(func=_worker)
 
     for name, func, text in (
         ("cancel", _cancel, "stop a job (a running one checkpoints first)"),
