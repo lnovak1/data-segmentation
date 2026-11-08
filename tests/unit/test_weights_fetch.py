@@ -3,7 +3,7 @@
 import jax
 import numpy as np
 import pytest
-from conftest import LEGACY_CFG, THETA_SHA256
+from conftest import CFG, THETA_SHA256
 
 from segstudy import cli, weights
 from segstudy.hashing import sha256_file
@@ -40,7 +40,7 @@ def test_cli_fetch_weights_prints_both_verified_paths(monkeypatch, tmp_path, cap
     monkeypatch.setattr(weights, "fetch_encoder", fake_encoder)
     monkeypatch.setattr(weights, "fetch_theta", fake_theta)
     monkeypatch.setenv("SEGSTUDY_HOME", str(tmp_path))
-    cli.main(["fetch-weights", "--config", str(LEGACY_CFG)])
+    cli.main(["fetch-weights", "--config", str(CFG)])
     out = capsys.readouterr().out
     assert calls[0][:4] == (
         "encoder",

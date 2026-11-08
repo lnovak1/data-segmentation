@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from conftest import LEGACY_CFG, THETA_FILE
+from conftest import CFG, THETA_FILE
 
 
 def test_celo2_update_runs_on_toy_tree():
@@ -30,7 +30,7 @@ def test_gpu_allocates_one_block_of_more_than_4_gib():
     code = (
         "import sys, jax, jax.numpy as jnp\n"
         "from segstudy.config import apply_xla_flags, load_config\n"
-        f"apply_xla_flags(load_config({str(LEGACY_CFG)!r}))\n"
+        f"apply_xla_flags(load_config({str(CFG)!r}))\n"
         "if jax.default_backend() != 'gpu': sys.exit(3)\n"
         "jnp.zeros((int(4.5 * 2**30) // 4,), jnp.float32).block_until_ready()\n"
     )

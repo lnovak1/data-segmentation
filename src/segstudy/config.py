@@ -1,16 +1,22 @@
-"""Read ``config.cfg``: typed values, comma lists and loud errors (spec §5).
+"""Read the study config (``configs/coco_person.cfg``): typed values, strict keys, loud errors (spec §10).
 
-Every key the study uses is declared in :data:`SCHEMA`. An unknown section or key, a missing key or a
-value of the wrong type raises :class:`ConfigError` naming it as ``section.key``. List-typed keys accept
-one value or a comma-separated list and always return a list, so a single value means one run and a
-list means a sweep. Path keys resolve against the config file's folder, never the working directory,
-so a run started from WSL or by the sweep reads the same files. An ``optional_path`` key may be blank or
-absent, which gives ``None``: run folders written before ``run.backup_dir`` existed have to stay readable.
+Every key is declared in :data:`SCHEMA`. An unknown section or key, a missing key or a value of the wrong
+type raises :class:`ConfigError` naming it as ``section.key``. List keys take a comma-separated list. Path keys
+resolve against the repository root (the config's folder is ``configs/``), never the working directory.
+
+**Run identity.** :func:`run_identity` is the part of the config that defines one training run of an arm:
+everything except the screen grid, the keys that only shape the manifest (their effect is pinned by the
+manifest's SHA-256), the manifest's path, and the other arm's settings. :func:`config_sha256` fingerprints
+it; every MLflow run records it, and a resume refuses a different one.
+
+Machine paths (where data, weights and MLflow live) are not in the config: see :func:`machine_paths`.
 """
 
 from __future__ import annotations
 
 import configparser
+import hashlib
+import json
 import os
 import platform
 from collections.abc import Mapping
@@ -21,19 +27,21 @@ from typing import Any
 ARMS = ("celo2", "adamw")
 MATMUL_PRECISIONS = ("default", "high", "highest")
 
-# Value kinds: a Python type, "path", "optional_path", "optional_str", or ("list", item_type).
+# Value kinds: a Python type, "path", "optional_str", or ("list", item_type).
 SCHEMA: dict[str, dict[str, Any]] = {
-    "run": {
-        "arms": ("list", str),
-        "seeds": ("list", int),
-        "runs_dir": "path",
-        "results_dir": "path",
-        "backup_dir": "optional_path",
+    "study": {"dataset": str, "experiment": str, "manifest": "path"},
+    "data": {
+        "image_size": int,
+        "pool_size": int,
+        "pool_seed": int,
+        "n_folds": int,
+        "phash_max_distance": int,
+        "feature_min_cosine": float,
     },
-    "data": {"dir": "path", "crop": int, "lesion_crop_prob": float},
     "model": {"encoder_repo": str, "encoder_revision": str, "encoder_sha256": "optional_str", "pretrained": bool},
     "train": {
-        "epochs": int,
+        "max_steps": int,
+        "eval_every": int,
         "batch_size": int,
         "eval_batch_size": int,
         "warmup_frac": float,
@@ -42,34 +50,23 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "deterministic": bool,
     },
     "loss": {"bce_weight": float, "dice_weight": float},
-    "optim.celo2": {
-        "lr": ("list", float),
-        "weight_decay": float,
-        "mult_1d": float,
-        "theta": "path",
-        "theta_sha256": str,
-    },
-    "optim.adamw": {"lr": ("list", float), "weight_decay": float},
+    "screen": {"lrs": ("list", float), "max_extensions": int},
+    "optim.celo2": {"weight_decay": float, "mult_1d": float, "theta_sha256": str},
+    "optim.adamw": {"weight_decay": float},
 }
-OPTIONAL_SECTIONS = {f"optim.{arm}" for arm in ARMS}
+# Keys that only shape the manifest (their effect is pinned by its SHA-256) or name a file: not run identity.
+NOT_IDENTITY = {
+    "study.manifest",
+    "data.pool_size",
+    "data.pool_seed",
+    "data.n_folds",
+    "data.phash_max_distance",
+    "data.feature_min_cosine",
+}
 
 
 class ConfigError(Exception):
     """The configuration file is invalid; the message names the offending ``section.key``."""
-
-
-@dataclass(frozen=True)
-class RunSpec:
-    """One training run: an optimizer arm, a learning rate and a seed."""
-
-    arm: str
-    lr: float
-    seed: int
-
-    @property
-    def name(self) -> str:
-        """Run folder name inside ``runs/<arm>/``."""
-        return f"lr{self.lr:g}_seed{self.seed}"
 
 
 def _scalar(raw: str, kind: Any, where: str) -> Any:
@@ -84,16 +81,14 @@ def _scalar(raw: str, kind: Any, where: str) -> Any:
         raise ConfigError(f"{where}: {raw!r} is not a valid {kind.__name__}") from None
 
 
-def _value(raw: str, kind: Any, where: str, base: Path) -> Any:
+def _value(raw: str, kind: Any, where: str, root: Path) -> Any:
     raw = raw.strip()
     if kind == "optional_str":
         return raw or None
-    if kind == "optional_path":
-        return (base / Path(raw).expanduser()).resolve() if raw else None
     if raw == "":
         raise ConfigError(f"{where}: empty value")
     if kind == "path":
-        return (base / Path(raw).expanduser()).resolve()
+        return (root / Path(raw).expanduser()).resolve()
     if isinstance(kind, tuple):
         items = [item.strip() for item in raw.split(",")]
         if any(not item for item in items):
@@ -110,11 +105,13 @@ class _CaseSensitiveParser(configparser.ConfigParser):
 
 
 def load_config(path: Path) -> dict[str, dict[str, Any]]:
-    """Parse and validate ``path``; see the module docstring for the rules."""
+    """Parse and validate ``path`` (see the module docstring); relative paths resolve against ``path``'s
+    grandparent, the repository root."""
     path = Path(path).resolve()
     parser = _CaseSensitiveParser(inline_comment_prefixes=(";",), interpolation=None)
     if not parser.read(path, encoding="utf-8"):
         raise ConfigError(f"{path}: cannot read")
+    root = path.parent.parent
     out: dict[str, dict[str, Any]] = {}
     for section in parser.sections():
         if section not in SCHEMA:
@@ -123,34 +120,37 @@ def load_config(path: Path) -> dict[str, dict[str, Any]]:
         for key in parser[section]:
             if key not in keys:
                 raise ConfigError(f"unknown key {section}.{key}")
-        missing = [key for key, kind in keys.items() if key not in parser[section] and kind != "optional_path"]
+        missing = [key for key in keys if key not in parser[section]]
         if missing:
             raise ConfigError(f"missing key(s) {', '.join(f'{section}.{k}' for k in missing)}")
-        out[section] = {
-            key: _value(parser[section].get(key, ""), kind, f"{section}.{key}", path.parent)
-            for key, kind in keys.items()
-        }
-    for section in SCHEMA.keys() - OPTIONAL_SECTIONS:
+        out[section] = {key: _value(parser[section][key], kind, f"{section}.{key}", root) for key, kind in keys.items()}
+    for section in SCHEMA:
         if section not in out:
             raise ConfigError(f"missing section [{section}]")
-    for arm in out["run"]["arms"]:
-        if arm not in ARMS:
-            raise ConfigError(f"run.arms: unknown arm {arm!r} (known: {', '.join(ARMS)})")
-        if f"optim.{arm}" not in out:
-            raise ConfigError(f"run.arms lists {arm!r} but [optim.{arm}] is missing")
-    if out["train"]["matmul_precision"] not in MATMUL_PRECISIONS:
+    t = out["train"]
+    if t["matmul_precision"] not in MATMUL_PRECISIONS:
         raise ConfigError(f"train.matmul_precision: must be one of {', '.join(MATMUL_PRECISIONS)}")
+    if t["max_steps"] % t["eval_every"]:
+        raise ConfigError("train.eval_every must divide train.max_steps (the last step is always validated)")
+    if out["data"]["image_size"] % 32:
+        raise ConfigError("data.image_size must be a multiple of 32 (the UNet downsamples five times)")
     return out
 
 
-def expand_runs(cfg: dict[str, dict[str, Any]]) -> list[RunSpec]:
-    """Every run the config asks for: arms in config order, then that arm's ``lr`` list, then ``seeds``."""
-    return [
-        RunSpec(arm, lr, seed)
-        for arm in cfg["run"]["arms"]
-        for lr in cfg[f"optim.{arm}"]["lr"]
-        for seed in cfg["run"]["seeds"]
-    ]
+def run_identity(cfg: Mapping[str, Mapping[str, Any]], arm: str) -> dict[str, dict[str, Any]]:
+    """The config values that define one training run of ``arm`` (see the module docstring)."""
+    other = {f"optim.{a}" for a in ARMS if a != arm}
+    return {
+        section: {k: v for k, v in values.items() if f"{section}.{k}" not in NOT_IDENTITY}
+        for section, values in cfg.items()
+        if section not in other and section != "screen"
+    }
+
+
+def config_sha256(cfg: Mapping[str, Mapping[str, Any]], arm: str) -> str:
+    """SHA-256 of :func:`run_identity` as canonical JSON."""
+    blob = json.dumps(run_identity(cfg, arm), sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 DETERMINISTIC_FLAG = "--xla_gpu_deterministic_ops=true"
@@ -179,28 +179,15 @@ def apply_xla_flags(cfg: dict[str, dict[str, Any]]) -> None:
         os.environ["XLA_FLAGS"] = " ".join(flags)
 
 
-def config_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]]) -> list[str]:
+def config_diff(a: Mapping[str, Mapping[str, Any]], b: Mapping[str, Mapping[str, Any]]) -> list[str]:
     """Sorted ``section.key`` names whose values differ between two parsed configs."""
     keys = {(s, k) for cfg in (a, b) for s, section in cfg.items() for k in section}
     return sorted(f"{s}.{k}" for s, k in keys if a.get(s, {}).get(k) != b.get(s, {}).get(k))
 
 
-def run_diff(a: dict[str, dict[str, Any]], b: dict[str, dict[str, Any]], arm: str) -> list[str]:
-    """:func:`config_diff` restricted to the keys that define one run of ``arm``.
-
-    Left out: the sweep lists (``run.arms``, ``run.seeds``, the arm's own ``lr`` list — the run's lr and
-    seed are in its folder name), the other arms' sections, and every path: a path says where something
-    is, which may change (e.g. on WSL); *what* it is, is checked by hash.
-    """
-    ignored = {"run.arms", "run.seeds", f"optim.{arm}.lr"}
-    ignored |= {
-        f"{s}.{k}" for s, keys in SCHEMA.items() for k, kind in keys.items() if kind in ("path", "optional_path")
-    }
-    return [
-        k
-        for k in config_diff(a, b)
-        if k not in ignored and not (k.startswith("optim.") and not k.startswith(f"optim.{arm}."))
-    ]
+def run_diff(a: Mapping[str, Mapping[str, Any]], b: Mapping[str, Mapping[str, Any]], arm: str) -> list[str]:
+    """:func:`config_diff` restricted to :func:`run_identity` for ``arm``."""
+    return config_diff(run_identity(a, arm), run_identity(b, arm))
 
 
 # ------------------------------------------------------------------------------------------- machine paths

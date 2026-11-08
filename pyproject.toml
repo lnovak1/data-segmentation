@@ -76,8 +76,8 @@ filterwarnings = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-# docs/: the Celo2 reference snippet is not runnable code. legacy/: the CariesXrays pilot code, deleted in Task 12.
-extend-exclude = ["docs", "src/segstudy/legacy", "tests/legacy"]
+# docs/: the Celo2 reference snippet is not runnable code.
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "RUF"]
@@ -87,7 +87,6 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 python_version = "3.12"
 files = ["src/segstudy"]
-exclude = ["src/segstudy/legacy/"]
 check_untyped_defs = true
 ignore_missing_imports = true
 warn_unused_ignores = true
