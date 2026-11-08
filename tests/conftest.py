@@ -157,3 +157,43 @@ def tracker(tmp_path_factory):
 def experiment(request):
     """A fresh experiment name per test."""
     return f"exp-{request.node.name}"[:200]
+
+
+# ------------------------------------------------------------------------------------------- git
+
+
+def _git(cwd, *args):
+    import subprocess
+
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo_env(tmp_path):
+    """A bare ``origin`` and a clone with one pushed commit holding the study config, tagged ``protocol-v1``."""
+    import shutil
+
+    remote, clone = tmp_path / "origin.git", tmp_path / "clone"
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    _git(tmp_path, "clone", "-q", str(remote), str(clone))
+    for k, v in (
+        ("user.email", "test@example.com"),
+        ("user.name", "test"),
+        ("commit.gpgsign", "false"),
+        ("tag.gpgsign", "false"),
+    ):
+        _git(clone, "config", k, v)
+    (clone / "configs").mkdir()
+    shutil.copy(CFG, clone / "configs" / "coco_person.cfg")
+    _git(clone, "add", "-A")
+    _git(clone, "commit", "-q", "-m", "protocol")
+    _git(clone, "tag", "-a", "protocol-v1", "-m", "freeze")
+    _git(clone, "push", "-q", "origin", "main", "protocol-v1")
+
+    class Env:
+        pass
+
+    env = Env()
+    env.remote, env.clone, env.tagged_commit = remote, clone, _git(clone, "rev-parse", "HEAD")
+    env.git = lambda *args: _git(clone, *args)
+    return env
