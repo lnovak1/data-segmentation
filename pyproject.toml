@@ -62,6 +62,10 @@ packages = ["src/segstudy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "tests"]
+# Delete each passing test's tmp_path as soon as it ends (failed tests keep theirs for debugging): the fold runs
+# write checkpoints of a full ResNet18-UNet, and keeping them all until the session ends needs ~16 GB, more than
+# a CI runner has.
+tmp_path_retention_policy = "failed"
 markers = [
     "network: needs internet access",
     "parity: compares with the smp 0.6.0 reference export",
