@@ -194,3 +194,21 @@ def tiny_cache(tiny_dataset, tmp_path_factory):
     manifest, sha, _, indexes, images_dir = tiny_dataset
     out = build_cache(manifest, sha, indexes, images_dir, tmp_path_factory.mktemp("tiny_cache"), 64)
     return Cache.open(out, sha)
+
+
+# ------------------------------------------------------------------------------------------- MLflow
+
+
+@pytest.fixture(scope="session")
+def tracker(tmp_path_factory):
+    """A Tracker on a session-wide local SQLite store (tests use their own experiment names)."""
+    from segstudy.tracking import Tracker
+
+    root = tmp_path_factory.mktemp("mlflow")
+    return Tracker(f"sqlite:///{root}/mlflow.db", allow_local=True, artifact_root=root / "artifacts")
+
+
+@pytest.fixture
+def experiment(request):
+    """A fresh experiment name per test."""
+    return f"exp-{request.node.name}"[:200]

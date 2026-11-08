@@ -68,6 +68,10 @@ markers = [
     "gpu: needs a CUDA GPU",
     "slow: runs a real (tiny) training loop",
 ]
+filterwarnings = [
+    # MLflow's SQLAlchemy store uses a deprecated loader option internally (mlflow 3.18); not our code.
+    "ignore:The ``noload`` loader strategy is deprecated",
+]
 
 [tool.ruff]
 line-length = 120
