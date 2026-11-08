@@ -131,7 +131,7 @@ def test_test_job_refuses_an_incomplete_cv(job_env):
 @pytest.mark.network
 def test_bench_logs_both_arms(job_env):
     rid = job_env.queue_job("bench")
-    assert job_env.run(rid, bench_steps=(1, 2)) == "FINISHED"
+    assert job_env.run(rid, bench_steps=(1, 2), bench_tree="small") == "FINISHED"
     metrics = job_env.tracker.get(rid).metrics
     assert metrics["bench/celo2/opt_state_mb"] > metrics["bench/adamw/opt_state_mb"] > 0
     assert metrics["bench/adamw/ms_mean"] > 0
