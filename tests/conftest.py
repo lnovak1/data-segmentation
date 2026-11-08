@@ -32,6 +32,18 @@ def _theta_path() -> Path:
 
 THETA_FILE = _theta_path()
 
+if os.environ.get("SEGSTUDY_REQUIRE_GPU") == "1":  # the PC's required checks run with the study's XLA flags
+    from segstudy.config import apply_xla_flags
+
+    apply_xla_flags(load_config(CFG))
+
+
+def skip_or_fail(reason: str, required_env: str) -> None:
+    """Skip a check that cannot run here, unless ``required_env=1`` says it must run here: then fail."""
+    if os.environ.get(required_env) == "1":
+        pytest.fail(f"{reason} ({required_env}=1: this check is required on this machine)")
+    pytest.skip(reason)
+
 
 @pytest.fixture(scope="session")
 def theta_file() -> Path:

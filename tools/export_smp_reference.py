@@ -7,7 +7,8 @@ with seeded random values, so that a wrong BatchNorm mapping in the Flax port ca
 the full state dict, two random inputs (512×512 and 768×1152) with their eval-mode outputs, and the
 library versions. ``tests/test_parity.py`` loads these into the Flax model and compares.
 
-Usage, from playground/:  .venv-torch/Scripts/python tools/export_smp_reference.py --out ../data/smp_reference
+Usage (repository root, with the parity group installed: uv sync --locked --group parity):
+    uv run --no-sync python tools/export_smp_reference.py --out data/smp_reference
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ def export(out_dir: Path, seed: int = 0) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, default=Path("../data/smp_reference"))
+    parser.add_argument("--out", type=Path, default=Path("data/smp_reference"))
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     export(args.out, args.seed)

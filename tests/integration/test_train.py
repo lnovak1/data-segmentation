@@ -207,3 +207,49 @@ def test_celo2_fold_run(fold_env):
     result = fold_env.run(job)
     assert result.steps == 6 and np.isfinite(result.best_val_dice)
     assert fold_env.tracker.get(job.run_id).tags["config_sha256"] == config_sha256(fold_env.cfg, "celo2")
+
+
+@pytest.mark.gpu
+def test_gpu_resume_equals_uninterrupted(fold_env):  # review I5: resume equality on the PC's GPU
+    from conftest import skip_or_fail
+
+    if not train._gpu_available():
+        skip_or_fail("no GPU", "SEGSTUDY_REQUIRE_GPU")
+    a = fold_env.make_job(name="gpu-uninterrupted")
+    ra = fold_env.run(a, device="gpu")
+    b = fold_env.make_job(name="gpu-interrupted")
+    with pytest.raises(Stopped):
+        fold_env.run(b, device="gpu", stop=StopAfter(3))
+    rb = fold_env.run(b, device="gpu")
+    assert (ra.best_step, ra.best_val_dice) == (rb.best_step, rb.best_val_dice)
+    for x, y in zip(
+        jax.tree.leaves(_best_params(fold_env, a)["variables"]),
+        jax.tree.leaves(_best_params(fold_env, b)["variables"]),
+        strict=True,
+    ):
+        np.testing.assert_array_equal(np.asarray(x), np.asarray(y))
+
+
+def test_crash_after_checkpoint_before_metrics_sent_logs_each_step_once(fold_env, monkeypatch):  # review I6
+    """D32's case: checkpoint_last is written, then sending its rows fails part-way. The resume must send exactly
+    the rows MLflow lacks — every step of every metric once."""
+    job = fold_env.make_job(name="crash-after-checkpoint")
+    real = type(fold_env.tracker).log_rows
+    calls = []
+
+    def flaky(self, run_id, rows):
+        calls.append(len(rows))
+        if len(calls) == 2:  # the flush after the second validation: send half of it, then the network dies
+            real(self, run_id, rows[: len(rows) // 2])
+            raise ConnectionError("network down")
+        return real(self, run_id, rows)
+
+    monkeypatch.setattr(type(fold_env.tracker), "log_rows", flaky)
+    with pytest.raises(ConnectionError):
+        fold_env.run(job)
+    monkeypatch.setattr(type(fold_env.tracker), "log_rows", real)
+    fold_env.run(job)
+    for key in ("train/loss", "train/lr", "train/grad_norm", "train/update_norm", "train/step_ms"):
+        assert [r.step for r in fold_env.tracker.metric_history(job.run_id, key)] == [1, 2, 3, 4, 5, 6], key
+    for key in ("val/loss", "val/dice_micro", "val/recall_mean"):
+        assert [r.step for r in fold_env.tracker.metric_history(job.run_id, key)] == [2, 4, 6], key

@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-from conftest import CFG, THETA_FILE
+import pytest
+from conftest import CFG, THETA_FILE, skip_or_fail
 
 
 def test_celo2_update_runs_on_toy_tree():
@@ -18,14 +19,13 @@ def test_celo2_update_runs_on_toy_tree():
     assert upd["w"].shape == (3, 3, 4, 8) and bool(jnp.all(jnp.isfinite(upd["w"])))
 
 
+@pytest.mark.gpu
 def test_gpu_allocates_one_block_of_more_than_4_gib():
     """The train step (batch 8, 512² crops) needs one ~4.1 GiB block. Under WSL2, XLA's default
     allocator cannot hand out a block of 4 GiB or more; ``apply_xla_flags`` works around it. A fresh
     process, because XLA reads its flags once, when the backend starts."""
     import subprocess
     import sys
-
-    import pytest
 
     code = (
         "import sys, jax, jax.numpy as jnp\n"
@@ -38,5 +38,5 @@ def test_gpu_allocates_one_block_of_more_than_4_gib():
         [sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True
     )
     if r.returncode == 3:
-        pytest.skip("no GPU")
+        skip_or_fail("no GPU", "SEGSTUDY_REQUIRE_GPU")
     assert r.returncode == 0, r.stderr[-800:]

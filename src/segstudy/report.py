@@ -30,7 +30,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from segstudy.optim import ARMS
-from segstudy.stages import StageError
+from segstudy.stages import StageError, assert_comparable
 from segstudy.stats import paired_bootstrap, paired_fold_difference
 from segstudy.tracking import RunInfo, Tracker
 
@@ -113,6 +113,16 @@ def _figure(tracker: Tracker, fold_runs: dict[str, dict[int, str]], out_dir: Pat
     plt.close(fig)
 
 
+def check_paired_folds(tracker: Tracker, fold_runs: dict[str, dict[int, str]]) -> None:
+    """Refuse a paired difference between runs that did not see the same data: per fold, both arms must share
+    the manifest, the train and validation id lists, and the seed (D22)."""
+    if fold_runs["celo2"].keys() != fold_runs["adamw"].keys():
+        raise StageError("the two arms were evaluated on different folds")
+    for k in fold_runs["celo2"]:
+        pair = [tracker.get(fold_runs[arm][k]) for arm in ARMS]
+        assert_comparable(pair, ["manifest_sha256", "train_ids_sha256", "val_ids_sha256", "seed"], f"fold {k}")
+
+
 def build_report(tracker: Tracker, experiment: str, out_dir: Path) -> dict:
     """Write the report files into ``out_dir`` and return the sources (also saved as ``sources.json``)."""
     out_dir = Path(out_dir)
@@ -147,8 +157,7 @@ def build_report(tracker: Tracker, experiment: str, out_dir: Path) -> dict:
             "children": {n: c.run_id for n, c in children.items()},
             "fold_runs": {str(k): v for k, v in fold_runs[arm].items()},
         }
-    if fold_runs["celo2"].keys() != fold_runs["adamw"].keys():
-        raise StageError("the two arms were evaluated on different folds")
+    check_paired_folds(tracker, fold_runs)
 
     diff = paired_fold_difference(fold_dice["celo2"], fold_dice["adamw"])
     primary: list[dict[str, Any]] = [

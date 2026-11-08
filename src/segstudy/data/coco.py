@@ -133,7 +133,11 @@ def _download(url: str, target: Path, retries: int) -> None:
     for attempt in range(retries + 1):
         try:
             with urllib.request.urlopen(url, timeout=60) as resp, tmp.open("wb") as f:
+                expected = resp.headers.get("Content-Length")
                 shutil.copyfileobj(resp, f)
+            got = tmp.stat().st_size
+            if expected is not None and got != int(expected):
+                raise OSError(f"short read: {got} of {expected} bytes")  # a dropped connection: retried
             os.replace(tmp, target)
             return
         except OSError as e:  # URLError and socket errors are OSErrors
@@ -141,6 +145,19 @@ def _download(url: str, target: Path, retries: int) -> None:
                 tmp.unlink(missing_ok=True)
                 raise CocoError(f"{url}: download failed after {retries + 1} attempts ({e})") from e
             time.sleep(0.5 * 2**attempt)
+
+
+def _check_image(path: Path, im: CocoImage) -> str | None:
+    """Why the file is not a whole image of the annotated size, or ``None``."""
+    try:
+        with Image.open(path) as x:
+            x.load()  # decodes every byte: a truncated JPEG raises here
+            size = x.size
+    except (OSError, SyntaxError, ValueError) as e:
+        return f"cannot be decoded ({e})"
+    if size != (im.width, im.height):
+        return f"is {size[0]}×{size[1]}, the annotation says {im.width}×{im.height}"
+    return None
 
 
 def fetch_annotations(dest: Path, url: str = ANNOTATIONS_URL) -> tuple[Path, str]:
@@ -169,7 +186,9 @@ def download_images(
     """Download (or reuse) each image to ``out_dir/<split>/<file_name>``; return ``{id: SHA-256}``.
 
     A file already present with the expected hash is skipped; one with another hash is fetched again; a
-    fresh download that still does not match raises :class:`CocoError` naming the id.
+    fresh download that still does not match raises :class:`CocoError` naming the id. Without an expected
+    hash (while the manifest is built) a file must decode completely and have the annotated size: a truncated
+    or wrong file is fetched again, and a source that is itself bad raises :class:`CocoError` naming the id.
     """
     out_dir = Path(out_dir)
 
@@ -178,12 +197,17 @@ def download_images(
         want = None if expected_sha256 is None else expected_sha256.get(im.id)
         if target.exists():
             sha = sha256_file(target)
-            if want is None or sha == want:
+            if (want is None and _check_image(target, im) is None) or sha == want:
                 return im.id, sha
         _download(im.coco_url, target, retries)
         sha = sha256_file(target)
         if want is not None and sha != want:
             raise CocoError(f"image {im.id}: sha256 {sha} != manifest {want} ({im.coco_url})")
+        if want is None:  # no hash to trust yet (the manifest is being built): the image itself must be whole
+            problem = _check_image(target, im)
+            if problem is not None:
+                target.unlink(missing_ok=True)
+                raise CocoError(f"image {im.id}: {problem} ({im.coco_url})")
         return im.id, sha
 
     with ThreadPoolExecutor(max_workers=workers) as pool:

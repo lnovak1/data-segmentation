@@ -56,13 +56,30 @@ pesos fixados (encoder e Celo2, com verificação de hash).
 
 ## 4. Testes que só rodam no PC
 
-Os testes de GPU e de paridade com o smp 0.6.0 não rodam no CI. Rode-os uma vez, antes da triagem:
+Os testes de GPU e de paridade com o smp 0.6.0 não rodam no CI. Rode-os uma vez, antes da triagem. Primeiro,
+gere a referência do smp 0.6.0 (instala o PyTorch de CPU só para isso):
 
 ```bash
-cd ~/segstudy/repo && uv run --no-sync pytest -m "gpu or parity"
+cd ~/segstudy/repo && uv sync --locked --extra cuda --group parity
 ```
 
-Anote o resultado em `docs/findings/` (data, versão do driver, resultado).
+```bash
+uv run --no-sync python tools/export_smp_reference.py --out ~/segstudy/data/smp_reference
+```
+
+Depois rode os testes em modo obrigatório (falham, em vez de serem pulados, se a GPU ou a referência faltarem):
+
+```bash
+SEGSTUDY_SMP_REFERENCE=~/segstudy/data/smp_reference SEGSTUDY_REQUIRE_GPU=1 SEGSTUDY_REQUIRE_PARITY=1 uv run --no-sync pytest -m "gpu or parity"
+```
+
+E volte ao ambiente de treino:
+
+```bash
+uv sync --locked --extra cuda
+```
+
+Anote o resultado em `docs/findings/` (data, versão do driver, resultado). Nenhum treino começa antes disso (D01).
 
 ## 5. No Windows: instalar o servidor
 

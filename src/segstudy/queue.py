@@ -111,18 +111,44 @@ def _same_lr(a: str, b: float) -> bool:
     return bool(a) and math.isclose(float(a), b, rel_tol=1e-9)
 
 
-def _screen_results(tracker: Tracker, parent_id: str, arm: str) -> list:
+def _screen_results(tracker: Tracker, parent_id: str, arm: str, grid: list[float]) -> list:
+    """Every screen job of ``arm`` as a :class:`ScreenResult`; refuses until each has a final outcome (D34).
+
+    A finished job scores its best validation micro Dice; a job that diverged (non-finite loss) counts as tried
+    with the worst score. A queued, running, killed, or otherwise failed job blocks the selection: picking from
+    an incomplete grid would break the equal tuning effort the rule promises.
+    """
     from segstudy.stages import ScreenResult
 
     children = tracker.children(parent_id)
     busy = [c.name for c in children if c.status in ("SCHEDULED", "RUNNING")]
     if busy:
         raise JobError(f"the screen of {arm} still has queued or running jobs: {', '.join(busy)}")
-    return [
-        ScreenResult(float(c.tags["job.lr"]), float(c.tags["best_val_dice"]), c.run_id)
+    unfinished = [
+        f"{c.name} ({c.status})"
         for c in children
-        if c.status == "FINISHED" and "best_val_dice" in c.tags
+        if c.status == "KILLED"
+        or (c.status == "FAILED" and c.tags.get("diverged") != "true")
+        or (c.status == "FINISHED" and "best_val_dice" not in c.tags)
     ]
+    if unfinished:
+        raise JobError(
+            f"the screen of {arm} has jobs that did not finish: {', '.join(unfinished)}; resume them "
+            "(segstudy resume <run-id>) before the CV"
+        )
+    results = [
+        ScreenResult(
+            float(c.tags["job.lr"]), float("-inf") if c.status == "FAILED" else float(c.tags["best_val_dice"]), c.run_id
+        )
+        for c in children
+        if c.status in ("FINISHED", "FAILED")
+    ]
+    missing = [lr for lr in grid if not any(math.isclose(r.lr, lr, rel_tol=1e-9) for r in results)]
+    if missing:
+        raise JobError(
+            f"the screen of {arm} has no result for LR {', '.join(f'{lr:g}' for lr in missing)}; submit screen first"
+        )
+    return results
 
 
 def submit(
@@ -143,7 +169,14 @@ def submit(
     """
     from segstudy.config import load_config
     from segstudy.gitinfo import PROTOCOL_TAG, git_state, is_ancestor
-    from segstudy.stages import check_test_lock, cv_fold_runs, select_lr
+    from segstudy.stages import (
+        StageError,
+        assert_comparable,
+        check_test_lock,
+        cv_fold_runs,
+        earlier_test_evaluations,
+        select_lr,
+    )
 
     if stage not in STAGES:
         raise JobError(f"unknown stage {stage!r} (known: {', '.join(STAGES)})")
@@ -154,6 +187,7 @@ def submit(
         raise JobError(f"HEAD {state.commit[:12]} is not pushed to origin; push it first: the PC fetches from there")
     cfg = load_config(Path(repo) / config)
     commit, created = state.commit, []
+    grid = list(cfg["screen"]["lrs"])
 
     if stage in ("manifest", "prepare", "bench"):
         if any(
@@ -174,14 +208,12 @@ def submit(
             if extend:
                 if any(c.status in ("SCHEDULED", "RUNNING") for c in children):
                     continue  # the grid or an extension is still queued or running: nothing new yet
-                selection = select_lr(
-                    _screen_results(tracker, parent, a), cfg["screen"]["lrs"], cfg["screen"]["max_extensions"]
-                )
+                selection = select_lr(_screen_results(tracker, parent, a, grid), grid, cfg["screen"]["max_extensions"])
                 if selection.owed_extension is None:
                     raise JobError(f"the screen of {a} owes no extension ({selection.note})")
                 lrs = [selection.owed_extension]
             else:
-                lrs = list(cfg["screen"]["lrs"])
+                lrs = grid
             for lr in lrs:
                 if any(c.status in ACTIVE and _same_lr(c.tags.get("job.lr", ""), lr) for c in children):
                     continue
@@ -198,9 +230,14 @@ def submit(
             screen = _parent(tracker, experiment, f"screen/{a}")
             if screen is None:
                 raise JobError(f"no screen for {a} yet; submit screen first")
-            selection = select_lr(
-                _screen_results(tracker, screen.run_id, a), cfg["screen"]["lrs"], cfg["screen"]["max_extensions"]
-            )
+            results = _screen_results(tracker, screen.run_id, a, grid)
+            try:
+                assert_comparable(
+                    [tracker.get(r.run_id) for r in results], ["manifest_sha256", "config_sha256"], f"the screen of {a}"
+                )
+            except StageError as e:
+                raise JobError(str(e)) from e
+            selection = select_lr(results, grid, cfg["screen"]["max_extensions"])
             if selection.lr is None:
                 raise JobError(f"{a}: {selection.note}; submit screen --extend {a} (an extension is owed) first")
             fold0 = next(
@@ -249,7 +286,7 @@ def submit(
                 n_folds=cfg["data"]["n_folds"],
                 descends_from_protocol=is_ancestor(repo, PROTOCOL_TAG, commit),
                 dirty=state.dirty,
-                existing_tests=[r for r in earlier if r.status == "FINISHED"],
+                existing_tests=earlier_test_evaluations(tracker, experiment, cv.run_id),
                 reason=reason,
             )
             tags = {**_job_tags("test", commit, config, a), "cv_parent_id": cv.run_id}

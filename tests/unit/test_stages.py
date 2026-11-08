@@ -93,3 +93,28 @@ def test_test_lock_refuses(kw, match):
 def test_first_evaluation_passes_and_reevaluation_with_reason_is_flagged():
     assert check_test_lock(**LOCK_OK) is False
     assert check_test_lock(**{**LOCK_OK, "existing_tests": [FAKE_RUN], "reason": "bug in metric"}) is True
+
+
+def test_a_diverged_lr_counts_as_tried_with_the_worst_score():  # review C2
+    base = [r(lr, d) for lr, d in zip(GRID, [0.1, 0.2, 0.3, 0.5, float("-inf")], strict=True)]
+    s = select_lr(base, GRID, 2)  # 1e-3 diverged, so 3e-4 is inside the tried range: no extension owed
+    assert s.lr == pytest.approx(3e-4) and s.owed_extension is None
+    s2 = select_lr(
+        [*[r(lr, d) for lr, d in zip(GRID, [0.1, 0.2, 0.3, 0.4, 0.5], strict=True)], r(3e-3, float("-inf"))], GRID, 2
+    )  # the owed extension diverged: 1e-3 is interior now
+    assert s2.lr == pytest.approx(1e-3) and s2.owed_extension is None
+
+
+def test_every_lr_diverging_is_an_error():
+    with pytest.raises(StageError, match="diverged"):
+        select_lr([r(lr, float("-inf")) for lr in GRID], GRID, 2)
+
+
+def test_assert_comparable_names_the_differing_key():  # review I8
+    from segstudy.stages import assert_comparable
+
+    a = RunInfo("a", "1", "fold1", "FINISHED", 0, {"manifest_sha256": "m1", "seed": "1"}, {}, {})
+    b = RunInfo("b", "1", "fold2", "FINISHED", 0, {"manifest_sha256": "m2", "seed": "1"}, {}, {})
+    assert_comparable([a, a], ["manifest_sha256", "seed"], "x")
+    with pytest.raises(StageError, match="manifest_sha256"):
+        assert_comparable([a, b], ["manifest_sha256", "seed"], "the CV")

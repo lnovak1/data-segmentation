@@ -376,3 +376,19 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
 - **Alternatives rejected:** warning instead of refusing.
 - **Evidence:** `tests/integration/test_queue.py`.
 - **Article:** not for article.
+
+## D34 · The screen is complete before the CV; a diverged LR counts as the worst
+
+- **Date / decided by:** 2026-11-07 · Claude (fix from the final code review), recorded for review
+- **Status:** accepted (refines D10)
+- **Decision:** `submit cv` refuses until every screen job of the arm, grid and extensions alike, has a final
+  outcome: finished, or diverged (non-finite loss, tagged `diverged=true`). A killed job, or one that failed for
+  another reason, blocks the CV until it is resumed. A diverged LR counts as tried with the worst score, so it
+  can neither win nor be owed again. If every LR diverges, nothing proceeds without a new decision entry.
+- **Why:** selecting from an incomplete grid would break the equal tuning effort D10 promises; and without a
+  final outcome for divergence, an edge LR that diverges would be owed forever and the CV could never start.
+- **Alternatives rejected:** ignoring unfinished runs (silent); re-running a diverged LR with another seed.
+- **Evidence:** `tests/unit/test_stages.py::test_a_diverged_lr_counts_as_tried_with_the_worst_score`,
+  `tests/integration/test_queue.py::test_cv_refuses_a_killed_or_failed_screen_job`.
+- **Article:** Methods — "A learning rate whose training diverged counted as tried with the worst score; the
+  cross-validation started only once every screened learning rate had a final outcome."

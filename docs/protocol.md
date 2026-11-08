@@ -62,8 +62,9 @@ checkpoints by validation micro Dice (ties to the earlier). Seed = fold index, t
 
 **LR selection rule** (D10, applied by code): the highest best-checkpoint validation micro Dice wins; ties go to
 the smaller LR. If the winner is at an edge of what has been tried, the next half-decade value beyond it
-(3e-6 then 1e-6 below; 3e-3 then 1e-2 above) is run first, at most twice per side. The CV refuses to start while
-an extension is owed. The selected LRs are recorded as D24 (Celo2) and D25 (AdamW).
+(3e-6 then 1e-6 below; 3e-3 then 1e-2 above) is run first, at most twice per side. An LR whose run diverged
+(non-finite loss) counts as tried with the worst score. The CV refuses to start while an extension is owed or while
+any screen job lacks a final outcome (D34). The selected LRs are recorded as D24 (Celo2) and D25 (AdamW).
 
 ## 4. Jobs
 

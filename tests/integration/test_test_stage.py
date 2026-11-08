@@ -116,3 +116,79 @@ def test_evaluate_test_refuses_an_incomplete_cv(tracker, finished_cv):
             paths=e["paths"],
             device="cpu",
         )
+
+
+def test_evaluate_test_streams_one_pass_at_the_configured_precision(tracker, finished_cv, monkeypatch):
+    """Review C1/I4: the test set is read once (all fold models per batch, so no fold's maps are held in memory)
+    and every model call runs under the config's matmul precision."""
+    import jax
+
+    from segstudy import stages
+    from segstudy.data.loader import iter_eval
+
+    passes, precisions = [], []
+
+    def counting_iter_eval(*args, **kwargs):
+        passes.append(1)
+        yield from iter_eval(*args, **kwargs)
+
+    real_make = stages.make_eval_step
+
+    def recording_make(cfg):
+        step = real_make(cfg)
+
+        def wrapped(*args):
+            precisions.append(jax.config.jax_default_matmul_precision)
+            return step(*args)
+
+        return wrapped
+
+    monkeypatch.setattr(stages, "iter_eval", counting_iter_eval, raising=False)
+    monkeypatch.setattr(stages, "make_eval_step", recording_make)
+    e = finished_cv
+    evaluate_test(
+        e["cfg"],
+        e["job"],
+        tracker=tracker,
+        manifest=e["manifest"],
+        manifest_sha=e["sha"],
+        cache=e["cache"],
+        paths=e["paths"],
+        device="cpu",
+    )
+    assert len(passes) == 1
+    assert precisions and set(precisions) == {e["cfg"]["train"]["matmul_precision"]}
+
+
+def test_evaluate_test_refuses_gpu_without_a_gpu(tracker, finished_cv, monkeypatch):
+    from segstudy import train
+
+    monkeypatch.setattr(train, "_gpu_available", lambda: False)
+    e = finished_cv
+    with pytest.raises(StageError, match="GPU"):
+        evaluate_test(
+            e["cfg"],
+            e["job"],
+            tracker=tracker,
+            manifest=e["manifest"],
+            manifest_sha=e["sha"],
+            cache=e["cache"],
+            paths=e["paths"],
+            device="gpu",
+        )
+
+
+def test_evaluate_test_refuses_fold_runs_from_another_manifest(tracker, finished_cv):  # review I8
+    e = finished_cv
+    tracker.set_tags(e["folds"][2], {"manifest_sha256": "f" * 64})
+    with pytest.raises(StageError, match="manifest_sha256"):
+        evaluate_test(
+            e["cfg"],
+            e["job"],
+            tracker=tracker,
+            manifest=e["manifest"],
+            manifest_sha=e["sha"],
+            cache=e["cache"],
+            paths=e["paths"],
+            device="cpu",
+        )

@@ -150,3 +150,65 @@ def test_refresh_parent_finishes_or_fails_parent(tracker, experiment):
     tracker.set_status(c, "FAILED")
     refresh_parent(tracker, parent)
     assert tracker.get(parent).status == "FAILED"
+
+
+def test_a_diverged_screen_job_is_tagged(job_env, monkeypatch):  # review C2
+    import numpy as np
+
+    from segstudy.data.loader import TrainLoader
+
+    real = TrainLoader.batch_at
+
+    def poisoned(self, step):
+        images, labels, ids = real(self, step)
+        return images * np.nan, labels, ids
+
+    monkeypatch.setattr(TrainLoader, "batch_at", poisoned)
+    job_env.install_manifest()
+    assert job_env.run(job_env.queue_job("prepare")) == "FINISHED"
+    rid = job_env.queue_job("screen", arm="adamw", lr="0.001", fold="0")
+    assert job_env.run(rid) == "FAILED"
+    info = job_env.tracker.get(rid)
+    assert info.tags["diverged"] == "true" and "non-finite" in info.tags["error"]
+
+
+def test_shutdown_checkpoints_and_requeues_a_training_job(job_env, monkeypatch):  # review I2
+    import os
+    import signal
+
+    from segstudy.data.loader import TrainLoader
+
+    real, sent = TrainLoader.batch_at, []
+
+    def terminating(self, step):
+        if step == 1 and not sent:
+            sent.append(step)
+            os.kill(os.getpid(), signal.SIGTERM)  # what stop_server.bat / Ctrl+C deliver
+        return real(self, step)
+
+    monkeypatch.setattr(TrainLoader, "batch_at", terminating)
+    job_env.install_manifest()
+    assert job_env.run(job_env.queue_job("prepare")) == "FINISHED"
+    rid = job_env.queue_job("screen", arm="adamw", lr="0.001", fold="0")
+    assert job_env.run(rid) == "SCHEDULED"  # back in the queue, oldest first: it resumes on the next start
+    info = job_env.tracker.get(rid)
+    assert info.status == "SCHEDULED" and info.tags.get("interrupted")
+    assert (job_env.paths.runs_dir / rid / "checkpoint_last" / "state.msgpack").exists()
+    monkeypatch.setattr(TrainLoader, "batch_at", real)
+    assert job_env.run(rid) == "FINISHED"
+
+
+def test_shutdown_ends_a_non_training_job_promptly(job_env, monkeypatch):  # review I2
+    import os
+    import signal
+    import time
+
+    def slow_build(*args, **kwargs):
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(30)
+
+    monkeypatch.setattr(jobs, "build_coco_manifest", slow_build)
+    rid = job_env.queue_job("manifest")
+    t0 = time.monotonic()
+    assert job_env.run(rid) == "SCHEDULED"
+    assert time.monotonic() - t0 < 20 and job_env.tracker.get(rid).status == "SCHEDULED"

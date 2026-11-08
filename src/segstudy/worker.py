@@ -20,6 +20,7 @@ from its ``checkpoint_last/``. SIGTERM is forwarded to the running job, which ch
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import logging
 import os
 import shutil
@@ -30,6 +31,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 from segstudy.config import MachinePaths
 from segstudy.gitinfo import PROTOCOL_TAG, commit_on_remote, is_ancestor
@@ -45,8 +47,12 @@ def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=check)
 
 
+class WorkerError(Exception):
+    """The worker cannot run (for example, another worker already runs on this machine)."""
+
+
 class Worker:
-    """One process, one GPU, one job at a time."""
+    """One process, one GPU, one job at a time — and one worker per machine (a lock file)."""
 
     def __init__(
         self,
@@ -194,13 +200,30 @@ class Worker:
         if self._child is not None and self._child.poll() is None:
             self._child.send_signal(signal.SIGTERM)
 
+    def _lock(self) -> IO[str]:
+        """Hold ``$SEGSTUDY_HOME/run/worker.lock``: a second worker would re-run the live job beside it."""
+        path = self.paths.home / "run" / "worker.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.open("w")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            raise WorkerError(f"another worker is already running on this machine ({path} is locked)") from None
+        return handle
+
     def serve_forever(self, stop: threading.Event) -> None:
-        """Wait for the server, re-run this host's interrupted jobs, then poll until ``stop`` is set."""
-        self.tracker.require_server()
-        pending = self.recover()
-        while not stop.is_set():
-            job = pending.pop(0) if pending else self.next_job()
-            if job is None:
-                stop.wait(self.poll_seconds)
-                continue
-            self.execute(job)
+        """Take the machine's worker lock, wait for the server, re-run this host's interrupted jobs, then poll
+        until ``stop`` is set."""
+        lock = self._lock()
+        try:
+            self.tracker.require_server()
+            pending = self.recover()
+            while not stop.is_set():
+                job = pending.pop(0) if pending else self.next_job()
+                if job is None:
+                    stop.wait(self.poll_seconds)
+                    continue
+                self.execute(job)
+        finally:
+            lock.close()

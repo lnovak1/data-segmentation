@@ -115,3 +115,55 @@ def test_cli_submit_requires_tracking_uri(monkeypatch, capsys):
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["submit", "screen"])
     assert exit_info.value.code == 2 and "SEGSTUDY_TRACKING_URI" in capsys.readouterr().err
+
+
+def test_cv_refuses_a_killed_or_failed_screen_job(tracker, repo_env, experiment):  # review C2
+    ids = _submit(tracker, repo_env, experiment, "screen", arm="adamw")
+    _finish_screen(tracker, experiment, {"adamw": [0.1, 0.5, 0.4, 0.3, 0.2]})
+    tracker.set_status(ids[2], "KILLED")
+    with pytest.raises(JobError, match="did not finish"):
+        _submit(tracker, repo_env, experiment, "cv", arm="adamw")
+    tracker.set_status(ids[2], "FAILED")  # failed for a reason other than divergence
+    with pytest.raises(JobError, match=tracker.get(ids[2]).name):
+        _submit(tracker, repo_env, experiment, "cv", arm="adamw")
+
+
+def test_cv_treats_a_diverged_lr_as_tried_and_worst(tracker, repo_env, experiment):  # review C2
+    ids = _submit(tracker, repo_env, experiment, "screen", arm="adamw")
+    _finish_screen(tracker, experiment, {"adamw": [0.1, 0.2, 0.3, 0.5, 0.9]})
+    top = next(i for i in ids if float(tracker.get(i).tags["job.lr"]) == 1e-3)
+    tracker.set_tags(top, {"diverged": "true"})
+    tracker.set_status(top, "FAILED")  # 1e-3 diverged: 3e-4 wins and is interior
+    folds = _submit(tracker, repo_env, experiment, "cv", arm="adamw")
+    assert {float(tracker.get(i).tags["job.lr"]) for i in folds} == {3e-4}
+
+
+def _finished_cv(tracker, experiment):
+    fold0 = tracker.create_run(experiment, "lr0.001", tags={"fold": "0"})
+    tracker.set_status(fold0, "FINISHED")
+    cv = tracker.create_run(experiment, "cv/adamw", tags={"role": "parent", "fold0_run_id": fold0})
+    for k in range(1, 5):
+        rid = tracker.create_run(experiment, f"fold{k}", parent_id=cv, tags={"fold": str(k)})
+        tracker.set_status(rid, "FINISHED")
+    return cv
+
+
+def test_a_failed_test_job_with_logged_results_counts_for_the_lock(tracker, repo_env, experiment):  # review I7
+    cv = _finished_cv(tracker, experiment)
+    earlier = tracker.create_run(experiment, "test/adamw", tags={"job.stage": "test", "cv_parent_id": cv})
+    child = tracker.create_run(experiment, "fold0", parent_id=earlier)
+    tracker.set_status(child, "FINISHED")  # fold 0 was already scored on test ...
+    tracker.set_status(earlier, "FAILED")  # ... before the job died
+    with pytest.raises(TestLockError, match="reason"):
+        _submit(tracker, repo_env, experiment, "test", arm="adamw")
+    ids = _submit(tracker, repo_env, experiment, "test", arm="adamw", reason="the first evaluation crashed")
+    assert len(ids) == 1 and tracker.get(ids[0]).tags["job.reason"] == "the first evaluation crashed"
+
+
+def test_cv_refuses_screen_runs_from_different_manifests(tracker, repo_env, experiment):  # review I8
+    ids = _submit(tracker, repo_env, experiment, "screen", arm="adamw")
+    _finish_screen(tracker, experiment, {"adamw": [0.1, 0.5, 0.4, 0.3, 0.2]})
+    for k, rid in enumerate(ids):
+        tracker.set_tags(rid, {"manifest_sha256": "v2" if k == 3 else "v1", "config_sha256": "c"})
+    with pytest.raises(JobError, match="manifest_sha256"):
+        _submit(tracker, repo_env, experiment, "cv", arm="adamw")

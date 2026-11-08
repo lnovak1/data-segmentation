@@ -51,7 +51,7 @@ def _run_job(args: argparse.Namespace) -> None:
         args.run_id, tracker=tracker, paths=machine_paths(), repo_root=args.repo.resolve(), device=args.device
     )
     print(status)
-    sys.exit(0 if status in ("FINISHED", "KILLED") else 1)
+    sys.exit(0 if status in ("FINISHED", "KILLED", "SCHEDULED") else 1)
 
 
 def _fetch_manifest(args: argparse.Namespace) -> None:

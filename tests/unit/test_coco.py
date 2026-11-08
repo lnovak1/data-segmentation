@@ -88,3 +88,30 @@ def test_fetch_annotations_returns_zip_hash(tiny, tmp_path):
     assert (folder / "instances_train2017.json").exists() and (folder / "instances_val2017.json").exists()
     assert len(sha) == 64
     assert fetch_annotations(tmp_path, url="file:///does/not/exist.zip") == (folder, sha)  # reuses the zip
+
+
+def _image_entry(tiny, train_index, k=0):
+    return train_index.images[tiny.train_ids[k]]
+
+
+def test_truncated_local_file_is_downloaded_again(tiny, train_index, tmp_path):  # review I3
+    im = _image_entry(tiny, train_index)
+    good = download_images([im], tmp_path)[im.id]
+    target = tmp_path / im.split / im.file_name
+    target.write_bytes(target.read_bytes()[: target.stat().st_size // 2])  # a connection that dropped mid-file
+    assert download_images([im], tmp_path)[im.id] == good
+
+
+def test_truncated_or_wrong_size_source_is_refused_naming_the_image(tiny, train_index, tmp_path):  # review I3
+    import dataclasses
+
+    im = _image_entry(tiny, train_index, 1)
+    src = tmp_path / "src.jpg"
+    data = tiny.path_of(im.id).read_bytes()
+    src.write_bytes(data[: len(data) // 2])
+    truncated = dataclasses.replace(im, coco_url=src.as_uri())
+    with pytest.raises(CocoError, match=im.id):
+        download_images([truncated], tmp_path / "a")
+    wrong_size = dataclasses.replace(im, width=im.width + 7)
+    with pytest.raises(CocoError, match=im.id):
+        download_images([wrong_size], tmp_path / "b")

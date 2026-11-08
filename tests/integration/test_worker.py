@@ -170,3 +170,18 @@ def test_serve_forever_drains_the_queue_and_stops(worker_env):
     stop.set()
     thread.join(timeout=10)
     assert not thread.is_alive() and [r for _, r in worker_env.calls] == ids
+
+
+def test_a_second_worker_refuses_to_start(worker_env):  # review I1
+    import fcntl
+
+    from segstudy.worker import WorkerError
+
+    lock = worker_env.paths.home / "run" / "worker.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the first worker
+        stop = threading.Event()
+        stop.set()
+        with pytest.raises(WorkerError, match="already running"):
+            worker_env.worker.serve_forever(stop)

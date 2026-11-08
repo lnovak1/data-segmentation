@@ -10,9 +10,12 @@ the job's tags, loads the config *at that commit*, marks the run ``RUNNING`` and
 * ``screen`` / ``cv`` — one fold run (:func:`segstudy.train.run_fold`);
 * ``test`` — check the test lock, then score the fold models and their ensemble on the test set.
 
-While it runs, a heartbeat thread sets the tag ``heartbeat`` and watches for ``cancel_requested``; SIGTERM and
-a cancel request both make a training job checkpoint at the current step and end ``KILLED``. Any exception
-ends the job ``FAILED`` with the tag ``error``. Every job uploads its log as ``logs/job.log`` and refreshes
+While it runs, a heartbeat thread sets the tag ``heartbeat`` and watches for ``cancel_requested``. A cancel
+request makes a training job checkpoint at its current step and end ``KILLED``. SIGTERM (a server shutdown:
+``stop_server.bat`` or Ctrl+C) makes a training job checkpoint and any other stage stop at once; the job goes
+back to ``SCHEDULED`` with the tag ``interrupted`` and runs first on the next start, a training job resuming
+from its checkpoint. A non-finite loss ends a training job ``FAILED`` with ``diverged=true`` (D34); any other
+exception ends the job ``FAILED`` with the tag ``error``. Every job uploads its log as ``logs/job.log`` and refreshes
 its parent run's status.
 """
 
@@ -43,9 +46,9 @@ from segstudy.gitinfo import PROTOCOL_TAG, is_ancestor, is_dirty
 from segstudy.model import pretrained_variables
 from segstudy.optim import ARMS
 from segstudy.queue import Job, refresh_parent
-from segstudy.stages import StageError, check_test_lock, cv_fold_runs, evaluate_test
+from segstudy.stages import StageError, check_test_lock, cv_fold_runs, earlier_test_evaluations, evaluate_test
 from segstudy.tracking import MetricRow, Tracker
-from segstudy.train import Stopped, run_fold
+from segstudy.train import Diverged, Stopped, run_fold
 from segstudy.weights import fetch_encoder, fetch_theta
 
 log = logging.getLogger("segstudy.jobs")
@@ -169,11 +172,7 @@ def _stage_test(cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths, repo
     if not cv_parent:
         raise StageError(f"test job {job.run_id} has no cv_parent_id tag")
     experiment = cfg["study"]["experiment"]
-    earlier = [
-        r
-        for r in tracker.search(experiment, f"tags.cv_parent_id = '{cv_parent}' and attributes.status = 'FINISHED'")
-        if r.run_id != job.run_id and r.tags.get("job.stage") == "test"
-    ]
+    earlier = earlier_test_evaluations(tracker, experiment, cv_parent, exclude=job.run_id)
     reevaluation = check_test_lock(
         finished_folds=cv_fold_runs(tracker, cv_parent).keys(),
         n_folds=len(manifest.folds),
@@ -216,22 +215,32 @@ def run_job(
     root = logging.getLogger()
     root.addHandler(handler)
     root.setLevel(min(root.level, logging.INFO) if root.level else logging.INFO)
-    stop, done = threading.Event(), threading.Event()
+    stop, cancelled, done = threading.Event(), threading.Event(), threading.Event()
+    mode = {"training": False, "cleaning_up": False}
 
     def heartbeat() -> None:
         while not done.wait(heartbeat_seconds):
             with contextlib.suppress(Exception):  # a missed heartbeat must not kill the job
                 tracker.set_tags(run_id, {"heartbeat": _utc()})
                 if tracker.get(run_id).tags.get("cancel_requested") == "true":
+                    cancelled.set()
                     stop.set()
+
+    def on_sigterm(*_: object) -> None:
+        # A server shutdown. A training job checkpoints at its current step; any other stage stops now.
+        # Either way the job goes back to SCHEDULED and runs first on the next start.
+        stop.set()
+        if not mode["training"] and not mode["cleaning_up"]:
+            raise Stopped(f"job {run_id}: server shutdown")
 
     previous = None
     if threading.current_thread() is threading.main_thread():
-        previous = signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        previous = signal.signal(signal.SIGTERM, on_sigterm)
     beat = threading.Thread(target=heartbeat, daemon=True)
     status = "FAILED"
     try:
         job = Job.from_run(info)
+        mode["training"] = job.stage in ("screen", "cv")
         cfg = load_config(repo_root / job.config)
         apply_xla_flags(cfg)  # before this process's first JAX computation
         tracker.set_status(run_id, "RUNNING")
@@ -257,15 +266,26 @@ def run_job(
         else:
             _stage_test(cfg, job, tracker, paths, repo_root, device)
         status = "FINISHED"
+    except Diverged as e:  # an outcome of the screen, not a crash (D34)
+        log.info("job %s diverged: %s", run_id, e)
+        with contextlib.suppress(Exception):
+            tracker.set_tags(run_id, {"diverged": "true", "error": f"{type(e).__name__}: {e}"[:4000]})
+        status = "FAILED"
     except Stopped as e:
         log.info("%s", e)
-        status = "KILLED"
+        if cancelled.is_set():  # the user's cancel request: the job ends here
+            status = "KILLED"
+        else:  # a server shutdown: back to the queue, resumed (training) or re-run (other stages) first
+            status = "SCHEDULED"
+            with contextlib.suppress(Exception):
+                tracker.set_tags(run_id, {"interrupted": _utc()})
     except Exception as e:  # every failure is recorded on the run, with its traceback in the log
         log.error("job %s failed:\n%s", run_id, traceback.format_exc())
         with contextlib.suppress(Exception):
             tracker.set_tags(run_id, {"error": f"{type(e).__name__}: {e}"[:4000]})
         status = "FAILED"
     finally:
+        mode["cleaning_up"] = True
         done.set()
         if beat.is_alive():
             beat.join(timeout=5)

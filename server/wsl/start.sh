@@ -31,6 +31,14 @@ MLFLOW_CMD=(uv run --no-sync --project "$REPO" mlflow server
   --host 0.0.0.0 --port 5000 --allowed-hosts "$ALLOWED")
 WORKER_CMD=(uv run --no-sync --project "$REPO" segstudy worker)
 
+# One server per machine: a second one would start a second worker that re-runs the live job beside it.
+mkdir -p "$RUN"
+exec 9>"$RUN/server.lock"
+if command -v flock >/dev/null && ! flock -n 9; then
+  echo "the segstudy server is already running ($RUN/server.lock is held)" >&2
+  exit 1
+fi
+
 if [[ "${SEGSTUDY_DRY_RUN:-}" == "1" ]]; then
   printf '%s\n' "${MLFLOW_CMD[*]}" "${WORKER_CMD[*]}"
   exit 0

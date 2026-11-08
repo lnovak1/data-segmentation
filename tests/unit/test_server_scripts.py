@@ -1,5 +1,6 @@
 """The training-server scripts (spec §9.2): the WSL side can be checked here; the Windows side is linted in CI."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -34,3 +35,19 @@ def test_start_dry_run_prints_the_mlflow_and_worker_commands(tmp_path):
 @pytest.mark.parametrize("script", ["install_server.ps1", "start_server.ps1", "start_server.bat", "stop_server.bat"])
 def test_windows_scripts_exist(script):
     assert (SERVER / "windows" / script).read_text().strip()
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="flock(1) is Linux-only (runs in CI and on the PC)")
+def test_start_refuses_a_second_server(tmp_path):  # review I1
+    home = tmp_path / "home"
+    (home / "run").mkdir(parents=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "SEGSTUDY_HOME": str(home), "SEGSTUDY_DRY_RUN": "1"}
+    holder = subprocess.Popen(["flock", str(home / "run" / "server.lock"), "sleep", "10"])
+    try:
+        import time
+
+        time.sleep(0.5)
+        out = subprocess.run(["bash", str(SERVER / "wsl" / "start.sh")], env=env, capture_output=True, text=True)
+        assert out.returncode == 1 and "already running" in out.stderr
+    finally:
+        holder.kill()

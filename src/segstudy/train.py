@@ -65,6 +65,10 @@ class TrainError(Exception):
     """The run cannot start or continue; the message says why and what to do."""
 
 
+class Diverged(TrainError):  # noqa: N818 (an outcome of the run, recorded as such)
+    """The loss became non-finite: the run ends, and the screen counts its LR as tried with the worst score."""
+
+
 class Stopped(Exception):  # noqa: N818 (a stop request, not an error)
     """A stop request was honoured; ``checkpoint_last/`` holds the current step."""
 
@@ -435,7 +439,7 @@ def _run(
         loss = float(loss)
         done = step + 1
         if not math.isfinite(loss):
-            raise TrainError(
+            raise Diverged(
                 f"non-finite loss {loss} at step {done} (lr {float(lrs[step]):.3g}); "
                 "checkpoint_last/ holds the last validated step"
             )
