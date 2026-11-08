@@ -14,8 +14,13 @@ def test_shell_scripts_parse(script):
 
 
 def test_start_dry_run_prints_the_mlflow_and_worker_commands(tmp_path):
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "SEGSTUDY_HOME": str(tmp_path / "home"),
-           "SEGSTUDY_DRY_RUN": "1", "SEGSTUDY_ALLOWED_HOSTS": "mlflow.example"}
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "SEGSTUDY_HOME": str(tmp_path / "home"),
+        "SEGSTUDY_DRY_RUN": "1",
+        "SEGSTUDY_ALLOWED_HOSTS": "mlflow.example",
+    }
     out = subprocess.run(["bash", str(SERVER / "wsl" / "start.sh")], env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     mlflow, worker = out.stdout.strip().splitlines()

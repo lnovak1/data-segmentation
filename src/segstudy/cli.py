@@ -121,6 +121,13 @@ def _resume(args: argparse.Namespace) -> None:
     print(f"{args.run_id} queued again")
 
 
+def _report(args: argparse.Namespace) -> None:
+    from segstudy.report import build_report
+
+    sources = build_report(_tracker(), _experiment(args.repo.resolve(), args.config), args.out)
+    print(f"report written to {args.out} from {sum(len(s['children']) for s in sources.values())} test runs")
+
+
 def _worker(args: argparse.Namespace) -> None:
     import signal
     import threading
@@ -172,6 +179,12 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--config", default="configs/coco_person.cfg")
     st.add_argument("--repo", type=Path, default=Path.cwd())
     st.set_defaults(func=_status)
+
+    rp = sub.add_parser("report", help="build the article's tables and figures from MLflow")
+    rp.add_argument("--out", type=Path, default=Path("reports/coco_person"))
+    rp.add_argument("--config", default="configs/coco_person.cfg")
+    rp.add_argument("--repo", type=Path, default=Path.cwd())
+    rp.set_defaults(func=_report)
 
     wk = sub.add_parser("worker", help="run queued jobs one at a time (the training server starts this)")
     wk.add_argument("--experiment", default="coco-person")

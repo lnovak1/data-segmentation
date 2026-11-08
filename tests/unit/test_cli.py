@@ -31,7 +31,9 @@ def test_fetch_manifest_writes_and_refuses_to_overwrite(monkeypatch, tracker, ex
     assert exit_info.value.code == 1 and "overwrite" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("argv", [["worker"], ["status"], ["cancel", "x"], ["resume", "x"], ["fetch-manifest", "x"]])
+@pytest.mark.parametrize(
+    "argv", [["worker"], ["status"], ["cancel", "x"], ["resume", "x"], ["fetch-manifest", "x"], ["report"]]
+)
 def test_every_tracker_command_needs_the_tracking_uri(argv, monkeypatch, capsys):
     monkeypatch.delenv("SEGSTUDY_TRACKING_URI", raising=False)
     with pytest.raises(SystemExit) as exit_info:

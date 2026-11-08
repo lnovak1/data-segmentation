@@ -1,0 +1,202 @@
+"""The article's tables and figures, built from MLflow alone — nothing is retrained (spec §7.6; D12, D15).
+
+``build_report`` reads, for each arm, its newest finished test evaluation, the fold runs it scored, and
+their curves, and writes into ``out_dir``:
+
+* ``primary.csv`` — test micro Dice per fold for both arms and Celo2 − AdamW, then the mean, standard
+  deviation and 95% t-interval of the difference (the headline result);
+* ``per_fold.csv`` — every test metric of every fold model and ensemble;
+* ``metrics_summary.csv`` — each test metric's mean and standard deviation over the 5 folds, per arm;
+* ``bootstrap.csv`` — the paired bootstrap over test images for the two fold ensembles;
+* ``cv_validation.csv`` — each fold run's best validation micro Dice (fold 0 is where the LR was chosen,
+  so its validation score is optimistic, D10);
+* ``curves.pdf`` / ``curves.png`` — validation micro Dice and training loss against step, mean ± sd over
+  folds, one colour per arm;
+* ``sources.json`` — every run id the report read.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from segstudy.optim import ARMS
+from segstudy.stages import StageError
+from segstudy.stats import paired_bootstrap, paired_fold_difference
+from segstudy.tracking import RunInfo, Tracker
+
+METRICS = [f"test/{k}_{agg}" for agg in ("micro", "mean") for k in ("dice", "iou", "precision", "recall")]
+LABELS = {"celo2": "Celo2", "adamw": "AdamW"}
+# Categorical slots 1 and 2 of the validated palette (light surface), fixed by arm order: never cycled.
+COLORS = {"celo2": "#2a78d6", "adamw": "#eb6834"}
+INK, MUTED, GRID = "#1f1f1e", "#6b6a63", "#e6e5e0"
+
+
+def _latest_test(tracker: Tracker, experiment: str, arm: str) -> RunInfo:
+    runs = [
+        r
+        for r in tracker.search(experiment, "tags.`job.stage` = 'test' and attributes.status = 'FINISHED'")
+        if r.tags.get("job.arm") == arm
+    ]
+    if not runs:
+        raise StageError(f"no finished test evaluation for {arm}; the report needs both arms")
+    return max(runs, key=lambda r: r.start_time)
+
+
+def _per_image_counts(tracker: Tracker, run_id: str, dst: Path) -> tuple[list[str], np.ndarray]:
+    with tracker.download(run_id, "test_per_image.csv", dst).open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    return [r["image_id"] for r in rows], np.array([[int(r[k]) for k in ("tp", "fp", "fn", "tn")] for r in rows])
+
+
+def _write_csv(path: Path, columns: Sequence[str], rows: Sequence[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, columns)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _curve(tracker: Tracker, run_ids: Sequence[str], key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(steps, mean, sd) over runs, on the steps every run logged."""
+    histories = [{r.step: r.value for r in tracker.metric_history(rid, key)} for rid in run_ids]
+    steps = sorted(set.intersection(*(set(h) for h in histories)))
+    values = np.array([[h[s] for s in steps] for h in histories])
+    return np.array(steps), values.mean(axis=0), values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros(len(steps))
+
+
+def _direct_labels(ax: plt.Axes, ends: dict[str, tuple[float, float]]) -> None:
+    """Label each line at its end, in text ink (not the series colour); labels closer than 5% of the y-range
+    are pushed apart so they never overlap."""
+    low, high = ax.get_ylim()
+    order = sorted(ends, key=lambda arm: ends[arm][1])
+    gap = abs(ends[order[-1]][1] - ends[order[0]][1]) / (high - low)
+    nudge = 6 if gap < 0.05 else 0
+    for arm, dy in zip(order, (-nudge, nudge), strict=True):
+        ax.annotate(
+            LABELS[arm], ends[arm], xytext=(4, dy), textcoords="offset points", va="center", fontsize=8, color=INK
+        )
+
+
+def _figure(tracker: Tracker, fold_runs: dict[str, dict[int, str]], out_dir: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.6), sharex=True)
+    panels = (("val/dice_micro", "Validation micro Dice"), ("train/loss", "Training loss (Dice + BCE)"))
+    for ax, (key, title) in zip(axes, panels, strict=True):
+        ends = {}
+        for arm in ARMS:
+            steps, mean, sd = _curve(tracker, list(fold_runs[arm].values()), key)
+            ax.fill_between(steps, mean - sd, mean + sd, color=COLORS[arm], alpha=0.15, linewidth=0)
+            ax.plot(steps, mean, color=COLORS[arm], linewidth=1.5, label=LABELS[arm])
+            ends[arm] = (steps[-1], mean[-1])
+        _direct_labels(ax, ends)
+        ax.set_title(title, fontsize=10, color=INK, loc="left")
+        ax.set_xlabel("optimizer step", fontsize=9, color=MUTED)
+        ax.grid(True, color=GRID, linewidth=0.6)
+        ax.tick_params(colors=MUTED, labelsize=8)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color(GRID)
+    axes[0].legend(frameon=False, fontsize=8, loc="lower right")
+    fig.text(0.01, 0.01, "mean ± sd over the 5 fold runs of each arm", fontsize=7, color=MUTED)
+    fig.tight_layout(rect=(0, 0.04, 1, 1), w_pad=4)
+    for suffix in ("pdf", "png"):
+        fig.savefig(out_dir / f"curves.{suffix}", dpi=200)
+    plt.close(fig)
+
+
+def build_report(tracker: Tracker, experiment: str, out_dir: Path) -> dict:
+    """Write the report files into ``out_dir`` and return the sources (also saved as ``sources.json``)."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    work = out_dir / ".downloads"
+    sources: dict = {}
+    per_fold: list[dict[str, Any]] = []
+    fold_dice: dict[str, list[float]] = {}
+    fold_runs: dict[str, dict[int, str]] = {}
+    ensembles: dict[str, tuple[list[str], np.ndarray]] = {}
+    for arm in ARMS:
+        test = _latest_test(tracker, experiment, arm)
+        children = {c.name: c for c in tracker.children(test.run_id)}
+        folds = sorted(int(n[4:]) for n in children if n.startswith("fold"))
+        if not folds or "ensemble" not in children:
+            raise StageError(f"test run {test.run_id} of {arm} is missing fold or ensemble results")
+        fold_runs[arm] = {k: children[f"fold{k}"].tags["source_run_id"] for k in folds}
+        fold_dice[arm] = [children[f"fold{k}"].metrics["test/dice_micro"] for k in folds]
+        for name in [*(f"fold{k}" for k in folds), "ensemble"]:
+            per_fold.append(
+                {
+                    "arm": arm,
+                    "fold": name.removeprefix("fold"),
+                    **{m: children[name].metrics.get(m, float("nan")) for m in METRICS},
+                }
+            )
+        ensembles[arm] = _per_image_counts(tracker, children["ensemble"].run_id, work / arm)
+        sources[arm] = {
+            "test_run": test.run_id,
+            "cv_parent": test.tags.get("cv_parent_id"),
+            "reevaluation": test.tags.get("reevaluation", "false"),
+            "children": {n: c.run_id for n, c in children.items()},
+            "fold_runs": {str(k): v for k, v in fold_runs[arm].items()},
+        }
+    if fold_runs["celo2"].keys() != fold_runs["adamw"].keys():
+        raise StageError("the two arms were evaluated on different folds")
+
+    diff = paired_fold_difference(fold_dice["celo2"], fold_dice["adamw"])
+    primary: list[dict[str, Any]] = [
+        {"fold": k, "celo2_test_dice_micro": c, "adamw_test_dice_micro": a, "difference": c - a}
+        for k, c, a in zip(fold_runs["celo2"], fold_dice["celo2"], fold_dice["adamw"], strict=True)
+    ]
+    primary += [
+        {"fold": label, "difference": diff[key]}
+        for label, key in (("mean", "mean"), ("sd", "sd"), ("ci95_lo", "lo"), ("ci95_hi", "hi"))
+    ]
+    _write_csv(
+        out_dir / "primary.csv", ["fold", "celo2_test_dice_micro", "adamw_test_dice_micro", "difference"], primary
+    )
+    _write_csv(out_dir / "per_fold.csv", ["arm", "fold", *METRICS], per_fold)
+    summary = []
+    for arm in ARMS:
+        for m in METRICS:
+            vals = np.array([float(r[m]) for r in per_fold if r["arm"] == arm and r["fold"] != "ensemble"])
+            summary.append({"arm": arm, "metric": m, "mean": float(vals.mean()), "sd": float(vals.std(ddof=1))})
+    _write_csv(out_dir / "metrics_summary.csv", ["arm", "metric", "mean", "sd"], summary)
+
+    (ids_c, counts_c), (ids_a, counts_a) = ensembles["celo2"], ensembles["adamw"]
+    if ids_c != ids_a:
+        raise StageError("the two ensembles were scored on different test images")
+    boot = paired_bootstrap(counts_c, counts_a)
+    _write_csv(
+        out_dir / "bootstrap.csv",
+        ["comparison", "diff", "lo", "hi", "n_resamples", "seed", "confidence"],
+        [{"comparison": "celo2_ensemble - adamw_ensemble, test micro Dice", **boot}],
+    )
+
+    cv_rows = []
+    for arm in ARMS:
+        for k, rid in fold_runs[arm].items():
+            run = tracker.get(rid)
+            cv_rows.append(
+                {
+                    "arm": arm,
+                    "fold": k,
+                    "run_id": rid,
+                    "lr": run.tags.get("lr", ""),
+                    "best_val_dice": run.tags.get("best_val_dice", ""),
+                    "fold0_lr_chosen_here": str(k == 0).lower(),
+                }
+            )
+    _write_csv(
+        out_dir / "cv_validation.csv", ["arm", "fold", "run_id", "lr", "best_val_dice", "fold0_lr_chosen_here"], cv_rows
+    )
+    _figure(tracker, fold_runs, out_dir)
+    (out_dir / "sources.json").write_text(json.dumps(sources, indent=1, sort_keys=True) + "\n")
+    return sources
