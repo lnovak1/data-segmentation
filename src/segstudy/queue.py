@@ -8,7 +8,10 @@ own commit, does the work.
 
 from __future__ import annotations
 
+import math
+import socket
 from dataclasses import dataclass
+from pathlib import Path
 
 from segstudy.optim import ARMS
 from segstudy.tracking import RunInfo, Tracker
@@ -71,3 +74,231 @@ def refresh_parent(tracker: Tracker, parent_id: str) -> None:
         status = "RUNNING"
     if tracker.get(parent_id).status != status:
         tracker.set_status(parent_id, status)
+
+
+# ------------------------------------------------------------------------------------------- submitting
+
+ACTIVE = ("SCHEDULED", "RUNNING", "FINISHED")  # a job in one of these states is never queued again
+
+
+def _job_tags(
+    stage: str, commit: str, config: str, arm: str = "", lr: float | None = None, fold: int | None = None
+) -> dict[str, str]:
+    return {
+        "job.stage": stage,
+        "job.arm": arm,
+        "job.lr": "" if lr is None else repr(lr),
+        "job.fold": "" if fold is None else str(fold),
+        "job.commit": commit,
+        "job.config": config,
+        "job.submitted_from": socket.gethostname(),
+    }
+
+
+def _parent(tracker: Tracker, experiment: str, name: str) -> RunInfo | None:
+    found = [r for r in tracker.search(experiment, "tags.role = 'parent'") if r.name == name]
+    return found[0] if found else None
+
+
+def _ensure_parent(tracker: Tracker, experiment: str, name: str, tags: dict[str, str]) -> str:
+    existing = _parent(tracker, experiment, name)
+    if existing is not None:
+        return existing.run_id
+    return tracker.create_run(experiment, name, tags={"role": "parent", **tags})
+
+
+def _same_lr(a: str, b: float) -> bool:
+    return bool(a) and math.isclose(float(a), b, rel_tol=1e-9)
+
+
+def _screen_results(tracker: Tracker, parent_id: str, arm: str) -> list:
+    from segstudy.stages import ScreenResult
+
+    children = tracker.children(parent_id)
+    busy = [c.name for c in children if c.status in ("SCHEDULED", "RUNNING")]
+    if busy:
+        raise JobError(f"the screen of {arm} still has queued or running jobs: {', '.join(busy)}")
+    return [
+        ScreenResult(float(c.tags["job.lr"]), float(c.tags["best_val_dice"]), c.run_id)
+        for c in children
+        if c.status == "FINISHED" and "best_val_dice" in c.tags
+    ]
+
+
+def submit(
+    tracker: Tracker,
+    *,
+    experiment: str,
+    stage: str,
+    repo: Path,
+    config: str = "configs/coco_person.cfg",
+    arm: str | None = None,
+    extend: str | None = None,
+    reason: str | None = None,
+) -> list[str]:
+    """Queue the jobs of ``stage`` (``SCHEDULED`` runs) and return the new run ids; see spec §9.3.
+
+    Refuses a dirty or unpushed tree. Never queues a job twice: stage-0 jobs are keyed by (stage, commit),
+    training and test jobs by (stage, arm, LR, fold), counting jobs that are queued, running or finished.
+    """
+    from segstudy.config import load_config
+    from segstudy.gitinfo import PROTOCOL_TAG, git_state, is_ancestor
+    from segstudy.stages import check_test_lock, cv_fold_runs, select_lr
+
+    if stage not in STAGES:
+        raise JobError(f"unknown stage {stage!r} (known: {', '.join(STAGES)})")
+    state = git_state(repo)
+    if state.dirty:
+        raise JobError(f"{repo} has uncommitted changes; commit (and push) them first: a job runs from a commit")
+    if not state.pushed:
+        raise JobError(f"HEAD {state.commit[:12]} is not pushed to origin; push it first: the PC fetches from there")
+    cfg = load_config(Path(repo) / config)
+    commit, created = state.commit, []
+
+    if stage in ("manifest", "prepare", "bench"):
+        if any(
+            r.status in ACTIVE and r.tags.get("job.commit") == commit
+            for r in tracker.search(experiment, f"tags.`job.stage` = '{stage}'")
+        ):
+            return []
+        name = {"manifest": "manifest/v1", "prepare": "prepare/v1", "bench": "bench"}[stage]
+        return [tracker.create_run(experiment, name, tags=_job_tags(stage, commit, config), scheduled=True)]
+
+    arms = [extend] if extend else [arm] if arm else list(ARMS)
+    for a in arms:
+        if a not in ARMS:
+            raise JobError(f"unknown arm {a!r} (known: {', '.join(ARMS)})")
+        if stage == "screen":
+            parent = _ensure_parent(tracker, experiment, f"screen/{a}", {"stage": "screen", "arm": a})
+            children = tracker.children(parent)
+            if extend:
+                if any(c.status in ("SCHEDULED", "RUNNING") for c in children):
+                    continue  # the grid or an extension is still queued or running: nothing new yet
+                selection = select_lr(
+                    _screen_results(tracker, parent, a), cfg["screen"]["lrs"], cfg["screen"]["max_extensions"]
+                )
+                if selection.owed_extension is None:
+                    raise JobError(f"the screen of {a} owes no extension ({selection.note})")
+                lrs = [selection.owed_extension]
+            else:
+                lrs = list(cfg["screen"]["lrs"])
+            for lr in lrs:
+                if any(c.status in ACTIVE and _same_lr(c.tags.get("job.lr", ""), lr) for c in children):
+                    continue
+                created.append(
+                    tracker.create_run(
+                        experiment,
+                        f"lr{lr:g}",
+                        parent_id=parent,
+                        tags=_job_tags("screen", commit, config, a, lr, 0),
+                        scheduled=True,
+                    )
+                )
+        elif stage == "cv":
+            screen = _parent(tracker, experiment, f"screen/{a}")
+            if screen is None:
+                raise JobError(f"no screen for {a} yet; submit screen first")
+            selection = select_lr(
+                _screen_results(tracker, screen.run_id, a), cfg["screen"]["lrs"], cfg["screen"]["max_extensions"]
+            )
+            if selection.lr is None:
+                raise JobError(f"{a}: {selection.note}; submit screen --extend {a} (an extension is owed) first")
+            fold0 = next(
+                c
+                for c in tracker.children(screen.run_id)
+                if c.status == "FINISHED" and _same_lr(c.tags["job.lr"], selection.lr)
+            )
+            tags = {
+                "stage": "cv",
+                "arm": a,
+                "lr_selected": repr(selection.lr),
+                "fold0_run_id": fold0.run_id,
+                "screen_run_ids": ",".join(c.run_id for c in tracker.children(screen.run_id)),
+                "selection_note": selection.note,
+            }
+            existing = _parent(tracker, experiment, f"cv/{a}")
+            if existing is not None and not _same_lr(existing.tags.get("lr_selected", ""), selection.lr):
+                raise JobError(f"cv/{a} was queued with lr {existing.tags.get('lr_selected')}, now {selection.lr:g}")
+            parent = existing.run_id if existing else _ensure_parent(tracker, experiment, f"cv/{a}", tags)
+            children = tracker.children(parent)
+            for k in range(1, cfg["data"]["n_folds"]):
+                if any(c.status in ACTIVE and c.tags.get("job.fold") == str(k) for c in children):
+                    continue
+                created.append(
+                    tracker.create_run(
+                        experiment,
+                        f"fold{k}",
+                        parent_id=parent,
+                        tags=_job_tags("cv", commit, config, a, selection.lr, k),
+                        scheduled=True,
+                    )
+                )
+        else:  # test
+            cv = _parent(tracker, experiment, f"cv/{a}")
+            if cv is None:
+                raise JobError(f"no CV for {a} yet; submit cv and let its {cfg['data']['n_folds']} folds finish")
+            earlier = [
+                r
+                for r in tracker.search(experiment, f"tags.cv_parent_id = '{cv.run_id}'")
+                if r.tags.get("job.stage") == "test"
+            ]
+            if any(r.status in ("SCHEDULED", "RUNNING") for r in earlier):
+                continue
+            check_test_lock(
+                finished_folds=cv_fold_runs(tracker, cv.run_id).keys(),
+                n_folds=cfg["data"]["n_folds"],
+                descends_from_protocol=is_ancestor(repo, PROTOCOL_TAG, commit),
+                dirty=state.dirty,
+                existing_tests=[r for r in earlier if r.status == "FINISHED"],
+                reason=reason,
+            )
+            tags = {**_job_tags("test", commit, config, a), "cv_parent_id": cv.run_id}
+            if reason:
+                tags["job.reason"] = reason
+            created.append(tracker.create_run(experiment, f"test/{a}", tags=tags, scheduled=True))
+    return created
+
+
+# ------------------------------------------------------------------------------------------- watching
+
+
+def status(tracker: Tracker, experiment: str, limit: int = 50) -> list[dict[str, str]]:
+    """The newest ``limit`` runs of the experiment, with what a person watching the queue needs."""
+    rows = []
+    for r in tracker.search(experiment, "", order_by=["attributes.start_time DESC"])[:limit]:
+        t = r.tags
+        rows.append(
+            {
+                "run_id": r.run_id,
+                "name": r.name,
+                "status": r.status,
+                "stage": t.get("job.stage") or t.get("stage", ""),
+                "arm": t.get("job.arm") or t.get("arm", ""),
+                "lr": t.get("job.lr", ""),
+                "fold": t.get("job.fold", ""),
+                "heartbeat": t.get("heartbeat", ""),
+                "error": t.get("error", ""),
+                "backup_error": t.get("backup_error", ""),
+            }
+        )
+    return rows
+
+
+def cancel(tracker: Tracker, run_id: str) -> None:
+    """A queued job is killed at once; a running one is asked to stop at its next step (it checkpoints)."""
+    run = tracker.get(run_id)
+    if run.status == "SCHEDULED":
+        tracker.set_status(run_id, "KILLED")
+    elif run.status == "RUNNING":
+        tracker.set_tags(run_id, {"cancel_requested": "true"})
+    else:
+        raise JobError(f"run {run_id} is {run.status}; only SCHEDULED or RUNNING jobs can be cancelled")
+
+
+def resume(tracker: Tracker, run_id: str) -> None:
+    """Put a ``KILLED`` or ``FAILED`` job back in the queue; a training job continues from its checkpoint."""
+    run = tracker.get(run_id)
+    if run.status not in ("KILLED", "FAILED"):
+        raise JobError(f"run {run_id} is {run.status}; only KILLED or FAILED jobs can be resumed")
+    tracker.set_tags(run_id, {"cancel_requested": "false"})
+    tracker.set_status(run_id, "SCHEDULED")

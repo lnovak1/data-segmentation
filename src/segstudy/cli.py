@@ -72,6 +72,55 @@ def _fetch_manifest(args: argparse.Namespace) -> None:
     print(f"audit page (contains COCO images; do not commit): {files['audit.html']}")
 
 
+def _experiment(repo: Path, config: str) -> str:
+    return load_config(repo / config)["study"]["experiment"]
+
+
+def _submit(args: argparse.Namespace) -> None:
+    from segstudy.queue import submit
+
+    tracker = _tracker()
+    repo = args.repo.resolve()
+    ids = submit(
+        tracker,
+        experiment=_experiment(repo, args.config),
+        stage=args.stage,
+        repo=repo,
+        config=args.config,
+        arm=args.arm,
+        extend=args.extend,
+        reason=args.reason,
+    )
+    print("\n".join(f"queued {i}" for i in ids) if ids else "nothing new to queue")
+
+
+def _status(args: argparse.Namespace) -> None:
+    from segstudy.queue import status
+
+    rows = status(_tracker(), _experiment(args.repo.resolve(), args.config), limit=args.limit)
+    for r in rows:
+        line = f"{r['status']:<9} {r['name']:<22} {r['run_id']}  heartbeat {r['heartbeat'] or '-'}"
+        if r["error"]:
+            line += f"  error: {r['error'][:80]}"
+        if r["backup_error"]:
+            line += f"  backup: {r['backup_error'][:60]}"
+        print(line)
+
+
+def _cancel(args: argparse.Namespace) -> None:
+    from segstudy.queue import cancel
+
+    cancel(_tracker(), args.run_id)
+    print(f"cancel requested for {args.run_id}")
+
+
+def _resume(args: argparse.Namespace) -> None:
+    from segstudy.queue import resume
+
+    resume(_tracker(), args.run_id)
+    print(f"{args.run_id} queued again")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="segstudy", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +139,28 @@ def build_parser() -> argparse.ArgumentParser:
     fm.add_argument("run_id")
     fm.add_argument("--out", type=Path, default=Path("manifests/coco_person_v1.json"))
     fm.set_defaults(func=_fetch_manifest)
+    sm = sub.add_parser("submit", help="queue the jobs of a stage on the training server")
+    sm.add_argument("stage", choices=("manifest", "prepare", "bench", "screen", "cv", "test"))
+    sm.add_argument("--arm", choices=("celo2", "adamw"))
+    sm.add_argument("--extend", choices=("celo2", "adamw"), help="screen only: queue the extension this arm owes")
+    sm.add_argument("--reason", help="test only: why a CV that was already evaluated is evaluated again")
+    sm.add_argument("--config", default="configs/coco_person.cfg")
+    sm.add_argument("--repo", type=Path, default=Path.cwd())
+    sm.set_defaults(func=_submit)
+
+    st = sub.add_parser("status", help="the newest jobs, with heartbeat and errors")
+    st.add_argument("--limit", type=int, default=30)
+    st.add_argument("--config", default="configs/coco_person.cfg")
+    st.add_argument("--repo", type=Path, default=Path.cwd())
+    st.set_defaults(func=_status)
+
+    for name, func, text in (
+        ("cancel", _cancel, "stop a job (a running one checkpoints first)"),
+        ("resume", _resume, "queue a KILLED or FAILED job again"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("run_id")
+        p.set_defaults(func=func)
     return parser
 
 
