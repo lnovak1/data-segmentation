@@ -109,13 +109,26 @@ andamento salva um checkpoint antes, e é retomado no próximo início.
 
 ## 7. No Mac
 
+Instale o Tailscale e entre no mesmo tailnet (`brew install --cask tailscale-app`, autorize a configuração de
+VPN e faça login pelo ícone na barra de menus). Ache o nome completo do PC no tailnet: é a máquina `linux`
+(o Ubuntu do WSL), não a `windows`.
+
 ```bash
-export SEGSTUDY_TRACKING_URI=http://<nome-do-pc-no-tailscale>:5000
+/Applications/Tailscale.app/Contents/MacOS/Tailscale status
+```
+
+Use o nome **completo**, terminado em `.ts.net` (o sufixo do seu tailnet aparece no painel do Tailscale, em
+DNS). O MLflow só aceita o nome do Ubuntu, endereços `100.x` e nomes `*.ts.net`: o nome curto do Tailscale
+pode ser diferente do nome do Ubuntu (por exemplo `lnovak-1`, quando `lnovak` já é de outra máquina), e então
+o MLflow responde `Invalid Host header`.
+
+```bash
+export SEGSTUDY_TRACKING_URI=http://<nome-do-pc>.<seu-tailnet>.ts.net:5000
 ```
 
 ```bash
 uv run segstudy status
 ```
 
-A interface do MLflow fica em `http://<nome-do-pc-no-tailscale>:5000`. Os comandos de cada etapa estão no
-`README.md` ("Reproduzir o artigo").
+A interface do MLflow fica no mesmo endereço. Os comandos de cada etapa estão no `README.md` ("Reproduzir o
+artigo").

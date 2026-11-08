@@ -57,11 +57,11 @@ commit. You submit jobs from the Mac and watch them in the MLflow UI. Setup: [`d
 
 ## Reproduce the article
 
-Point the CLI at the server, then run the stages in order. Each `submit` refuses uncommitted or unpushed code;
-`segstudy status` shows progress and errors.
+Point the CLI at the server by its full Tailscale name (`docs/setup_pc.md` §7), then run the stages in order.
+Each `submit` refuses uncommitted or unpushed code; `segstudy status` shows progress and errors.
 
 ```bash
-export SEGSTUDY_TRACKING_URI=http://<training-pc>:5000
+export SEGSTUDY_TRACKING_URI=http://<training-pc>.<tailnet>.ts.net:5000
 ```
 
 1. **Manifest and audit.** `uv run segstudy submit manifest`. When it finishes, review the audit page and
