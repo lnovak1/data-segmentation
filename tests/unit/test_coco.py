@@ -10,6 +10,7 @@ from segstudy.data.coco import (
     CocoIndex,
     download_images,
     fetch_annotations,
+    flickr_photo_id,
     load_rgb,
     person_fraction,
     person_label,
@@ -31,6 +32,18 @@ def test_index_reads_images_with_twelve_digit_ids(tiny, train_index):
     im = train_index.images[tiny.train_ids[0]]
     assert len(im.id) == 12 and im.split == "train2017" and im.file_name == f"{im.id}.jpg"
     assert im.coco_url.startswith("file://") and (im.width, im.height) == (80, 60)
+
+
+def test_flickr_photo_id_is_the_number_before_the_secret():
+    assert flickr_photo_id("http://farm4.staticflickr.com/3153/2970773875_164f0c0b83_z.jpg") == 2970773875
+    assert flickr_photo_id("") is None and flickr_photo_id(None) is None
+    assert flickr_photo_id("http://example.com/photo.jpg") is None
+
+
+def test_index_reads_each_image_flickr_id(tiny, train_index):
+    first = tiny.train_ids[0]
+    assert train_index.images[first].flickr_id == int(first) * 10**8
+    assert train_index.images[tiny.special_ids["no_annotations"]].flickr_id is None  # entry without flickr_url
 
 
 def test_only_person_annotations_are_kept(tiny, train_index):

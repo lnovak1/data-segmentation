@@ -34,6 +34,8 @@ class TinyCoco:
     near_duplicates: list[tuple[str, str]]
     special_ids: dict[str, str]
     split_of: dict[str, str] = field(default_factory=dict)
+    # (train id, val id) photos "uploaded together": Flickr ids 3 apart; every other image is 1e8 ids from the next
+    bursts: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def annotations_url(self) -> str:
@@ -112,7 +114,14 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
         else:
             im.save(path, quality=quality)
         docs[split]["images"].append(
-            {"id": num, "file_name": f"{image_id}.jpg", "coco_url": path.as_uri(), "height": h, "width": w}
+            {
+                "id": num,
+                "file_name": f"{image_id}.jpg",
+                "coco_url": path.as_uri(),
+                "flickr_url": f"http://farm1.staticflickr.com/1/{num * 10**8}_0123abcd_z.jpg",
+                "height": h,
+                "width": w,
+            }
         )
         for k in range(persons):
             x0, y0 = 4 + 10 * k, 6 + 5 * k
@@ -204,6 +213,11 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
     train_ids.append(no_ann)
     special["no_annotations"] = no_ann
 
+    bursts = list(zip(train_ids[:5], val_ids[:5], strict=True))
+    entry = {im["id"]: im for im in docs["val2017"]["images"]}
+    for t, v in bursts:
+        entry[int(v)]["flickr_url"] = f"http://farm1.staticflickr.com/1/{int(t) * 10**8 + 3}_0123abcd_z.jpg"
+
     ann_dir = dest / "build" / "annotations"
     ann_dir.mkdir(parents=True, exist_ok=True)
     for split in docs:
@@ -223,6 +237,7 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
         near_duplicates=[(train_ids[10], dup_train), (train_ids[11], dup_val)],
         special_ids=special,
         split_of=split_of,
+        bursts=bursts,
     )
 
 

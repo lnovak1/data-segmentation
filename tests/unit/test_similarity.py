@@ -6,7 +6,7 @@ import pytest
 from fixtures.tiny_coco import make_tiny_coco
 
 from segstudy.data.coco import load_rgb
-from segstudy.data.similarity import cosine_links, phash, phash_links
+from segstudy.data.similarity import cosine_links, flickr_links, phash, phash_links
 from segstudy.model import encoder_features, init_variables
 
 
@@ -67,6 +67,34 @@ def test_cosine_links_self_and_cross():
     g = f.copy()
     g[9] = f[4]
     assert sorted(map(tuple, cosine_links(g, None, 0.95, chunk=7).tolist())) == [(4, 9)]
+
+
+def test_flickr_links_need_close_ids_and_similar_features():
+    f = l2_normalise(np.random.default_rng(4).normal(size=(5, 64)).astype(np.float32))
+    f[1] = f[4] = f[0]
+    ids = np.array([100, 150, 10**7, 10**7 + 50, 10**9])
+    # 0-1: uploaded together and alike; 2-3: uploaded together, unlike; 0-4: alike, uploaded far apart
+    assert sorted(map(tuple, flickr_links(ids, f, None, None, max_gap=1000, min_cosine=0.85).tolist())) == [(0, 1)]
+
+
+def test_flickr_links_across_two_sets_skip_unknown_ids():
+    f = l2_normalise(np.ones((2, 8), np.float32))
+    got = flickr_links(np.array([100, -1]), f, np.array([120, 5000]), f, max_gap=1000, min_cosine=0.85)
+    assert sorted(map(tuple, got.tolist())) == [(0, 0)]  # -1: no Flickr id, never linked
+
+
+def test_flickr_links_equal_brute_force():
+    rng = np.random.default_rng(5)
+    ids = rng.integers(0, 50_000, 300)
+    f = l2_normalise(rng.normal(size=(300, 4)).astype(np.float32))  # 4-d: many pairs above any threshold
+    want = [
+        (i, j)
+        for i in range(300)
+        for j in range(i + 1, 300)
+        if abs(int(ids[i]) - int(ids[j])) <= 400 and float(f[i] @ f[j]) >= 0.5
+    ]
+    got = flickr_links(ids, f, None, None, max_gap=400, min_cosine=0.5)
+    assert got.dtype == np.int64 and sorted(map(tuple, got.tolist())) == want and len(want) > 10
 
 
 def test_encoder_features_shape_and_norm():

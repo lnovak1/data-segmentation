@@ -26,7 +26,8 @@ def _write_cfg(root, experiment, **sections):
     edits = {
         **TINY_EDITS,
         "study": {"experiment": experiment},
-        "data": {"image_size": "64", "pool_size": "48", "feature_min_cosine": "0.9999"},
+        # the random test encoder makes every pair alike: features link only exact copies, Flickr ids decide alone
+        "data": {"image_size": "64", "pool_size": "48", "feature_min_cosine": "0.9999", "flickr_min_cosine": "0.0"},
         **sections,
     }
     for section, values in edits.items():
@@ -90,6 +91,9 @@ def test_manifest_job_logs_manifest_and_audit(job_env, tmp_path):
     summary = json.loads(job_env.tracker.download(rid, "audit.json", tmp_path / "a").read_text())
     assert summary["violations"] == [] and set(summary["per_fold"]) == {"0", "1", "2", "3", "4"}
     assert "data:image/jpeg;base64," in job_env.tracker.download(rid, "audit.html", tmp_path / "h").read_text()
+    uploaded_with_test = {t for t, _ in job_env.tiny.bursts}  # Flickr ids 3 apart from a test photo
+    assert not uploaded_with_test & set(m.pool) and uploaded_with_test & set(m.dropped_test_duplicates)
+    assert m.params["flickr_max_id_gap"] == 2_000_000 and summary["flickr_links"]["dropped_pool_test"] >= 1
 
 
 def test_prepare_job_builds_cache_bound_to_manifest(job_env):

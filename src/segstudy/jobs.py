@@ -88,7 +88,8 @@ def _stage_manifest(cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths, 
     )
     write_manifest(work / "manifest.json", manifest)
     (work / "audit.json").write_text(json.dumps(summary, indent=1, default=float) + "\n")
-    index = {**{i: "train2017" for i in manifest.pool}, **{i: "val2017" for i in manifest.test}}
+    pool_side = [*manifest.pool, *manifest.dropped_test_duplicates]  # the page also shows dropped pool images
+    index = {**{i: "train2017" for i in pool_side}, **{i: "val2017" for i in manifest.test}}
     write_audit_page(work / "audit.html", pairs, lambda i: _thumbnail(paths.images_dir / index[i] / f"{i}.jpg"))
     for name in ("manifest.json", "audit.json", "audit.html"):
         tracker.log_artifact(job.run_id, work / name)

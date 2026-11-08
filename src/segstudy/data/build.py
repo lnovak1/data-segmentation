@@ -4,7 +4,8 @@
 2. Compute every ``train2017`` image's person-area fraction, bin it, and draw the seeded, stratified pool.
 3. Download the pool and all of ``val2017`` (the test set), hashing every file.
 4. Compute each image's perceptual hash and encoder features (images resized to 256×256 with area averaging).
-5. Drop pool images linked to a test image; link the remaining pool images and group them.
+5. Drop pool images linked to a test image; link the remaining pool images and group them. Links come from
+   the three rules of :mod:`segstudy.data.similarity`: pHash, features (D08), and Flickr upload order (D35).
 6. Cut the grouped, stratified folds; assemble, validate (with the links) and audit the manifest.
 
 The encoder is the training config's: the ImageNet ResNet18 in the study (``model.pretrained = true``); tests
@@ -33,7 +34,7 @@ from segstudy.data.manifest import (
     sample_pool,
     validate_manifest,
 )
-from segstudy.data.similarity import cosine_links, phash, phash_links
+from segstudy.data.similarity import cosine_links, flickr_links, phash, phash_links
 from segstudy.model import encoder_features
 
 FEATURE_SIDE = 256
@@ -87,18 +88,26 @@ def build_coco_manifest(
     index_of = {**{i: train for i in candidates}, **{i: val for i in test}}
     shas = download_images([index_of[i].images[i] for i in [*candidates, *test]], paths.images_dir)
     hashes, feats = _signals([*candidates, *test], index_of, paths, encoder_variables)
+    flickr = {i: index_of[i].images[i].flickr_id for i in [*candidates, *test]}
+    uploaded_together = {"max_gap": d["flickr_max_id_gap"], "min_cosine": d["flickr_min_cosine"]}
 
-    def stack(ids: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
-        return (np.array([hashes[i] for i in ids], np.uint64), np.stack([feats[i] for i in ids]))
+    def stack(ids: Sequence[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return (
+            np.array([hashes[i] for i in ids], np.uint64),
+            np.stack([feats[i] for i in ids]),
+            np.array([-1 if flickr[i] is None else flickr[i] for i in ids], np.int64),
+        )
 
-    (hp, fp), (ht, ft) = stack(candidates), stack(test)
+    (hp, fp, up), (ht, ft, ut) = stack(candidates), stack(test)
     pool_test = _id_pairs(phash_links(hp, ht, d["phash_max_distance"]), candidates, test)
     pool_test += _id_pairs(cosine_links(fp, ft, d["feature_min_cosine"]), candidates, test)
+    pool_test += _id_pairs(flickr_links(up, fp, ut, ft, **uploaded_together), candidates, test)
     dropped = {p: t for p, t in sorted(pool_test)}
     pool = [i for i in candidates if i not in dropped]
-    (hp, fp) = stack(pool)
+    (hp, fp, up) = stack(pool)
     links = _id_pairs(phash_links(hp, None, d["phash_max_distance"]), pool, pool)
     links += _id_pairs(cosine_links(fp, None, d["feature_min_cosine"]), pool, pool)
+    links += _id_pairs(flickr_links(up, fp, None, None, **uploaded_together), pool, pool)
     groups = groups_from_links(pool, links)
     folds = make_folds(pool, bins, groups, d["n_folds"], d["pool_seed"])
     members: dict[str, list[str]] = {}
@@ -121,7 +130,18 @@ def build_coco_manifest(
         version=1,
         created=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         git_commit=git_commit,
-        params={k: d[k] for k in ("pool_size", "pool_seed", "n_folds", "phash_max_distance", "feature_min_cosine")}
+        params={
+            k: d[k]
+            for k in (
+                "pool_size",
+                "pool_seed",
+                "n_folds",
+                "phash_max_distance",
+                "feature_min_cosine",
+                "flickr_max_id_gap",
+                "flickr_min_cosine",
+            )
+        }
         | {"median_person_fraction": m, "feature_side": FEATURE_SIDE, "encoder_pretrained": cfg["model"]["pretrained"]},
         annotations_sha256=annotations_sha,
         test=tuple(test),
@@ -134,6 +154,13 @@ def build_coco_manifest(
     )
     validate_manifest(manifest, [*links, *[(p, t) for p, t in pool_test if p in set(pool)]])
     summary, pairs = audit(
-        manifest, hashes, feats, phash_max_distance=d["phash_max_distance"], feature_min_cosine=d["feature_min_cosine"]
+        manifest,
+        hashes,
+        feats,
+        phash_max_distance=d["phash_max_distance"],
+        feature_min_cosine=d["feature_min_cosine"],
+        flickr=flickr,
+        flickr_max_id_gap=d["flickr_max_id_gap"],
+        flickr_min_cosine=d["flickr_min_cosine"],
     )
     return manifest, summary, pairs

@@ -109,7 +109,7 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
 ## D08 · Near-duplicates grouped, never split across folds
 
 - **Date / decided by:** 2026-11-07 · Leonardo Novak, with Claude
-- **Status:** accepted
+- **Status:** accepted (refined by D35: a third link rule, photos uploaded together)
 - **Decision:** Two images are linked if their perceptual hashes differ in at most 8 bits or their encoder
   features have cosine ≥ 0.95. Connected components of the links are groups, and a group stays in one fold.
   Pool images linked to a test image are dropped from the pool. The thresholds are finalised from the leakage
@@ -392,3 +392,31 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
   `tests/integration/test_queue.py::test_cv_refuses_a_killed_or_failed_screen_job`.
 - **Article:** Methods — "A learning rate whose training diverged counted as tried with the worst score; the
   cross-validation started only once every screened learning rate had a final outcome."
+
+## D35 · Photos uploaded together are linked too (refines D08)
+
+- **Date / decided by:** 2026-11-08 · Leonardo Novak, with Claude
+- **Status:** accepted (refines D08)
+- **Decision:** besides D08's pHash and feature rules, two images are linked if their Flickr photo ids (from
+  COCO's `flickr_url`) differ by at most 2,000,000 *and* their encoder features have cosine ≥ 0.85
+  (`data.flickr_max_id_gap`, `data.flickr_min_cosine`). Links group pool images and drop pool images linked to
+  a test image, as in D08. pHash ≤ 8 bits and cosine ≥ 0.95 stay as they were.
+- **Why:** the first manifest's audit (run `6f82c760`) passed D08's thresholds, but its page showed about 23
+  same-shoot pairs (burst shots, the same people a moment later) split across folds and between pool and test,
+  at cosine 0.921–0.949, while look-alikes from different scenes reached 0.93. No cosine cut-off separates them.
+  Flickr numbers photos in upload order, so one person's photos of one event have nearby ids: 22 of the 23
+  same-shoot pairs were at most 1.12 million ids apart, and 38 of 41 look-alikes were at least 92 million
+  apart (the other 3, at 33 thousand to 1.86 million, are photos of the same event). The id alone is not
+  enough: 6% of test photos have an unrelated pool photo within 10,000 ids. So the rule needs both: close ids
+  and features above the typical nearest neighbour (median 0.837).
+- **Alternatives rejected:** cosine ≥ 0.92 (still misses same-shoot pairs below it, and chains look-alikes such
+  as ski slopes into large groups); keeping D08 alone and reporting the leak as a limitation (avoidable leakage
+  into test); the Flickr id alone (links thousands of unrelated photos); a stronger image-retrieval model
+  (another model to pin, and still a similarity cut-off).
+- **Evidence:** `docs/findings/2026-11-08-leakage-audit.md` (the labelled pairs, the id gaps, the rebuilt
+  manifest's audit); `tests/unit/test_similarity.py::test_flickr_links_need_close_ids_and_similar_features`,
+  `tests/unit/test_audit.py::test_audit_flags_a_pool_image_uploaded_with_a_test_image`,
+  `tests/integration/test_jobs.py::test_manifest_job_logs_manifest_and_audit`.
+- **Article:** Methods (leakage control, with D08) — "Because COCO images are Flickr photos, images uploaded
+  close together (Flickr ids within 2 million) and visually similar (cosine ≥ 0.85) were also grouped, which
+  keeps burst shots of one scene in one fold."

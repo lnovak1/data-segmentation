@@ -16,6 +16,7 @@ def test_shipped_config_matches_spec(cfg):
     assert cfg["screen"]["lrs"] == [1e-5, 3e-5, 1e-4, 3e-4, 1e-3] and cfg["screen"]["max_extensions"] == 2
     assert cfg["data"]["pool_seed"] == 20261107 and cfg["data"]["pool_size"] == 20000 and cfg["data"]["n_folds"] == 5
     assert cfg["data"]["phash_max_distance"] == 8 and cfg["data"]["feature_min_cosine"] == 0.95
+    assert cfg["data"]["flickr_max_id_gap"] == 2_000_000 and cfg["data"]["flickr_min_cosine"] == 0.85
     assert cfg["study"]["manifest"] == REPO / "manifests" / "coco_person_v1.json"
     assert cfg["optim.celo2"]["weight_decay"] == cfg["optim.adamw"]["weight_decay"] == 0.1
     assert cfg["model"]["encoder_sha256"] == "b1d1d36f298c29c07afa9d5be76d888b01d174824177026613bbd64a26612d19"

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 import urllib.request
@@ -47,9 +48,21 @@ class CocoError(Exception):
     """A COCO file is missing, unreadable or not the one the manifest pinned."""
 
 
+_FLICKR_PHOTO = re.compile(r"/(\d+)_[0-9a-f]+(?:_[a-z])?\.jpg$")
+
+
+def flickr_photo_id(url: str | None) -> int | None:
+    """The Flickr photo id in a static-farm URL (``…/<server>/<photo id>_<secret>_z.jpg``), or ``None``.
+
+    Flickr numbers photos in upload order, so the id is the photo's place in the upload stream (D35)."""
+    m = _FLICKR_PHOTO.search(url or "")
+    return int(m.group(1)) if m else None
+
+
 @dataclass(frozen=True)
 class CocoImage:
-    """One image entry; ``id`` is COCO's integer id as 12 zero-padded digits (its file name stem)."""
+    """One image entry; ``id`` is COCO's integer id as 12 zero-padded digits (its file name stem);
+    ``flickr_id`` is its Flickr photo id (``None`` if the entry has no ``flickr_url``)."""
 
     id: str
     file_name: str
@@ -57,6 +70,7 @@ class CocoImage:
     height: int
     width: int
     split: str
+    flickr_id: int | None = None
 
 
 class CocoIndex:
@@ -72,7 +86,13 @@ class CocoIndex:
         doc = json.loads(Path(path).read_text())
         images = {
             f"{im['id']:012d}": CocoImage(
-                f"{im['id']:012d}", im["file_name"], im["coco_url"], im["height"], im["width"], split
+                f"{im['id']:012d}",
+                im["file_name"],
+                im["coco_url"],
+                im["height"],
+                im["width"],
+                split,
+                flickr_photo_id(im.get("flickr_url")),
             )
             for im in doc["images"]
         }

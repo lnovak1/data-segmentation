@@ -72,15 +72,51 @@ def test_audit_flags_a_pool_image_copying_test(manifest_with_feats):
     )
 
 
+def _flickr_far_apart(m):
+    return {i: 10**8 * k for k, i in enumerate([*m.pool, *m.test])}
+
+
+def _alike(f_to: np.ndarray, f_from: np.ndarray) -> np.ndarray:
+    """A unit vector at cosine ~0.89 from ``f_to`` (random 64-d rows are nearly orthogonal): alike, below 0.95."""
+    return _unit((f_to + 0.5 * f_from)[None])[0]
+
+
+def test_audit_flags_a_pool_image_uploaded_with_a_test_image(manifest_with_feats):
+    m, phashes, feats = manifest_with_feats
+    p, t = m.pool[5], m.test[2]
+    flickr = {**_flickr_far_apart(m), p: _flickr_far_apart(m)[t] + 3}
+    summary, _ = audit(m, phashes, {**feats, p: _alike(feats[t], feats[p])}, top=3, flickr=flickr)
+    assert summary["thresholds"]["flickr_max_id_gap"] == 2_000_000
+    assert any({v["a"], v["b"]} == {p, t} and v["relation"] == "pool/test" for v in summary["violations"])
+
+
+def test_pairs_carry_the_flickr_gap_and_the_flickr_links_are_listed(manifest_with_feats):
+    m, phashes, feats = manifest_with_feats
+    a, b = m.groups[m.pool[0]]  # one group, so one fold: a Flickr link here is not a violation
+    flickr = {**_flickr_far_apart(m), b: _flickr_far_apart(m)[a] + 7}
+    summary, pairs = audit(m, phashes, {**feats, b: _alike(feats[a], feats[b])}, top=3, flickr=flickr)
+    assert summary["violations"] == []
+    assert all(p.flickr_gap == abs(flickr[p.a] - flickr[p.b]) for p in pairs)
+    linked = [p for p in pairs if p.relation == "flickr link: pool"]
+    assert [(p.a, p.b, p.flickr_gap) for p in linked] == [(a, b, 7)]
+
+
 def test_audit_page_is_self_contained(tmp_path, manifest_with_feats):
     _, pairs = audit(*manifest_with_feats, top=2)
     jpeg = bytes.fromhex("ffd8ffe000104a464946")  # any bytes: the page only embeds them
     write_audit_page(tmp_path / "a.html", pairs, thumbnail=lambda image_id: jpeg)
     html = (tmp_path / "a.html").read_text()
     assert html.count("data:image/jpeg;base64,") == 2 * len(pairs) and "http" not in html
-    assert all(p.a in html and p.b in html for p in pairs)
+    assert all(p.a in html and p.b in html for p in pairs) and "Flickr id gap" in html
 
 
 def test_pair_is_a_plain_record():
     p = Pair("x", "y", "pool/test", 3, 0.5)
-    assert dataclasses.asdict(p) == {"a": "x", "b": "y", "relation": "pool/test", "hamming": 3, "cosine": 0.5}
+    assert dataclasses.asdict(p) == {
+        "a": "x",
+        "b": "y",
+        "relation": "pool/test",
+        "hamming": 3,
+        "cosine": 0.5,
+        "flickr_gap": None,
+    }

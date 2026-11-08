@@ -37,6 +37,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "n_folds": int,
         "phash_max_distance": int,
         "feature_min_cosine": float,
+        "flickr_max_id_gap": int,
+        "flickr_min_cosine": float,
     },
     "model": {"encoder_repo": str, "encoder_revision": str, "encoder_sha256": "optional_str", "pretrained": bool},
     "train": {
@@ -62,6 +64,8 @@ NOT_IDENTITY = {
     "data.n_folds",
     "data.phash_max_distance",
     "data.feature_min_cosine",
+    "data.flickr_max_id_gap",
+    "data.flickr_min_cosine",
 }
 
 

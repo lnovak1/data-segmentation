@@ -24,7 +24,7 @@ a change is a new version.
 |---|---|---|---|
 | 1 | The same image in two sets | `data.manifest.validate_manifest` (via `load_manifest`) | `tests/unit/test_manifest.py::test_validate_refuses` (overlap, partition, two folds) |
 | 2 | Near-copies across sets | `data.similarity.phash_links`, `data.manifest.groups_from_links`, `validate_manifest` | `tests/unit/test_similarity.py`, `test_validate_refuses[group_spans_folds, link_across_folds, link_pool_test]` |
-| 3 | Same scene, different shot | `data.similarity.cosine_links`; `data.audit.audit` | `tests/unit/test_audit.py::test_audit_flags_a_planted_cross_fold_duplicate` |
+| 3 | Same scene, different shot | `data.similarity.cosine_links`, `data.similarity.flickr_links` (uploaded together, D35); `data.audit.audit` | `tests/unit/test_audit.py::test_audit_flags_a_planted_cross_fold_duplicate`, `test_audit_flags_a_pool_image_uploaded_with_a_test_image`; `tests/unit/test_similarity.py::test_flickr_links_*` |
 | 4 | Statistics fitted on the data | nothing is fitted: `model.normalize_u8` uses ImageNet constants; loss weights and threshold are fixed in the config | `tests/unit/test_loader.py::test_encode_uses_imagenet_constants` |
 | 5 | BatchNorm statistics moved by evaluation | `train.make_eval_step` (inference mode, nothing written back) | `tests/integration/test_train.py::test_evaluation_leaves_params_and_batch_stats_identical` |
 | 6 | A validation image served during training | `data.loader.TrainLoader` (built from train ids only); `train.assert_disjoint` | `tests/unit/test_loader.py::test_train_loader_yields_only_train_ids_over_full_epoch`; `test_assert_disjoint_names_shared_ids` |
@@ -41,8 +41,9 @@ the headline numbers come from test (D10).
 
 **Leakage audit.** Before the freeze, the manifest job reports, for every fold, how close each validation image
 comes to any train image of its run, and for test against the pool, and shows the closest pairs on a page for
-a person to confirm that none is the same scene. No pair may reach a threshold (D08). The thresholds, counts and
-the MLflow run id are recorded in `docs/findings/`.
+a person to confirm that none is the same scene, with the weakest links of the uploaded-together rule. No pair
+may reach a threshold or be uploaded together (D08, D35). The thresholds, counts and the MLflow run id are
+recorded in `docs/findings/`.
 
 **Not checkable:** the ImageNet-pretrained encoder may have seen Flickr photos that are also in COCO (D16).
 
