@@ -19,7 +19,7 @@ $logDir = Join-Path $env:LOCALAPPDATA 'segstudy'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $logFile = Join-Path $logDir 'server.log'
 
-function Write-Log([string]$Message) {
+function Write-ServerLog([string]$Message) {
     $line = '{0} {1}' -f (Get-Date).ToUniversalTime().ToString('u'), $Message
     Add-Content -Path $logFile -Value $line
     Write-Host $line
@@ -33,7 +33,7 @@ $esContinuous = [uint32]2147483648  # ES_CONTINUOUS
 $esSystemRequired = [uint32]1        # ES_SYSTEM_REQUIRED
 [void][Segstudy.Power]::SetThreadExecutionState($esContinuous -bor $esSystemRequired)
 
-Write-Log "starting the WSL side ($Distro)"
+Write-ServerLog "starting the WSL side ($Distro)"
 $wslArgs = @('-d', $Distro, '--', 'bash', '-lc', '~/segstudy/repo/server/wsl/start.sh')
 $server = Start-Process -FilePath 'wsl.exe' -ArgumentList $wslArgs -WindowStyle Hidden -PassThru
 try {
@@ -54,9 +54,9 @@ try {
         foreach ($line in $jobs) { Write-Host $line }
         Start-Sleep -Seconds 15
     }
-    Write-Log 'the WSL side exited'
+    Write-ServerLog 'the WSL side exited'
 } finally {
-    Write-Log 'stopping'
+    Write-ServerLog 'stopping'
     & (Join-Path $PSScriptRoot 'stop_server.bat')
     [void][Segstudy.Power]::SetThreadExecutionState($esContinuous)
 }
