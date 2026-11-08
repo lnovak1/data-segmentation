@@ -90,3 +90,7 @@ files = ["src/segstudy"]
 check_untyped_defs = true
 ignore_missing_imports = true
 warn_unused_ignores = true
+
+[tool.coverage.run]
+source = ["segstudy"]
+omit = ["*/segstudy/cli.py"]  # thin argparse wrappers; every command's function is tested directly
