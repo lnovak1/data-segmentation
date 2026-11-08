@@ -10,6 +10,8 @@ for the whole process, so the bench stage measures each arm in its own process.
 
 from __future__ import annotations
 
+import argparse
+import json
 import time
 from pathlib import Path
 
@@ -70,3 +72,30 @@ def bench(
         "device": str(device),
         "n_steps": n_steps,
     }
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Measure one arm in this process and print the result as JSON (the bench stage runs one process per arm)."""
+    p = argparse.ArgumentParser(description="time one optimizer arm's update step")
+    p.add_argument("--arm", required=True)
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--theta-file", default="")
+    p.add_argument("--theta-sha256", default="")
+    p.add_argument("--n-warmup", type=int, default=20)
+    p.add_argument("--n-steps", type=int, default=200)
+    p.add_argument("--size", type=int, default=512)
+    a = p.parse_args(argv)
+    result = bench(
+        a.arm,
+        a.lr,
+        theta_file=Path(a.theta_file) if a.theta_file else None,
+        theta_sha256=a.theta_sha256 or None,
+        n_warmup=a.n_warmup,
+        n_steps=a.n_steps,
+        input_hw=(a.size, a.size),
+    )
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

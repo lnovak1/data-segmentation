@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from segstudy.optim import ARMS
-from segstudy.tracking import RunInfo
+from segstudy.tracking import RunInfo, Tracker
 
 STAGES = ("manifest", "prepare", "bench", "screen", "cv", "test")
 TRAINING_STAGES = ("screen", "cv")
@@ -57,3 +57,17 @@ class Job:
             if fold is None or fold < 0:
                 raise JobError(f"run {run.run_id}: stage {stage} needs a job.fold ≥ 0")
         return cls(run.run_id, stage, arm, lr, fold, t["job.commit"], t["job.config"])
+
+
+def refresh_parent(tracker: Tracker, parent_id: str) -> None:
+    """Recompute a parent run's status from its children: any ``FAILED`` → ``FAILED``; all ``FINISHED`` →
+    ``FINISHED``; otherwise (still queued, running or resumable) → ``RUNNING``."""
+    statuses = [c.status for c in tracker.children(parent_id)]
+    if "FAILED" in statuses:
+        status = "FAILED"
+    elif statuses and all(s == "FINISHED" for s in statuses):
+        status = "FINISHED"
+    else:
+        status = "RUNNING"
+    if tracker.get(parent_id).status != status:
+        tracker.set_status(parent_id, status)

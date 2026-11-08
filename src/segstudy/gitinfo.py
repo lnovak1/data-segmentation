@@ -45,3 +45,9 @@ def is_ancestor(repo: Path, ancestor: str, commit: str) -> bool:
     if _git(Path(repo), "rev-parse", "--verify", "-q", f"{ancestor}^{{commit}}", check=False).returncode:
         return False
     return _git(Path(repo), "merge-base", "--is-ancestor", ancestor, commit, check=False).returncode == 0
+
+
+def is_dirty(repo: Path) -> bool:
+    """Whether ``repo`` has uncommitted changes or untracked files (no fetch); ``True`` if it is not a git repo."""
+    out = _git(Path(repo), "status", "--porcelain", check=False)
+    return out.returncode != 0 or bool(out.stdout.strip())
