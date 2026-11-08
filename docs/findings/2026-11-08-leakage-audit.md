@@ -95,6 +95,38 @@ giraffe, cats, bears, pizza table, cabin rooms. About five are different scenes,
 dropped pool image stayed (a burst of three with one photo in test). D36 drops every pool image connected to a
 test image through any chain of links.
 
-## 4. Third manifest, with chain drops
+## 4. Third manifest, with chain drops: the frozen manifest
 
-To be added after the rebuild and its visual check.
+| | |
+|---|---|
+| MLflow run | `0c764e735e9d4fc383c6b2f70384cf22`, code `a53a28f`, finished 19:14 UTC (about 22 min) |
+| Manifest | `manifests/coco_person_v1.json`, SHA-256 `662d5ce837c83525e14ea68ff7452dcad70a2a57a011946112fadadbb524bf1b` |
+| Rules | pHash ≤ 8 bits, or cosine ≥ 0.95 (D08), or Flickr ids ≤ 2,000,000 apart with cosine ≥ 0.85 (D35); drops follow chains (D36) |
+| Test | 5,000 images (all of val2017): 2,307 with no person, 1,370 small, 1,323 large |
+| Pool images dropped, connected to a test image | 141 of the 20,000 drawn, 9 of them only through a chain |
+| Pool used | 19,859 in 5 folds of 3,971 to 3,973, each about 1,820 none, 1,076 small, 1,076 large |
+| Groups | 256: 240 pairs, 15 of three, 1 of four; the Flickr rule linked 274 pool pairs and 127 pool/test pairs |
+| Violations | none |
+
+| | n | cosine 99th pct. | cosine max | pHash min |
+|---|---|---|---|---|
+| Folds 0–4 (val vs. train) | 3,971–3,973 each | 0.915–0.917 | 0.945–0.9494 | 10 |
+| Test vs. pool | 5,000 | 0.919 | 0.9416 | 10 |
+
+**Visual check.** The pool/test pairs on the page are those of §3. Six train/validation pairs are new, because the
+folds moved with the smaller pool: skiers, elephants, zebras, and one city bus route ("41 Crosstown")
+photographed 832 million ids apart; none is the same shoot. Claude went through every pair on the page; Leonardo
+Novak reviewed the page and approved the freeze on 2026-11-08.
+
+**Known residual leakage, reported as a limitation.**
+
+- Same-shoot photos uploaded far apart in time: one is visible on the page, the man in a kilt (pool
+  `000000351991`, test `000000042102`, cosine 0.9295).
+- The same object or place photographed by different people or on different days: a locomotive, a clock tower,
+  a triple-decker bus, a bus route, a trackside spot, a zoo enclosure.
+- Same-shoot pairs uploaded together but with cosine below 0.85, which D35 does not link (its weakest links at
+  0.85 were still mostly the same shoot).
+
+How many there are is not known: among the 100 closest pairs on the page, one is clearly the same shoot, against
+about 23 on the first manifest's page. They are in the data both optimizers see, so they can raise both arms'
+scores, but they favour neither arm in the paired comparison the study reports.
