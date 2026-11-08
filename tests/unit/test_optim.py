@@ -18,8 +18,25 @@ def tiny_params():
 
 
 @pytest.fixture(scope="module")
-def tiny_grads(tiny_params):
-    return jax.tree.map(lambda p: jnp.full_like(p, 0.01), tiny_params)
+def small_params():
+    """The model tree's kinds of leaves (conv kernels, BatchNorm scale/bias, the 1-unit head), small. Celo2 runs its
+    MLP over every element, so an update on the full 14M-parameter tree needs gigabytes; the mechanics do not."""
+    keys = jax.random.split(jax.random.key(0), 4)
+    return {
+        "encoder": {
+            "conv1": {"kernel": 0.05 * jax.random.normal(keys[0], (3, 3, 3, 8))},
+            "bn1": {"scale": jnp.ones((8,)), "bias": jnp.zeros((8,))},
+        },
+        "decoder": {"conv": {"kernel": 0.05 * jax.random.normal(keys[1], (3, 3, 8, 8))}},
+        "segmentation_head": {
+            "conv": {"kernel": 0.05 * jax.random.normal(keys[2], (3, 3, 8, 1)), "bias": jnp.zeros((1,))}
+        },
+    }
+
+
+@pytest.fixture(scope="module")
+def small_grads(small_params):
+    return jax.tree.map(lambda p: jnp.full_like(p, 0.01), small_params)
 
 
 def test_routing(tiny_params):
@@ -35,9 +52,9 @@ def test_schedule_shape():
     assert float(s(25)) == pytest.approx(0.5e-4, rel=1e-6) and float(s(500)) < 1e-4
 
 
-def test_state_nbytes_is_larger_for_celo2(cfg, tiny_params):
-    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(tiny_params)) for arm in ("celo2", "adamw")}
-    param_bytes = sum(p.nbytes for p in jax.tree.leaves(tiny_params))
+def test_state_nbytes_is_larger_for_celo2(cfg, small_params):
+    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(small_params)) for arm in ("celo2", "adamw")}
+    param_bytes = sum(p.nbytes for p in jax.tree.leaves(small_params))
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
 
 
@@ -48,20 +65,20 @@ def test_theta_hash_refusal(tmp_path):
 
 
 @pytest.mark.parametrize("arm", ["celo2", "adamw"])
-def test_three_steps_change_params_and_stay_finite(arm, cfg, tiny_params, tiny_grads):
+def test_three_steps_change_params_and_stay_finite(arm, cfg, small_params, small_grads):
     tx, prov = optimizer_for(cfg, arm, 1e-3, 10)
-    params, state = tiny_params, tx.init(tiny_params)
+    params, state = small_params, tx.init(small_params)
     for _ in range(3):
-        updates, state = tx.update(tiny_grads, state, params)
+        updates, state = tx.update(small_grads, state, params)
         params = optax.apply_updates(params, updates)
-    changed = jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.any(a != b)), params, tiny_params))
+    changed = jax.tree.leaves(jax.tree.map(lambda a, b: bool(jnp.any(a != b)), params, small_params))
     assert any(changed) and all(bool(jnp.all(jnp.isfinite(p))) for p in jax.tree.leaves(params))
     assert prov["arm"] == arm and prov["lr"] == 1e-3
 
 
 @pytest.mark.parametrize("arm", ["celo2", "adamw"])
-def test_weight_decay_reaches_1d_params_in_both_arms(arm, cfg, tiny_params):
-    params = jax.tree.map(lambda p: p, tiny_params)
+def test_weight_decay_reaches_1d_params_in_both_arms(arm, cfg, small_params):
+    params = jax.tree.map(lambda p: p, small_params)
     params["segmentation_head"]["conv"]["bias"] = jnp.ones((1,))
     zeros = jax.tree.map(jnp.zeros_like, params)
     tx, _ = optimizer_for(cfg, arm, 1e-2, 100)  # 5 warm-up steps

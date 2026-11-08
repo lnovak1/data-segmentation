@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 
 from segstudy.model import init_variables
@@ -33,9 +34,15 @@ def bench(
     n_warmup: int = 20,
     n_steps: int = 200,
     input_hw: tuple[int, int] = (512, 512),
+    params: dict | None = None,
 ) -> dict:
-    """Mean and standard deviation (ms) of one jitted ``tx.update`` for ``arm``, plus its memory figures."""
-    params = init_variables(jax.random.key(0), input_hw)["params"]
+    """Mean and standard deviation (ms) of one jitted ``tx.update`` for ``arm``, plus its memory figures.
+
+    ``params`` is the tree to time on; the default is the real ResNet18-UNet (what the study reports). Tests pass
+    a small tree: Celo2's per-element MLP needs gigabytes on the full tree.
+    """
+    if params is None:
+        params = init_variables(jax.random.key(0), input_hw)["params"]
     tx, _ = build_optimizer(
         arm,
         lr=lr,
@@ -74,6 +81,11 @@ def bench(
     }
 
 
+def small_tree() -> dict:
+    """A tree with the model's kinds of leaves (a conv kernel, BatchNorm scale and shift) for quick checks."""
+    return {"conv": {"kernel": jnp.full((3, 3, 4, 8), 0.01)}, "bn": {"scale": jnp.ones((8,)), "bias": jnp.zeros((8,))}}
+
+
 def main(argv: list[str] | None = None) -> None:
     """Measure one arm in this process and print the result as JSON (the bench stage runs one process per arm)."""
     p = argparse.ArgumentParser(description="time one optimizer arm's update step")
@@ -84,6 +96,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--n-warmup", type=int, default=20)
     p.add_argument("--n-steps", type=int, default=200)
     p.add_argument("--size", type=int, default=512)
+    p.add_argument(
+        "--tree",
+        choices=("model", "small"),
+        default="model",
+        help="model: the real ResNet18-UNet (the study); small: a few-kB tree for quick checks and tests",
+    )
     a = p.parse_args(argv)
     result = bench(
         a.arm,
@@ -93,6 +111,7 @@ def main(argv: list[str] | None = None) -> None:
         n_warmup=a.n_warmup,
         n_steps=a.n_steps,
         input_hw=(a.size, a.size),
+        params=small_tree() if a.tree == "small" else None,
     )
     print(json.dumps(result))
 

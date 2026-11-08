@@ -118,7 +118,9 @@ def _stage_prepare(cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths) -
     tracker.set_tags(job.run_id, {"manifest_sha256": sha, "cache_dir": str(out)})
 
 
-def _stage_bench(cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths, steps: tuple[int, int]) -> None:
+def _stage_bench(
+    cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths, steps: tuple[int, int], tree: str = "model"
+) -> None:
     rows, tags = [], {}
     for arm in ARMS:
         cmd = [
@@ -131,6 +133,8 @@ def _stage_bench(cfg: dict, job: Job, tracker: Tracker, paths: MachinePaths, ste
             str(steps[0]),
             "--n-steps",
             str(steps[1]),
+            "--tree",
+            tree,
             "--size",
             str(cfg["data"]["image_size"]),
         ]
@@ -205,6 +209,7 @@ def run_job(
     device: str = "gpu",
     heartbeat_seconds: float = 60.0,
     bench_steps: tuple[int, int] = (20, 200),
+    bench_tree: str = "model",
 ) -> str:
     """Run the queued job ``run_id`` and return its final status (see the module docstring)."""
     info = tracker.get(run_id)
@@ -260,7 +265,7 @@ def run_job(
         elif job.stage == "prepare":
             _stage_prepare(cfg, job, tracker, paths)
         elif job.stage == "bench":
-            _stage_bench(cfg, job, tracker, paths, bench_steps)
+            _stage_bench(cfg, job, tracker, paths, bench_steps, bench_tree)
         elif job.stage in ("screen", "cv"):
             _stage_train(cfg, job, tracker, paths, device, stop)
         else:
