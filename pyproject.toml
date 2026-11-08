@@ -36,13 +36,14 @@ segstudy = "segstudy.cli:main"
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "ruff", "mypy", "pre-commit"]
 # Only tools/export_smp_reference.py: the PyTorch reference the Flax model is checked against.
-parity = ["torch", "segmentation-models-pytorch==0.6.0"]
+parity = ["torch", "torchvision", "segmentation-models-pytorch==0.6.0"]
 
 [tool.uv]
 default-groups = ["dev"]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
