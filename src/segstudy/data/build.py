@@ -4,8 +4,9 @@
 2. Compute every ``train2017`` image's person-area fraction, bin it, and draw the seeded, stratified pool.
 3. Download the pool and all of ``val2017`` (the test set), hashing every file.
 4. Compute each image's perceptual hash and encoder features (images resized to 256×256 with area averaging).
-5. Drop pool images linked to a test image; link the remaining pool images and group them. Links come from
-   the three rules of :mod:`segstudy.data.similarity`: pHash, features (D08), and Flickr upload order (D35).
+5. Link pool and test images by the three rules of :mod:`segstudy.data.similarity`: pHash, features (D08) and
+   Flickr upload order (D35). Drop every pool image connected to a test image, directly or through other pool
+   images (D36); the links among the remaining pool images make the groups.
 6. Cut the grouped, stratified folds; assemble, validate (with the links) and audit the manifest.
 
 The encoder is the training config's: the ImageNet ResNet18 in the study (``model.pretrained = true``); tests
@@ -28,6 +29,7 @@ from segstudy.data.coco import ANNOTATIONS_URL, CocoIndex, download_images, fetc
 from segstudy.data.manifest import (
     BINS,
     Manifest,
+    dropped_for_test,
     groups_from_links,
     make_folds,
     person_bins,
@@ -102,12 +104,13 @@ def build_coco_manifest(
     pool_test = _id_pairs(phash_links(hp, ht, d["phash_max_distance"]), candidates, test)
     pool_test += _id_pairs(cosine_links(fp, ft, d["feature_min_cosine"]), candidates, test)
     pool_test += _id_pairs(flickr_links(up, fp, ut, ft, **uploaded_together), candidates, test)
-    dropped = {p: t for p, t in sorted(pool_test)}
+    links = _id_pairs(phash_links(hp, None, d["phash_max_distance"]), candidates, candidates)
+    links += _id_pairs(cosine_links(fp, None, d["feature_min_cosine"]), candidates, candidates)
+    links += _id_pairs(flickr_links(up, fp, None, None, **uploaded_together), candidates, candidates)
+    dropped = dropped_for_test(candidates, test, [*pool_test, *links])
     pool = [i for i in candidates if i not in dropped]
-    (hp, fp, up) = stack(pool)
-    links = _id_pairs(phash_links(hp, None, d["phash_max_distance"]), pool, pool)
-    links += _id_pairs(cosine_links(fp, None, d["feature_min_cosine"]), pool, pool)
-    links += _id_pairs(flickr_links(up, fp, None, None, **uploaded_together), pool, pool)
+    kept = set(pool)
+    links = [(a, b) for a, b in links if a in kept and b in kept]
     groups = groups_from_links(pool, links)
     folds = make_folds(pool, bins, groups, d["n_folds"], d["pool_seed"])
     members: dict[str, list[str]] = {}
@@ -120,6 +123,7 @@ def build_coco_manifest(
         "train2017_bins": {b: sum(1 for v in bins.values() if v == b) for b in BINS},
         "pool_before_drop": len(candidates),
         "dropped_test_duplicates": len(dropped),
+        "dropped_through_chain": len(set(dropped) - {p for p, _ in pool_test}),  # no direct link to test (D36)
         "pool": len(pool),
         "test": len(test),
         "test_bins": {b: test_bins.get(b, 0) for b in BINS},
@@ -152,7 +156,7 @@ def build_coco_manifest(
         counts=counts,
         sha256={i: shas[i] for i in (*pool, *test)},
     )
-    validate_manifest(manifest, [*links, *[(p, t) for p, t in pool_test if p in set(pool)]])
+    validate_manifest(manifest, [*links, *[(p, t) for p, t in pool_test if p in kept]])
     summary, pairs = audit(
         manifest,
         hashes,

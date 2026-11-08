@@ -36,6 +36,8 @@ class TinyCoco:
     split_of: dict[str, str] = field(default_factory=dict)
     # (train id, val id) photos "uploaded together": Flickr ids 3 apart; every other image is 1e8 ids from the next
     bursts: list[tuple[str, str]] = field(default_factory=list)
+    # (train B, train A, val T): ids 1.5 million apart in a row, so B reaches T only through A (2 million max gap)
+    chain: tuple[str, str, str] = ("", "", "")
 
     @property
     def annotations_url(self) -> str:
@@ -217,6 +219,11 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
     entry = {im["id"]: im for im in docs["val2017"]["images"]}
     for t, v in bursts:
         entry[int(v)]["flickr_url"] = f"http://farm1.staticflickr.com/1/{int(t) * 10**8 + 3}_0123abcd_z.jpg"
+    chain = (train_ids[6], train_ids[5], val_ids[5])
+    train_entry = {im["id"]: im for im in docs["train2017"]["images"]}
+    a_id = int(chain[1]) * 10**8
+    train_entry[int(chain[0])]["flickr_url"] = f"http://farm1.staticflickr.com/1/{a_id - 1_500_000}_0123abcd_z.jpg"
+    entry[int(chain[2])]["flickr_url"] = f"http://farm1.staticflickr.com/1/{a_id + 1_500_000}_0123abcd_z.jpg"
 
     ann_dir = dest / "build" / "annotations"
     ann_dir.mkdir(parents=True, exist_ok=True)
@@ -238,6 +245,7 @@ def make_tiny_coco(dest: Path, n_train: int = 60, n_val: int = 12, seed: int = 0
         special_ids=special,
         split_of=split_of,
         bursts=bursts,
+        chain=chain,
     )
 
 

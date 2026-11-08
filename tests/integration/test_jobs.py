@@ -94,6 +94,9 @@ def test_manifest_job_logs_manifest_and_audit(job_env, tmp_path):
     uploaded_with_test = {t for t, _ in job_env.tiny.bursts}  # Flickr ids 3 apart from a test photo
     assert not uploaded_with_test & set(m.pool) and uploaded_with_test & set(m.dropped_test_duplicates)
     assert m.params["flickr_max_id_gap"] == 2_000_000 and summary["flickr_links"]["dropped_pool_test"] >= 1
+    b, a, t = job_env.tiny.chain  # b is linked to a, a to the test image t; b and t only through a
+    assert m.dropped_test_duplicates.get(a) == t and m.dropped_test_duplicates.get(b) == t
+    assert m.counts["dropped_through_chain"] >= 1
 
 
 def test_prepare_job_builds_cache_bound_to_manifest(job_env):

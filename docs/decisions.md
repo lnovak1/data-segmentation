@@ -109,7 +109,8 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
 ## D08 · Near-duplicates grouped, never split across folds
 
 - **Date / decided by:** 2026-11-07 · Leonardo Novak, with Claude
-- **Status:** accepted (refined by D35: a third link rule, photos uploaded together)
+- **Status:** accepted (refined by D35: a third link rule, photos uploaded together; and by D36: drops follow
+  chains of links)
 - **Decision:** Two images are linked if their perceptual hashes differ in at most 8 bits or their encoder
   features have cosine ≥ 0.95. Connected components of the links are groups, and a group stays in one fold.
   Pool images linked to a test image are dropped from the pool. The thresholds are finalised from the leakage
@@ -420,3 +421,25 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
 - **Article:** Methods (leakage control, with D08) — "Because COCO images are Flickr photos, images uploaded
   close together (Flickr ids within 2 million) and visually similar (cosine ≥ 0.85) were also grouped, which
   keeps burst shots of one scene in one fold."
+
+## D36 · A pool image connected to a test image through any chain of links is dropped (refines D08)
+
+- **Date / decided by:** 2026-11-08 · Leonardo Novak, with Claude
+- **Status:** accepted (refines D08)
+- **Decision:** the links of D08 and D35 are computed over all drawn pool images and the test set together. Every
+  pool image whose connected component contains a test image is dropped, not only the pool images linked to a
+  test image directly. The links among the remaining pool images make the groups, as before. D35's cosine floor
+  stays at 0.85.
+- **Why:** before, a pool image was dropped only if it was linked to a test image itself. In a burst of three
+  photos with one in test, the photo linked only to the dropped one stayed in the pool and leaked the scene into
+  test. The second manifest (run `54df181a`) made the gap visible: the Flickr rule added hundreds of links, so
+  such chains became likely.
+- **Alternatives rejected:** direct links only (the gap above); lowering D35's cosine floor to 0.75 in the same
+  rebuild (its weakest links at 0.85 were still about 90% the same shoot, so more same-shoot pairs lie below,
+  but the floor stays at 0.85 and that residual is reported in the findings).
+- **Evidence:** `docs/findings/2026-11-08-leakage-audit.md`;
+  `tests/unit/test_manifest.py::test_pool_images_chained_to_a_test_image_are_dropped`,
+  `tests/integration/test_jobs.py::test_manifest_job_logs_manifest_and_audit` (a planted chain); the manifest's
+  `counts.dropped_through_chain`.
+- **Article:** Methods (leakage control, with D08) — "Groups were formed over the pool and the test set together,
+  and every pool image grouped with a test image was removed from the pool."

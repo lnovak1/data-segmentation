@@ -1,8 +1,8 @@
 # Leakage audit of the COCO person manifest (2026-11-08)
 
-The record `docs/protocol.md` §2, D08 and D35 ask for before the freeze. The first manifest passed D08's
-thresholds but failed the visual check; this note records why, the evidence for the rule added in D35, and
-the audit of the manifest that was rebuilt with it.
+The record `docs/protocol.md` §2, D08, D35 and D36 ask for before the freeze. The first manifest passed D08's
+thresholds but failed the visual check; the second added the Flickr rule (D35) and showed a gap in the drops;
+the third closes it (D36). This note records each audit and the evidence behind both changes.
 
 ## 1. First manifest: rejected
 
@@ -62,6 +62,39 @@ locomotive's) **and** their features have cosine ≥ 0.85 (above the median near
 stranger's photo uploaded nearby rarely passes). The rebuilt audit page lists the rule's links with the lowest
 cosine, to check what it catches at its weakest.
 
-## 3. Rebuilt manifest
+## 3. Second manifest, with the Flickr rule: superseded by the chain fix
+
+| | |
+|---|---|
+| MLflow run | `54df181afa15436790b03ddb2cc77314`, code `f1ff013`, finished 18:06 UTC (about 21 min) |
+| Manifest | SHA-256 `24ae0049591b54eb65a11443ece96c427a75358958d127918dc78ee8a2fbc376`, never committed |
+| Pool images dropped, linked to a test image | 132 (127 pairs linked by the Flickr rule) |
+| Pool used | 19,868 in 5 folds of 3,973 or 3,974 |
+| Groups | 256: 240 pairs, 15 of three, 1 of four (the Flickr rule linked 274 pool pairs) |
+| Closest pair, cosine (val vs. train / test vs. pool) | 0.9494 / 0.9416 (was 0.9494 / 0.9487) |
+| Violations | none |
+
+**Visual check.** Of the burst pairs found in §1, none is left on the page (the cake, the bird, the airliner, the
+skiers, the batter, the wedding couple, the cat, the couple with a cake). What remains:
+
+- **One clear same-shoot pair, uploaded far apart:** the man in a kilt (pool `000000351991`, test
+  `000000042102`), 117 million ids apart; its copy 2,186 ids from the test photo was dropped. No id rule can catch
+  it.
+- **The same object or place, probably different photographers or days:** the locomotive (316 million ids
+  apart), a clock tower and a purple triple-decker bus (train/validation, 1.5 and 5.3 billion apart), a freight
+  train at one trackside spot (55 million), zoo elephants (37 million).
+- Everything else on the page is look-alikes: ski slopes, elephant herds, bathrooms, desks, trains.
+
+**What the Flickr rule catches at its weakest.** Of about 40 links at cosine 0.850–0.861 (the lowest on the
+page), about 35 are the same shoot: the same street performer, rider, tennis players, frisbee game, teddy bears,
+giraffe, cats, bears, pizza table, cabin rooms. About five are different scenes, and each costs one image. So the
+0.85 floor is conservative: there are same-shoot pairs below it that it does not link. The floor stays at 0.85
+(D36); this residual is part of the limitation below.
+
+**A gap in the drops.** A pool image was dropped only when linked to a test image directly; one linked only to a
+dropped pool image stayed (a burst of three with one photo in test). D36 drops every pool image connected to a
+test image through any chain of links.
+
+## 4. Third manifest, with chain drops
 
 To be added after the rebuild and its visual check.

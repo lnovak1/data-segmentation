@@ -10,6 +10,7 @@ from segstudy.data.manifest import (
     BINS,
     Manifest,
     ManifestError,
+    dropped_for_test,
     groups_from_links,
     load_manifest,
     make_folds,
@@ -42,6 +43,13 @@ def test_sample_pool_refuses_more_than_available():
 def test_groups_are_connected_components():
     g = groups_from_links(["a", "b", "c", "d"], [("a", "b"), ("c", "b")])
     assert g == {"a": "a", "b": "a", "c": "a", "d": "d"}
+
+
+def test_pool_images_chained_to_a_test_image_are_dropped():
+    # b is a burst of a, a of the test image t; b and t are not linked directly. c-d touch no test image.
+    links = [("a", "t"), ("b", "a"), ("c", "d"), ("e", "u"), ("e", "t")]
+    got = dropped_for_test(["a", "b", "c", "d", "e"], ["t", "u"], links)
+    assert got == {"a": "t", "b": "t", "e": "t"}  # each dropped image names the smallest test id of its group
 
 
 def test_groups_refuse_unknown_ids():

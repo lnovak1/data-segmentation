@@ -23,7 +23,7 @@ a change is a new version.
 | # | Leak path | Enforced by | Tested by |
 |---|---|---|---|
 | 1 | The same image in two sets | `data.manifest.validate_manifest` (via `load_manifest`) | `tests/unit/test_manifest.py::test_validate_refuses` (overlap, partition, two folds) |
-| 2 | Near-copies across sets | `data.similarity.phash_links`, `data.manifest.groups_from_links`, `validate_manifest` | `tests/unit/test_similarity.py`, `test_validate_refuses[group_spans_folds, link_across_folds, link_pool_test]` |
+| 2 | Near-copies across sets | `data.similarity.phash_links`, `data.manifest.groups_from_links`, `dropped_for_test` (chains, D36), `validate_manifest` | `tests/unit/test_similarity.py`, `test_validate_refuses[group_spans_folds, link_across_folds, link_pool_test]`, `test_pool_images_chained_to_a_test_image_are_dropped` |
 | 3 | Same scene, different shot | `data.similarity.cosine_links`, `data.similarity.flickr_links` (uploaded together, D35); `data.audit.audit` | `tests/unit/test_audit.py::test_audit_flags_a_planted_cross_fold_duplicate`, `test_audit_flags_a_pool_image_uploaded_with_a_test_image`; `tests/unit/test_similarity.py::test_flickr_links_*` |
 | 4 | Statistics fitted on the data | nothing is fitted: `model.normalize_u8` uses ImageNet constants; loss weights and threshold are fixed in the config | `tests/unit/test_loader.py::test_encode_uses_imagenet_constants` |
 | 5 | BatchNorm statistics moved by evaluation | `train.make_eval_step` (inference mode, nothing written back) | `tests/integration/test_train.py::test_evaluation_leaves_params_and_batch_stats_identical` |

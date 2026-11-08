@@ -97,6 +97,19 @@ def groups_from_links(ids: Sequence[str], links: Iterable[tuple[str, str]]) -> d
     return {i: find(i) for i in ids}
 
 
+def dropped_for_test(pool: Sequence[str], test: Sequence[str], links: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """The pool images to drop, each mapped to a test image it is connected to (D36).
+
+    Connected means through any chain of links, over pool and test together: a burst of three photos with
+    one in test drops the other two, even when only one of them is linked to the test photo directly.
+    Each dropped image names the smallest test id of its component."""
+    groups = groups_from_links([*pool, *test], links)
+    test_of: dict[str, str] = {}
+    for t in sorted(test):
+        test_of.setdefault(groups[t], t)
+    return {p: test_of[groups[p]] for p in pool if groups[p] in test_of}
+
+
 def make_folds(
     ids: Sequence[str], bins: Mapping[str, str], groups: Mapping[str, str], n_folds: int, seed: int
 ) -> list[list[str]]:
