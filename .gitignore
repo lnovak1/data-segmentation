@@ -262,3 +262,5 @@ docs/superpowers/
 # OS / tooling noise
 .DS_Store
 node_modules/
+.venv-torch
+dataset
