@@ -10,7 +10,8 @@ that makes it. Changing anything `docs/protocol.md` fixes after the `protocol-v1
 **Fields.** *Date / decided by* · *Status* · *Decision* · *Why* · *Alternatives rejected* · *Evidence* ·
 *Article* (the section, with a draft sentence, or "not for article").
 
-D24 and D25 are reserved for the learning rates the screen selects for Celo2 and AdamW.
+D24 and D25 were reserved for the learning rates the screen selects for Celo2 and AdamW; they were added on
+2026-11-10, after the screen, and sit at their reserved place.
 
 ---
 
@@ -289,6 +290,42 @@ D24 and D25 are reserved for the learning rates the screen selects for Celo2 and
 - **Alternatives rejected:** a sequential random stream.
 - **Evidence:** `tests/integration/test_train.py::test_resume_equals_uninterrupted_and_logs_each_step_once`.
 - **Article:** Reproducibility (optional).
+
+## D24 · Celo2's learning rate: 1e-5
+
+- **Date / decided by:** 2026-11-10 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** Celo2 runs the cross-validation, and so the test evaluation, at a peak learning rate of 1e-5.
+- **Why:** on fold 0 it has the highest best-checkpoint validation micro Dice of the rates tried, 0.8679. It was
+  the lowest rate of the grid, so D10's extension ran 3e-6 first; that scored 0.8588, which leaves 1e-5 inside
+  the tried range.
+- **Alternatives rejected:** by the rule, 3e-6 (0.8588), 3e-5 (0.8443), 1e-4 (0.8026), 3e-4 (0.7850) and
+  1e-3 (0.7668). No rate diverged.
+- **Evidence:** `docs/findings/2026-11-10-lr-screen.md`; MLflow experiment `coco-person`: screen parent
+  `cb79a8f7966a4d8d8cb92fca5bb0baa4`, selected run `8efd4d388c0c41d68d7dbeeba6610c56`, extension run
+  `8e9bd35fb6d2403398b6144a283a1190`; the tags `lr_selected` and `selection_note` of the CV parent
+  `b8aeabe818de4764b0be5d550ddf1258`.
+- **Article:** Methods (learning-rate selection); Results (screen table) — "For Celo2 the screen selected a peak
+  learning rate of 1e-5. It was the lowest rate of the grid, so 3e-6 was also run, as the rule requires, and
+  scored lower."
+
+## D25 · AdamW's learning rate: 1e-4
+
+- **Date / decided by:** 2026-11-10 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** AdamW runs the cross-validation, and so the test evaluation, at a peak learning rate of 1e-4.
+- **Why:** on fold 0 it has the highest best-checkpoint validation micro Dice of the grid, 0.8715, with a lower
+  score on each side, so it is inside the grid and no extension was owed.
+- **Alternatives rejected:** by the rule, 1e-5 (0.8490), 3e-5 (0.8673), 3e-4 (0.8566) and 1e-3 (0.8172). No
+  rate diverged.
+- **Evidence:** `docs/findings/2026-11-10-lr-screen.md`; MLflow experiment `coco-person`: screen parent
+  `476e4e13b86e46ba99d281fc5c6569b5`, selected run `9aec4aa5206b4117b052f047c37d5648`; the tags `lr_selected`
+  and `selection_note` of the CV parent `a15386adef314e3d90ab9c591be33ab5`.
+- **Article:** Methods (learning-rate selection); Results (screen table) — "For AdamW the screen selected a peak
+  learning rate of 1e-4, inside the grid. Celo2 was screened at six rates and AdamW at five, because only
+  Celo2's best rate was at an edge of the grid."
 
 ## D26 · Pinned Celo2 weight revision
 
