@@ -1,0 +1,42 @@
+{
+ "adamw": {
+  "children": {
+   "ensemble": "f3f20f5128664893abb94974b3887fc2",
+   "fold0": "64dc730d3c5e45e585162532a7a7752a",
+   "fold1": "bb71758f888f45448afd7d576276b647",
+   "fold2": "0beeecce108f46329ce216d380db4679",
+   "fold3": "5c9a49d5825b44a9830375a60f2828c9",
+   "fold4": "660225322ae24f53a2d3ed983083c578"
+  },
+  "cv_parent": "a15386adef314e3d90ab9c591be33ab5",
+  "fold_runs": {
+   "0": "9aec4aa5206b4117b052f047c37d5648",
+   "1": "c9066f174fc2411793326797faf49ef6",
+   "2": "6385aaf1df4345bead936db993adbbaf",
+   "3": "4f3f64c5851642e4b9e0893655067639",
+   "4": "80f847a28bf8498cb9b4f1cb19b302cf"
+  },
+  "reevaluation": "false",
+  "test_run": "56d4a9a71f0d47d4ba35691b07a401b2"
+ },
+ "celo2": {
+  "children": {
+   "ensemble": "9baf03ab322b4959adbf21b9cf1f9a3b",
+   "fold0": "51a084af6dba4f498ac71d19c7fc3a56",
+   "fold1": "b11d007ba05a4fe1b8ae029fd5178244",
+   "fold2": "4db2f2a7e3914ac5a98f03f5ac405146",
+   "fold3": "b14dcedaae934c63a33d3543af1e8244",
+   "fold4": "fde7cb457e9444b3ba486f7b87e7867b"
+  },
+  "cv_parent": "b8aeabe818de4764b0be5d550ddf1258",
+  "fold_runs": {
+   "0": "8efd4d388c0c41d68d7dbeeba6610c56",
+   "1": "ce6f0e07916a4193abe4d232312157b8",
+   "2": "3ef2d4d6a4e54fa2a0c988271a56c595",
+   "3": "ff3178a3006e40b890ca0f2fd9b0f1fe",
+   "4": "f2b3f828daa14b2aa8b39baa8d96433a"
+  },
+  "reevaluation": "false",
+  "test_run": "f950ed0403584d6f8e2cc495f9bf39b0"
+ }
+}

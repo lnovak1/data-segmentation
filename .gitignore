@@ -252,6 +252,10 @@ weights/
 *.state
 *.safetensors
 
+# `segstudy report` caches the per-image test tables it downloads from MLflow next to its output.
+# MLflow keeps the originals and sources.json names their runs, so the cache is not committed.
+reports/**/.downloads/
+
 # AI-assisted workflow files: the build record and the specs/plans stay local
 .superpowers/
 docs/superpowers/
