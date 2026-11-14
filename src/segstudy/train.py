@@ -3,7 +3,7 @@
 **What a run does.** Train the ResNet18-UNet on the fold's train ids for ``max_steps`` optimizer steps
 (D11). Every ``eval_every`` steps, evaluate the whole validation fold; the best of those checkpoints by
 validation micro Dice (ties keep the earlier) is the run's model. The seed is the fold index, the same for
-both arms, so a fold is a paired comparison (D22).
+every arm, so a fold is a paired comparison (D22).
 
 **Separation** (spec §5.5). The train ids and the validation ids come from the manifest and must be
 disjoint (:func:`assert_disjoint`); the loader is built from the train ids only; evaluation runs BatchNorm
@@ -55,7 +55,7 @@ from segstudy.model import UNetResNet18, pretrained_variables
 from segstudy.optim import build_optimizer, make_schedule, state_nbytes
 from segstudy.queue import Job
 from segstudy.tracking import MetricRow, Tracker, flatten_config
-from segstudy.weights import fetch_encoder, fetch_theta
+from segstudy.weights import fetch_arm_theta, fetch_encoder
 
 PER_IMAGE_COLUMNS = ["image_id", "tp", "fp", "fn", "tn", "dice", "iou", "precision", "recall", "loss"]
 PACKAGES = ("jax", "jaxlib", "jax-cuda13-plugin", "flax", "optax", "dm-haiku", "celo2-optax", "mlflow", "numpy")
@@ -366,7 +366,7 @@ def _run(
     size = cfg["data"]["image_size"]
     variables = pretrained_variables(jax.random.key(seed), encoder_file, (size, size))
     o = cfg[f"optim.{arm}"]
-    theta_file = fetch_theta(o["theta_sha256"], paths.weights_dir / "celo2") if arm == "celo2" else None
+    theta_file = fetch_arm_theta(arm, o.get("theta_sha256"), paths.weights_dir)
     tx, provenance = build_optimizer(
         arm,
         lr=lr,
@@ -374,6 +374,8 @@ def _run(
         warmup_frac=t["warmup_frac"],
         weight_decay=o["weight_decay"],
         mult_1d=o.get("mult_1d"),
+        clip_norm=o.get("clip_norm"),
+        bias_correction=o.get("bias_correction"),
         theta_file=theta_file,
         theta_sha256=o.get("theta_sha256"),
     )
@@ -382,8 +384,8 @@ def _run(
     hashes = {"manifest": manifest_sha, "cache_manifest": cache.meta["manifest_sha256"]}
     if m["pretrained"]:
         hashes["encoder"] = m["encoder_sha256"]
-    if arm == "celo2":
-        hashes["celo2_theta"] = o["theta_sha256"]
+    if "theta_sha256" in o:  # the learned optimizers: celo2_theta, elo_celo2_theta
+        hashes[f"{arm}_theta"] = o["theta_sha256"]
 
     pending: list[MetricRow] = []
     start, meta = 0, {"best_step": 0, "best_val_dice": -1.0}

@@ -3,12 +3,12 @@
 import jax
 import numpy as np
 import pytest
-from conftest import CFG, THETA_SHA256
+from conftest import CFG, ELO_THETA_SHA256, THETA_SHA256
 
 from segstudy import cli, weights
 from segstudy.hashing import sha256_file
 from segstudy.model import init_variables, pretrained_variables
-from segstudy.weights import WeightsError, fetch_theta
+from segstudy.weights import WeightsError, fetch_arm_theta, fetch_elo_theta, fetch_theta
 
 
 @pytest.mark.network
@@ -19,6 +19,22 @@ def test_fetch_theta_verifies_hash(tmp_path):
         fetch_theta("0" * 64, tmp_path)
 
 
+@pytest.mark.network
+def test_fetch_elo_theta_verifies_hash(tmp_path):
+    path = fetch_elo_theta(ELO_THETA_SHA256, tmp_path)
+    assert path.parent == tmp_path and sha256_file(path) == ELO_THETA_SHA256
+    with pytest.raises(WeightsError, match=r"DiamondXL/elo-celo2.*model\.safetensors"):
+        fetch_elo_theta("0" * 64, tmp_path)
+
+
+def test_fetch_arm_theta_picks_the_arms_file_and_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(weights, "fetch_theta", lambda sha256, dest: dest / "theta.state")
+    monkeypatch.setattr(weights, "fetch_elo_theta", lambda sha256, dest: dest / "model.safetensors")
+    assert fetch_arm_theta("celo2", "a" * 64, tmp_path) == tmp_path / "celo2" / "theta.state"
+    assert fetch_arm_theta("elo_celo2", "b" * 64, tmp_path) == tmp_path / "elo_celo2" / "model.safetensors"
+    assert fetch_arm_theta("adamw", None, tmp_path) is None
+
+
 def test_random_init_without_an_encoder_file():
     rng = jax.random.key(3)
     got, want = pretrained_variables(rng, None, (64, 64)), init_variables(rng, (64, 64))
@@ -26,7 +42,7 @@ def test_random_init_without_an_encoder_file():
         np.testing.assert_array_equal(a, b)
 
 
-def test_cli_fetch_weights_prints_both_verified_paths(monkeypatch, tmp_path, capsys):
+def test_cli_fetch_weights_prints_every_verified_path(monkeypatch, tmp_path, capsys):
     calls = []
 
     def fake_encoder(repo, revision, sha256, dest):
@@ -39,6 +55,9 @@ def test_cli_fetch_weights_prints_both_verified_paths(monkeypatch, tmp_path, cap
 
     monkeypatch.setattr(weights, "fetch_encoder", fake_encoder)
     monkeypatch.setattr(weights, "fetch_theta", fake_theta)
+    monkeypatch.setattr(
+        weights, "fetch_elo_theta", lambda sha256, dest: calls.append(("elo", sha256, dest)) or dest / "e"
+    )
     monkeypatch.setenv("SEGSTUDY_HOME", str(tmp_path))
     cli.main(["fetch-weights", "--config", str(CFG)])
     out = capsys.readouterr().out
@@ -53,4 +72,6 @@ def test_cli_fetch_weights_prints_both_verified_paths(monkeypatch, tmp_path, cap
         THETA_SHA256,
         tmp_path / "weights" / "celo2",
     )
+    assert calls[2] == ("elo", ELO_THETA_SHA256, tmp_path / "weights" / "elo_celo2")
     assert str(tmp_path / "weights" / "encoder" / "model.safetensors") in out and "theta.state" in out
+    assert f"elo_celo2 theta: {tmp_path / 'weights' / 'elo_celo2' / 'e'}" in out

@@ -1,7 +1,8 @@
-"""The two optimizer arms of the study: Celo2 (:mod:`.celo2`) and AdamW (:mod:`.adamw`), one module each.
+"""The optimizer arms of the study, one module each: Celo2 (:mod:`.celo2`), AdamW (:mod:`.adamw`) and
+ELO-Celo2 (:mod:`.elo_celo2`), which was added after the primary Celo2-vs-AdamW result (D39).
 
 ``build_optimizer`` is the only place that chooses between them; the training loop never branches on the
-arm. Both share the schedule of :mod:`.schedule` and apply weight decay to every parameter. BatchNorm
+arm. All share the schedule of :mod:`.schedule` and apply weight decay to every parameter. BatchNorm
 running statistics are not parameters and are never optimised.
 """
 
@@ -17,9 +18,11 @@ import optax
 
 from segstudy.optim.adamw import build_adamw
 from segstudy.optim.celo2 import build_celo2, load_theta
+from segstudy.optim.elo_celo2 import build_elo_celo2, load_elo_theta
 from segstudy.optim.schedule import make_schedule
+from segstudy.weights import ELO_CELO2_REPO, ELO_CELO2_REVISION
 
-ARMS = ("celo2", "adamw")
+ARMS = ("celo2", "adamw", "elo_celo2")
 
 
 def state_nbytes(opt_state: Any) -> int:
@@ -44,6 +47,8 @@ def build_optimizer(
     warmup_frac: float,
     weight_decay: float,
     mult_1d: float | None = None,
+    clip_norm: float | None = None,
+    bias_correction: bool | None = None,
     theta_file: Path | None = None,
     theta_sha256: str | None = None,
 ) -> tuple[optax.GradientTransformation, dict]:
@@ -63,6 +68,22 @@ def build_optimizer(
         provenance |= {"mult_1d": mult_1d, "theta_sha256": theta_sha256, "celo2_optax_commit": _celo2_commit()}
     elif arm == "adamw":
         tx = build_adamw(schedule, weight_decay)
+    elif arm == "elo_celo2":
+        if theta_file is None or theta_sha256 is None:
+            raise ValueError("elo_celo2 needs theta_file and theta_sha256 (the pinned model.safetensors)")
+        if mult_1d is None or clip_norm is None or bias_correction is None:
+            raise ValueError("elo_celo2 needs mult_1d, clip_norm and bias_correction (the settings of its recipe, D40)")
+        theta = load_elo_theta(Path(theta_file), theta_sha256)
+        tx = build_elo_celo2(theta, schedule, weight_decay, mult_1d, clip_norm, bias_correction)
+        provenance |= {
+            "mult_1d": mult_1d,
+            "clip_norm": clip_norm,
+            "bias_correction": bias_correction,
+            "theta_sha256": theta_sha256,
+            "theta_repo": ELO_CELO2_REPO,
+            "theta_revision": ELO_CELO2_REVISION,
+            "celo2_optax_commit": _celo2_commit(),
+        }
     else:
         raise ValueError(f"unknown arm {arm!r} (known: {', '.join(ARMS)})")
     return tx, provenance

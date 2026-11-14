@@ -6,7 +6,7 @@ resolve against the repository root (the config's folder is ``configs/``), never
 
 **Run identity.** :func:`run_identity` is the part of the config that defines one training run of an arm:
 everything except the screen grid, the keys that only shape the manifest (their effect is pinned by the
-manifest's SHA-256), the manifest's path, and the other arm's settings. :func:`config_sha256` fingerprints
+manifest's SHA-256), the manifest's path, and the other arms' settings. :func:`config_sha256` fingerprints
 it; every MLflow run records it, and a resume refuses a different one.
 
 Machine paths (where data, weights and MLflow live) are not in the config: see :func:`machine_paths`.
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-ARMS = ("celo2", "adamw")
+ARMS = ("celo2", "adamw", "elo_celo2")  # elo_celo2 was added after the primary result (D39)
 MATMUL_PRECISIONS = ("default", "high", "highest")
 
 # Value kinds: a Python type, "path", "optional_str", or ("list", item_type).
@@ -55,6 +55,13 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "screen": {"lrs": ("list", float), "max_extensions": int},
     "optim.celo2": {"weight_decay": float, "mult_1d": float, "theta_sha256": str},
     "optim.adamw": {"weight_decay": float},
+    "optim.elo_celo2": {
+        "weight_decay": float,
+        "mult_1d": float,
+        "clip_norm": float,
+        "bias_correction": bool,
+        "theta_sha256": str,
+    },
 }
 # Keys that only shape the manifest (their effect is pinned by its SHA-256) or name a file: not run identity.
 NOT_IDENTITY = {

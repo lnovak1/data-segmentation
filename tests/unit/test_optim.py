@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import optax
 import pytest
-from conftest import THETA_FILE, THETA_SHA256, optimizer_for
+from conftest import ELO_THETA_FILE, ELO_THETA_SHA256, THETA_FILE, THETA_SHA256, optimizer_for
 
 from segstudy.model import init_variables
 from segstudy.optim import ARMS, build_optimizer, state_nbytes
@@ -53,9 +53,10 @@ def test_schedule_shape():
 
 
 def test_state_nbytes_is_larger_for_celo2(cfg, small_params):
-    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(small_params)) for arm in ("celo2", "adamw")}
+    sizes = {arm: state_nbytes(optimizer_for(cfg, arm, 1e-3, 10)[0].init(small_params)) for arm in ARMS}
     param_bytes = sum(p.nbytes for p in jax.tree.leaves(small_params))
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
+    assert sizes["elo_celo2"] >= sizes["celo2"]  # the same accumulators (the clip keeps no state)
 
 
 def test_theta_hash_refusal(tmp_path):
@@ -64,7 +65,7 @@ def test_theta_hash_refusal(tmp_path):
         load_theta(tmp_path / "t.state", "3cc2eb5f" + "0" * 56)
 
 
-@pytest.mark.parametrize("arm", ["celo2", "adamw"])
+@pytest.mark.parametrize("arm", ARMS)
 def test_three_steps_change_params_and_stay_finite(arm, cfg, small_params, small_grads):
     tx, prov = optimizer_for(cfg, arm, 1e-3, 10)
     params, state = small_params, tx.init(small_params)
@@ -76,7 +77,7 @@ def test_three_steps_change_params_and_stay_finite(arm, cfg, small_params, small
     assert prov["arm"] == arm and prov["lr"] == 1e-3
 
 
-@pytest.mark.parametrize("arm", ["celo2", "adamw"])
+@pytest.mark.parametrize("arm", ARMS)
 def test_weight_decay_reaches_1d_params_in_both_arms(arm, cfg, small_params):
     params = jax.tree.map(lambda p: p, small_params)
     params["segmentation_head"]["conv"]["bias"] = jnp.ones((1,))
@@ -96,7 +97,16 @@ def test_arm_modules_are_separate():
 
     assert "celo2" not in inspect.getsource(adamw_module).lower()
     assert "optax.adamw(" in inspect.getsource(celo2_module)
-    assert ARMS == ("celo2", "adamw")
+    assert ARMS == ("celo2", "adamw", "elo_celo2")
+
+
+def test_elo_celo2_has_its_own_module_built_on_celo2():
+    """ELO changes Celo2's weights and recipe, not its forward pass: the arm reuses ``scale_by_celo2``."""
+    import segstudy.optim.celo2 as celo2_module
+    import segstudy.optim.elo_celo2 as elo_module
+
+    assert "ELO" not in inspect.getsource(celo2_module) and "elo_celo2" not in inspect.getsource(celo2_module)
+    assert "scale_by_celo2(" in inspect.getsource(elo_module)
 
 
 def test_celo2_needs_the_pinned_theta():
@@ -113,6 +123,39 @@ def test_celo2_needs_the_pinned_theta():
         theta_sha256=THETA_SHA256,
     )
     assert prov["theta_sha256"] == THETA_SHA256 and prov["mult_1d"] == 1.0
+
+
+def test_elo_celo2_needs_its_theta_and_its_three_settings():
+    common = {"lr": 1e-3, "total_steps": 10, "warmup_frac": 0.05, "weight_decay": 0.1}
+    theta = {"theta_file": ELO_THETA_FILE, "theta_sha256": ELO_THETA_SHA256}
+    with pytest.raises(ValueError, match="theta"):
+        build_optimizer("elo_celo2", **common, mult_1d=20.0, clip_norm=1.0, bias_correction=True)
+    with pytest.raises(ValueError, match="clip_norm"):
+        build_optimizer("elo_celo2", **common, **theta, mult_1d=20.0, bias_correction=True)
+    with pytest.raises(ValueError, match="bias_correction"):
+        build_optimizer("elo_celo2", **common, **theta, mult_1d=20.0, clip_norm=1.0)
+    _, prov = build_optimizer("elo_celo2", **common, **theta, mult_1d=20.0, clip_norm=1.0, bias_correction=True)
+    assert prov["theta_sha256"] == ELO_THETA_SHA256 and prov["theta_repo"] == "DiamondXL/elo-celo2"
+    assert (prov["mult_1d"], prov["clip_norm"], prov["bias_correction"]) == (20.0, 1.0, True)
+    assert (
+        prov["celo2_optax_commit"]
+        == build_optimizer("celo2", **common, mult_1d=1.0, theta_file=THETA_FILE, theta_sha256=THETA_SHA256)[1][
+            "celo2_optax_commit"
+        ]
+    )
+
+
+def test_the_three_arms_take_different_first_steps(cfg, small_params, small_grads):
+    """Same parameters, same gradient, same learning rate: three update rules, three results."""
+    steps = {}
+    for arm in ARMS:
+        tx, _ = optimizer_for(cfg, arm, 1e-3, 10)
+        state = tx.init(small_params)
+        for _ in range(2):  # the schedule is 0 at step 0
+            updates, state = tx.update(small_grads, state, small_params)
+        steps[arm] = updates["decoder"]["conv"]["kernel"]
+    for a, b in (("celo2", "adamw"), ("celo2", "elo_celo2"), ("adamw", "elo_celo2")):
+        assert float(jnp.abs(steps[a] - steps[b]).max()) > 1e-6, (a, b)
 
 
 def test_unknown_arm_is_refused():

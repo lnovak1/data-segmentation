@@ -32,20 +32,27 @@ def test_submit_refuses_dirty_or_unpushed(tracker, repo_env, experiment):
         _submit(tracker, repo_env, experiment, "screen")
 
 
-def test_screen_submit_creates_parents_and_ten_jobs(tracker, repo_env, experiment):
+def test_screen_submit_creates_parents_and_five_jobs_per_arm(tracker, repo_env, experiment):
     ids = _submit(tracker, repo_env, experiment, "screen")
     runs = [tracker.get(i) for i in ids]
-    assert len(ids) == 10 and {r.status for r in runs} == {"SCHEDULED"}
+    assert len(ids) == 15 and {r.status for r in runs} == {"SCHEDULED"}
     assert {r.tags["job.fold"] for r in runs} == {"0"} and {r.tags["job.commit"] for r in runs} == {
         repo_env.tagged_commit
     }
     assert sorted(float(r.tags["job.lr"]) for r in runs if r.tags["job.arm"] == "celo2") == GRID
     parents = {tracker.get(r.tags["mlflow.parentRunId"]).name for r in runs}
-    assert parents == {"screen/celo2", "screen/adamw"}
+    assert parents == {"screen/celo2", "screen/adamw", "screen/elo_celo2"}
+
+
+def test_the_added_arm_can_be_queued_alone(tracker, repo_env, experiment):
+    """How ELO-Celo2 joins a study whose other arms are finished: ``submit screen --arm elo_celo2``."""
+    ids = _submit(tracker, repo_env, experiment, "screen", arm="elo_celo2")
+    runs = [tracker.get(i) for i in ids]
+    assert sorted(float(r.tags["job.lr"]) for r in runs) == GRID and {r.tags["job.arm"] for r in runs} == {"elo_celo2"}
 
 
 def test_submit_twice_queues_nothing_new(tracker, repo_env, experiment):  # Review Focus 4
-    assert len(_submit(tracker, repo_env, experiment, "screen")) == 10
+    assert len(_submit(tracker, repo_env, experiment, "screen")) == 15
     assert _submit(tracker, repo_env, experiment, "screen") == []
     assert len(_submit(tracker, repo_env, experiment, "manifest")) == 1
     assert _submit(tracker, repo_env, experiment, "manifest") == []
