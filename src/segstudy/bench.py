@@ -22,7 +22,14 @@ import numpy as np
 from segstudy.model import init_variables
 from segstudy.optim import build_optimizer, state_nbytes
 
-WARMUP_FRAC, WEIGHT_DECAY, MULT_1D = 0.05, 0.1, 1.0  # the study's values (D13); timing does not depend on them
+WARMUP_FRAC, WEIGHT_DECAY = 0.05, 0.1  # the study's values (D13); timing does not depend on them
+# Each arm's own settings (D13, D40). ELO-Celo2's clip and bias correction are extra work per step, so they
+# are timed as the arm runs them.
+ARM_SETTINGS: dict[str, dict] = {
+    "celo2": {"mult_1d": 1.0},
+    "adamw": {},
+    "elo_celo2": {"mult_1d": 20.0, "clip_norm": 1.0, "bias_correction": True},
+}
 
 
 def bench(
@@ -49,9 +56,9 @@ def bench(
         total_steps=n_warmup + n_steps,
         warmup_frac=WARMUP_FRAC,
         weight_decay=WEIGHT_DECAY,
-        mult_1d=MULT_1D,
         theta_file=theta_file,
         theta_sha256=theta_sha256,
+        **ARM_SETTINGS.get(arm, {}),
     )
     state = tx.init(params)
     leaves, treedef = jax.tree.flatten(params)

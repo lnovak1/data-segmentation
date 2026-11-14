@@ -58,6 +58,12 @@ recorded in `docs/findings/`.
 | 3 | `segstudy submit test` | each fold model and the fold ensemble on the test set, behind the test lock |
 | 4 | `segstudy report` | tables and figures from MLflow alone |
 
+**Added arm** (D39, D40): ELO-Celo2 joined after the Celo2–AdamW result was reported. It runs stages 1 to 3
+unchanged, queued by arm: `segstudy submit screen --arm elo_celo2`, then `cv` and `test` the same way (always
+with `--arm`, because the other arms' test evaluations are behind the test lock). `segstudy fetch-weights` downloads its pinned
+weight file. The primary table of stage 4 stays Celo2 − AdamW; the added arm's comparisons are written to
+`added_arms.csv` once its test evaluation has finished.
+
 **One run** (D11, D22): 12,500 optimizer steps at batch 8, validation every 1,250 steps, the best of the 10
 checkpoints by validation micro Dice (ties to the earlier). Seed = fold index, the same for both arms.
 

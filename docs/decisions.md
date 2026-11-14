@@ -480,3 +480,133 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   `counts.dropped_through_chain`.
 - **Article:** Methods (leakage control, with D08) — "Groups were formed over the pool and the test set together,
   and every pool image grouped with a test image was removed from the pool."
+
+## D37 · The article adds three exploratory analyses; its numbers are generated and checked
+
+- **Date / decided by:** 2026-11-11 · Claude, while drafting the article at Leonardo Novak's request
+- **Status:** proposed (the author has not reviewed the draft yet)
+- **Decision:** the article (`paper/main.tex`, IEEE conference format) reports the protocol's results unchanged
+  and adds three analyses that were chosen after the test results were known: (1) the validation score after
+  each of the ten validations, with the difference paired by fold and the first validation that reaches a target
+  score; (2) the training loss and the norm of the applied update, averaged over the 1,250 steps before each
+  validation; (3) the two fold ensembles broken down by person-area bin (no person, small, large), with a paired
+  bootstrap interval per bin. The article names the three in its statistics section and labels them exploratory
+  where they appear; their intervals are not adjusted for the number of comparisons. The protocol's secondary
+  quantities that `segstudy report` does not tabulate (the screen's scores, optimizer update time and memory,
+  wall-clock time) are collected from MLflow by `paper/analysis/fetch_mlflow.py`. No number reaches the article
+  by hand: the tables are written by `paper/analysis/tables.py`, and every number typed in a sentence is
+  recomputed and compared with the text by `paper/analysis/check_numbers.py`.
+- **Why:** the protocol's result is one number with its interval. A reader also asks how the two optimizers got
+  there (Celo2 led on validation for most of training and ended behind on test) and on which images they differ
+  (the micro and the per-image differences have opposite signs). Answering needs analyses the protocol did not
+  plan, so they must be marked as such: they describe and suggest, they do not confirm. The generated tables
+  and the text check are there because a typed number goes stale as soon as a result or a sentence changes.
+- **Alternatives rejected:** report only the protocol's numbers (the opposite signs of the micro and macro
+  differences would stay unexplained); present the three analyses as results (they were chosen with the outcome
+  in view, and the target scores and the bins' comparison were not fixed in advance); add them to
+  `segstudy report` (it would change the code and the committed report after the test evaluation; the report
+  stays the confirmatory record and the article's analysis lives apart in `paper/analysis/`); adjust the
+  intervals for multiple comparisons (there is no family fixed in advance to adjust over; the article states
+  that they are unadjusted).
+- **Evidence:** `paper/analysis/supplementary.py` (it reproduces the report's bootstrap exactly before adding its
+  own) and its tables in `paper/analysis/out/`; `paper/analysis/check_numbers.py` (257 checks pass after D38; of the 357
+  numbers typed in the text, a change of one digit is noticed for 340, and the other 17 are names, layout and
+  definitions, listed in `paper/README.md`); `docs/research/2026-11-11-article-literature-facts.md` (the
+  numbers quoted from other papers).
+- **Article:** Methods (statistical analysis) — "Three analyses were added after the results were known and are
+  labeled exploratory where they appear." Results (convergence; analysis by person size) and Discussion.
+
+## D38 · The article is about the optimizer comparison; the protection of the split is one paragraph
+
+- **Date / decided by:** 2026-11-11 · Leonardo Novak (the instruction); Claude chose what stays in short form
+- **Status:** accepted (the two short passages that stay are open to the author's review)
+- **Decision:** the article presents itself as a comparison of two optimizers on a segmentation task, no longer
+  as a leakage-controlled study. Its title is "Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person
+  Segmentation" (before: "...: A Leakage-Controlled Comparison on COCO Person Segmentation"). Removed from the
+  text: the contribution "a leakage-controlled protocol"; the related-work subsection on data leakage and the
+  two references only it cited (Kapoor and Narayanan; Barz and Denzler); the methods subsection "Leakage
+  Control" (the three criteria with their thresholds, the audit of the first split, the sizes of the groups);
+  the keyword "data leakage"; the numbers of the final audit in the limitations. Kept in short form: one
+  paragraph in "Task and Data" (what was linked, the 141 pool images removed, the 19,859 left, linked images
+  in one fold) and two sentences in the limitations (similar photographs may remain on both sides of a split;
+  ImageNet was not checked against COCO). The study does not change: the split, D08, D30, D35 and D36 stand.
+- **Why:** the author asked for it: the subject of the paper is the segmentation comparison of Celo2 and AdamW.
+  The linking of photographs is a property of the split, not a result. The paragraph stays because Table I shows
+  a pool of 19,859 images where 20,000 were drawn, and because the folds are grouped. The two sentences stay so
+  that the article does not imply a split cleaner than the audit found.
+- **Alternatives rejected:** keep the leakage-controlled framing (not the subject of the paper); remove every
+  mention (the pool size of Table I would have no explanation, and a known limitation would be left out); move
+  the full description to an appendix (no room in eight pages; the repository holds it).
+- **Evidence:** `paper/main.tex` (8 pages before and after; the extracted text went from 43,086 to 40,653
+  characters); `paper/analysis/check_numbers.py` (257 checks pass; the checks of the removed sentences are gone,
+  and it still checks that no group is split across folds and that no image is in the pool and in the test
+  set). The full account stays in `docs/protocol.md`, D35, D36 and `docs/findings/2026-11-08-leakage-audit.md`.
+- **Article:** Methods (Task and Data), last paragraph; Discussion (Limitations, "Data"). This replaces the
+  "Methods (leakage control)" named in the Article field of D08, D35 and D36: their draft sentences with
+  thresholds are not in the article.
+
+## D39 · A third arm, ELO-Celo2, added after the primary result (revises D02)
+
+- **Date / decided by:** 2026-11-14 · Leonardo Novak
+- **Status:** accepted
+- **Decision:** ELO-Celo2 joins the study as a third arm and goes through the stages the other two went
+  through, unchanged: the LR screen on fold 0 over the same grid with the same selection rule (D10, D34), the
+  5-fold cross-validation at the selected rate (D07, D11, D22), and one evaluation on the 5,000 test images
+  (D05). The primary comparison stays Celo2 − AdamW (D12) and its table, `primary.csv`, never changes. The new
+  arm is compared with each of the two by the same fold-paired difference and the same paired bootstrap, in
+  `added_arms.csv` and two more rows of `bootstrap.csv`. It enters the report only once its test evaluation has
+  finished. D02's "two arms only" now reads "two primary arms and one added arm"; its exclusion of the quantum
+  and Muon arms stands.
+- **Why:** to compare the three optimizers by one method. ELO-Celo2 is Celo2's architecture with weights
+  meta-trained by a newer method from the same group, reported to beat Celo2 on every task its paper evaluates
+  (Huang et al., arXiv 2607.06772, Table 1 and Fig. 5), and here Celo2 ended 0.0032 test micro Dice below
+  AdamW. It is also the next reference for any later change to the learned update rule.
+- **Alternatives rejected:** the screen only, on validation (no test number comparable with the two arms); one
+  run at a hand-picked rate (not the tuning effort the other arms had); replacing the Celo2 arm (the primary
+  result is Celo2 − AdamW and is already reported).
+- **Evidence:** `tests/unit/test_config.py` (the Celo2 and AdamW run fingerprints are unchanged by the new
+  config section), `tests/unit/test_report.py` and `tests/integration/test_end_to_end.py` (the primary table is
+  byte-identical with and without the added arm).
+- **Article:** Methods (scope) and Limitations — "ELO-Celo2 was added after the Celo2–AdamW result was known.
+  It followed the same protocol, but its comparisons were not planned before the test set was first scored; we
+  report them separately from the primary comparison." The test images were scored once for each arm's
+  finished models, as D05 requires, and no setting of any arm was changed after a test score was seen.
+
+## D40 · ELO-Celo2 runs with its authors' recipe and pinned weights
+
+- **Date / decided by:** 2026-11-14 · Leonardo Novak (the recipe); Claude (the reading of the sources)
+- **Status:** accepted
+- **Decision:** the arm is `celo2_optax`'s forward pass at the commit already pinned (`bb7fd56`), with
+  (1) the weights `model.safetensors` of Hugging Face `DiamondXL/elo-celo2` at revision
+  `3bb134297a0d48ef0c31546219cf1beff50b9866`, SHA-256 `e2d9b3ed…f2cd`; (2) the gradient clipped element-wise to
+  ±1000 and then to global norm 1.0; (3) bias-corrected accumulators as MLP features; (4) AdamW with
+  β = (0.9, 0.95) and bias correction on 1-D parameters at 20 × the learning rate. Weight decay 0.1 and the
+  schedule are D13's, shared with the other arms. The four settings are keys of `[optim.elo_celo2]`.
+- **Why:** each arm runs as its authors recommend, as D13 did for Celo2. (2)–(4) are the settings of the two
+  evaluation commands in the ELO repository's README (`ELO_Celo2LOpt` with `meta_train=False`, ViT-B/16 and
+  GPT-2; github.com/xiaol827/ELO at `f6744c9`): `clip_grad=True`, `clip_norm=1.0`, `bias_correction=True`,
+  `adam_bias_correction=True`, `adam_lr_mult=20`, and weight decay 0.1 for the language model. That repository's
+  `celo2_optax.py` is byte-identical to the pinned one, so no new optimizer code had to be trusted; the arm
+  differs from Celo2's in the weight file and in these settings.
+- **Alternatives rejected:** only swapping the weight file under Celo2's recipe (it isolates the weights but
+  runs them outside the recipe their authors evaluated them with); both recipes as two arms (twice the cost);
+  PyLO's defaults for `ELO_CELO2_naive` (`adam_lr_mult` = 1 and no bias correction of the features: the
+  PyTorch port's defaults differ from the commands that produced the paper's results).
+- **Evidence:** `src/segstudy/optim/elo_celo2.py` and `tests/unit/test_elo_celo2.py`;
+  `docs/research/2026-11-14-celo-family-characteristics.md` §4.
+- **Limitations to state:**
+  - The comparison ELO-Celo2 − Celo2 mixes two things: the weights and the three recipe settings. This study
+    cannot separate them.
+  - The weights are published for PyTorch. Their names are mapped back by the inverse of the authors' converter
+    (`scripts/convert_celo2_checkpoint.py` of github.com/Belilovsky-Lab/pylo at `d05c6c1`), which copies each
+    tensor without transposing. The mapping could not be checked numerically against a second file:
+    `DiamondXL/celo2`, the Celo2 weights in the same format, is a different checkpoint from the official
+    `amoudgl/celo2` `theta.state` used by the Celo2 arm (no value in common).
+  - The paper's evaluations average the checkpoints of outer steps 97,500–100,000; the model card does not say
+    whether the published file is that average.
+  - Global-norm clipping to 1.0 makes the gradient's elements small on a 14-million-parameter network, where
+    the ε terms inside the MLP features matter; the authors evaluated the recipe on ViT-B/16, ResNet-50 and
+    GPT models, not on a U-Net.
+- **Article:** Methods (optimizers) — "ELO-Celo2 used the Celo2 update rule with the weights released by its
+  authors and the settings of their evaluation commands: gradient clipping at global norm 1, bias-corrected
+  input statistics, and a 20× learning rate for one-dimensional parameters."

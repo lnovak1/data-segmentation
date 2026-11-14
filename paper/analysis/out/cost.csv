@@ -1,0 +1,18 @@
+quantity,celo2,adamw,ratio
+trainable parameters,14328209,14328209,
+of which in tensors with >= 2 axes,14316624,14316624,
+tensors with >= 2 axes / with 1 axis,31 / 61,,
+parameters as float32 (MiB),54.66,54.66,
+optimizer update mean (ms),76.813,2.005,38.313
+optimizer update sd (ms),4.849,0.295,
+optimizer state (MiB),219.629,109.316,2.009
+peak device memory of the update (MiB),1416.940,467.254,3.032
+optimizer state / parameters,4.018,2.000,
+training runs,10,9,
+run duration mean (min),183.72,170.63,1.0767
+run duration sd (min),0.22,1.02,
+run duration shortest (min),183.31,169.74,
+run duration longest (min),184.12,172.38,
+all runs (GPU-hours),30.62,25.59,
+extra time per step in a run (ms),62.8,,
+both arms (GPU-hours),56.21,,

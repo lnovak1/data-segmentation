@@ -32,6 +32,23 @@ def _theta_path() -> Path:
 
 THETA_FILE = _theta_path()
 
+# ELO-Celo2's meta-trained MLP (2.6 KB, PyTorch names), pinned like Celo2's (D40).
+ELO_THETA_REPO, ELO_THETA_REVISION = "DiamondXL/elo-celo2", "3bb134297a0d48ef0c31546219cf1beff50b9866"
+ELO_THETA_SHA256 = "e2d9b3ed9a7454247aaeabe927ae4414904900baf44713a6ee8c6b730399f2cd"
+
+
+def _elo_theta_path() -> Path:
+    """The pinned ELO-Celo2 ``model.safetensors``, from the Hugging Face cache or downloaded once."""
+    try:
+        from huggingface_hub import hf_hub_download
+
+        return Path(hf_hub_download(ELO_THETA_REPO, "model.safetensors", revision=ELO_THETA_REVISION))
+    except Exception:  # offline: tests that need the file fail on the hash check, the rest still run
+        return REPO / "weights" / "elo_celo2" / "model.safetensors"
+
+
+ELO_THETA_FILE = _elo_theta_path()
+
 if os.environ.get("SEGSTUDY_REQUIRE_GPU") == "1":  # the PC's required checks run with the study's XLA flags
     from segstudy.config import apply_xla_flags
 
@@ -64,7 +81,9 @@ def optimizer_for(cfg: dict, arm: str, lr: float, total_steps: int):
         warmup_frac=cfg["train"]["warmup_frac"],
         weight_decay=o["weight_decay"],
         mult_1d=o.get("mult_1d"),
-        theta_file=o.get("theta", THETA_FILE),
+        clip_norm=o.get("clip_norm"),
+        bias_correction=o.get("bias_correction"),
+        theta_file=ELO_THETA_FILE if arm == "elo_celo2" else THETA_FILE,
         theta_sha256=o.get("theta_sha256"),
     )
 

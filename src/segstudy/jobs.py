@@ -49,7 +49,7 @@ from segstudy.queue import Job, refresh_parent
 from segstudy.stages import StageError, check_test_lock, cv_fold_runs, earlier_test_evaluations, evaluate_test
 from segstudy.tracking import MetricRow, Tracker
 from segstudy.train import Diverged, Stopped, run_fold
-from segstudy.weights import fetch_encoder, fetch_theta
+from segstudy.weights import fetch_arm_theta, fetch_encoder
 
 log = logging.getLogger("segstudy.jobs")
 
@@ -139,9 +139,10 @@ def _stage_bench(
             "--size",
             str(cfg["data"]["image_size"]),
         ]
-        if arm == "celo2":
-            sha = cfg["optim.celo2"]["theta_sha256"]
-            cmd += ["--theta-file", str(fetch_theta(sha, paths.weights_dir / "celo2")), "--theta-sha256", sha]
+        sha = cfg[f"optim.{arm}"].get("theta_sha256")
+        theta_file = fetch_arm_theta(arm, sha, paths.weights_dir)
+        if theta_file is not None:
+            cmd += ["--theta-file", str(theta_file), "--theta-sha256", sha]
         out = subprocess.run(cmd, capture_output=True, text=True, check=True)  # one process per arm: clean peaks
         r = json.loads(out.stdout.strip().splitlines()[-1])
         rows += [MetricRow(f"bench/{arm}/{k}", float(r[k]), 0) for k in ("ms_mean", "ms_std", "opt_state_mb")]

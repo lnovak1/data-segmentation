@@ -18,7 +18,7 @@ src/segstudy/
   config.py                 config parsing, run identity, machine paths
   data/                     COCO person masks, similarity, manifest + guards, audit, cache, loaders
   model.py, weights.py      Flax ResNet18-UNet; pinned weight download with hash checks
-  optim/                    celo2.py and adamw.py (one module per optimizer), schedule.py
+  optim/                    celo2.py, adamw.py and elo_celo2.py (one module per optimizer), schedule.py
   losses.py, metrics.py     Dice + BCE and pixel metrics over non-ignored pixels
   train.py, stages.py       one fold run; LR rule, test lock, test evaluation
   tracking.py               every MLflow call

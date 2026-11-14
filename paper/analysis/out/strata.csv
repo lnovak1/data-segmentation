@@ -1,0 +1,19 @@
+group,images,quantity,celo2,adamw,diff,lo,hi
+all,5000,micro Dice,0.871316,0.873199,-0.001883,-0.003919,0.000025
+all,5000,micro precision,0.880799,0.879862,0.000938,,
+all,5000,micro recall,0.862035,0.866637,-0.004602,,
+all,5000,mean per-image Dice,0.822972,0.828374,-0.005403,-0.009520,-0.001394
+person-free,2307,share predicted empty,0.920676,0.935847,-0.015171,-0.023840,-0.006935
+person-free,2307,mean per-image Dice,0.920676,0.935847,-0.015171,-0.023840,-0.006935
+with person,2693,micro Dice,0.876515,0.877672,-0.001158,-0.003053,0.000707
+with person,2693,micro precision,0.891489,0.888993,0.002497,,
+with person,2693,micro recall,0.862035,0.866637,-0.004602,,
+with person,2693,mean per-image Dice,0.739272,0.736306,0.002966,0.000347,0.005613
+small person,1365,micro Dice,0.782170,0.773111,0.009060,0.004932,0.013777
+small person,1365,micro precision,0.813468,0.802225,0.011243,,
+small person,1365,micro recall,0.753192,0.746036,0.007157,,
+small person,1365,mean per-image Dice,0.608325,0.601150,0.007175,0.002750,0.011679
+large person,1328,micro Dice,0.887961,0.890332,-0.002370,-0.004464,-0.000384
+large person,1328,micro precision,0.900722,0.899217,0.001505,,
+large person,1328,micro recall,0.875557,0.881620,-0.006062,,
+large person,1328,mean per-image Dice,0.873867,0.875228,-0.001361,-0.004050,0.001202

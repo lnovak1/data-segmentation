@@ -99,12 +99,36 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
     _git(clone, "push", "-q", "origin", "main", "protocol-v1")
 
     queue_and_run("prepare")
-    assert len(queue_and_run("screen")) == 4  # 2 arms × 2 LRs
-    assert len(queue_and_run("cv")) == 8  # 2 arms × folds 1–4
-    assert len(queue_and_run("test")) == 2
+    assert len(queue_and_run("screen")) == 6  # 3 arms × 2 LRs
+    assert len(queue_and_run("cv")) == 12  # 3 arms × folds 1–4
+    assert len(queue_and_run("test", arm="celo2")) == 1 and len(queue_and_run("test", arm="adamw")) == 1
 
+    # The study as it stood when the primary result was reported: ELO-Celo2 trained but not yet evaluated.
+    before = tmp_path / "reports_primary_only"
+    assert set(build_report(tracker, EXPERIMENT, before)) == {"celo2", "adamw"}
+    assert not (before / "added_arms.csv").exists()
+    primary_only = (before / "primary.csv").read_text()
+
+    assert len(queue_and_run("test", arm="elo_celo2")) == 1
     out = tmp_path / "reports"
     sources = build_report(tracker, EXPERIMENT, out)
+    assert set(sources) == {"celo2", "adamw", "elo_celo2"}
+    assert (out / "primary.csv").read_text() == primary_only  # the added arm never changes the primary table
+    with (out / "added_arms.csv").open() as f:
+        added = list(csv.DictReader(f))
+    assert [r["comparison"] for r in added[::9]] == ["elo_celo2 - adamw", "elo_celo2 - celo2"] and len(added) == 18
+    elo_children = {c.name: c for c in tracker.children(sources["elo_celo2"]["test_run"])}
+    assert [float(r["first_test_dice_micro"]) for r in added[:5]] == [
+        pytest.approx(elo_children[f"fold{k}"].metrics["test/dice_micro"]) for k in range(5)
+    ]
+    with (out / "bootstrap.csv").open() as f:
+        assert [r["comparison"].split(",")[0] for r in csv.DictReader(f)] == [
+            "celo2_ensemble - adamw_ensemble",
+            "elo_celo2_ensemble - adamw_ensemble",
+            "elo_celo2_ensemble - celo2_ensemble",
+        ]
+    with (out / "per_fold.csv").open() as f:
+        assert [r["arm"] for r in csv.DictReader(f)][::6] == ["celo2", "adamw", "elo_celo2"]
     for name in (
         "primary.csv",
         "per_fold.csv",

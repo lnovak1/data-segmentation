@@ -1,0 +1,29 @@
+group,count,images
+all,celo2 has the higher Dice,1467
+all,adamw has the higher Dice,1083
+all,same Dice,2450
+person-free,empty in both,2094
+person-free,empty only in celo2,30
+person-free,empty only in adamw,65
+person-free,empty in neither,118
+person-free,celo2 has the higher Dice,30
+person-free,adamw has the higher Dice,65
+person-free,same Dice,2212
+with person,missed by both (tp = 0),238
+with person,celo2 has the higher Dice,1437
+with person,adamw has the higher Dice,1018
+with person,same Dice,238
+small person,missed by both (tp = 0),229
+small person,celo2 has the higher Dice,699
+small person,adamw has the higher Dice,437
+small person,same Dice,229
+large person,missed by both (tp = 0),9
+large person,celo2 has the higher Dice,738
+large person,adamw has the higher Dice,581
+large person,same Dice,9
+all,celo2 tp pixels,70094561
+all,celo2 fp pixels,9486054
+all,celo2 fn pixels,11218318
+all,adamw tp pixels,70468737
+all,adamw fp pixels,9621954
+all,adamw fn pixels,10844142

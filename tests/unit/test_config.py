@@ -22,6 +22,27 @@ def test_shipped_config_matches_spec(cfg):
     assert cfg["model"]["encoder_sha256"] == "b1d1d36f298c29c07afa9d5be76d888b01d174824177026613bbd64a26612d19"
 
 
+def test_shipped_config_gives_elo_celo2_its_authors_recipe(cfg):  # D40
+    elo = cfg["optim.elo_celo2"]
+    assert elo == {
+        "weight_decay": 0.1,
+        "mult_1d": 20.0,
+        "clip_norm": 1.0,
+        "bias_correction": True,
+        "theta_sha256": "e2d9b3ed9a7454247aaeabe927ae4414904900baf44713a6ee8c6b730399f2cd",
+    }
+
+
+def test_adding_the_third_arm_keeps_the_finished_arms_run_identity(cfg):
+    """The Celo2 and AdamW runs of protocol-v1 recorded these fingerprints; a resume or a test evaluation of
+    them must still be accepted after ``[optim.elo_celo2]`` joined the config (D39)."""
+    assert config_sha256(cfg, "celo2") == "76408782d46c0c5e63c89f5cb9aa743e925fb49a0e96937768aed2587a423e75"
+    assert config_sha256(cfg, "adamw") == "3c243c1a89d6c48c57b02678dfced6e37bfa6cfb4011438835166bc82a4c1ffc"
+    assert set(run_identity(cfg, "elo_celo2")) & {"optim.celo2", "optim.adamw", "optim.elo_celo2"} == {
+        "optim.elo_celo2"
+    }
+
+
 def test_unknown_key_and_section_raise(tmp_cfg):
     with pytest.raises(ConfigError, match=r"train\.foo"):
         load_config(tmp_cfg({"train": {"foo": "1"}}))

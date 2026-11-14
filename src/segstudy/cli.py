@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from segstudy import weights
-from segstudy.config import load_config, machine_paths
+from segstudy.config import ARMS, load_config, machine_paths
 from segstudy.tracking import Tracker
 
 
@@ -38,9 +38,11 @@ def _fetch_weights(args: argparse.Namespace) -> None:
     encoder = weights.fetch_encoder(
         m["encoder_repo"], m["encoder_revision"], m["encoder_sha256"], paths.weights_dir / "encoder"
     )
-    theta = weights.fetch_theta(cfg["optim.celo2"]["theta_sha256"], paths.weights_dir / "celo2")
     print(f"encoder: {encoder}")
-    print(f"celo2 theta: {theta}")
+    for arm in ARMS:
+        theta = weights.fetch_arm_theta(arm, cfg[f"optim.{arm}"].get("theta_sha256"), paths.weights_dir)
+        if theta is not None:
+            print(f"{arm} theta: {theta}")
 
 
 def _run_job(args: argparse.Namespace) -> None:
@@ -167,8 +169,8 @@ def build_parser() -> argparse.ArgumentParser:
     fm.set_defaults(func=_fetch_manifest)
     sm = sub.add_parser("submit", help="queue the jobs of a stage on the training server")
     sm.add_argument("stage", choices=("manifest", "prepare", "bench", "screen", "cv", "test"))
-    sm.add_argument("--arm", choices=("celo2", "adamw"))
-    sm.add_argument("--extend", choices=("celo2", "adamw"), help="screen only: queue the extension this arm owes")
+    sm.add_argument("--arm", choices=ARMS)
+    sm.add_argument("--extend", choices=ARMS, help="screen only: queue the extension this arm owes")
     sm.add_argument("--reason", help="test only: why a CV that was already evaluated is evaluated again")
     sm.add_argument("--config", default="configs/coco_person.cfg")
     sm.add_argument("--repo", type=Path, default=Path.cwd())
