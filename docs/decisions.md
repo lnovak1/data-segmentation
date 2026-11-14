@@ -480,3 +480,67 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   `counts.dropped_through_chain`.
 - **Article:** Methods (leakage control, with D08) — "Groups were formed over the pool and the test set together,
   and every pool image grouped with a test image was removed from the pool."
+
+## D37 · The article adds three exploratory analyses; its numbers are generated and checked
+
+- **Date / decided by:** 2026-11-11 · Claude, while drafting the article at Leonardo Novak's request
+- **Status:** proposed (the author has not reviewed the draft yet)
+- **Decision:** the article (`paper/main.tex`, IEEE conference format) reports the protocol's results unchanged
+  and adds three analyses that were chosen after the test results were known: (1) the validation score after
+  each of the ten validations, with the difference paired by fold and the first validation that reaches a target
+  score; (2) the training loss and the norm of the applied update, averaged over the 1,250 steps before each
+  validation; (3) the two fold ensembles broken down by person-area bin (no person, small, large), with a paired
+  bootstrap interval per bin. The article names the three in its statistics section and labels them exploratory
+  where they appear; their intervals are not adjusted for the number of comparisons. The protocol's secondary
+  quantities that `segstudy report` does not tabulate (the screen's scores, optimizer update time and memory,
+  wall-clock time) are collected from MLflow by `paper/analysis/fetch_mlflow.py`. No number reaches the article
+  by hand: the tables are written by `paper/analysis/tables.py`, and every number typed in a sentence is
+  recomputed and compared with the text by `paper/analysis/check_numbers.py`.
+- **Why:** the protocol's result is one number with its interval. A reader also asks how the two optimizers got
+  there (Celo2 led on validation for most of training and ended behind on test) and on which images they differ
+  (the micro and the per-image differences have opposite signs). Answering needs analyses the protocol did not
+  plan, so they must be marked as such: they describe and suggest, they do not confirm. The generated tables
+  and the text check are there because a typed number goes stale as soon as a result or a sentence changes.
+- **Alternatives rejected:** report only the protocol's numbers (the opposite signs of the micro and macro
+  differences would stay unexplained); present the three analyses as results (they were chosen with the outcome
+  in view, and the target scores and the bins' comparison were not fixed in advance); add them to
+  `segstudy report` (it would change the code and the committed report after the test evaluation; the report
+  stays the confirmatory record and the article's analysis lives apart in `paper/analysis/`); adjust the
+  intervals for multiple comparisons (there is no family fixed in advance to adjust over; the article states
+  that they are unadjusted).
+- **Evidence:** `paper/analysis/supplementary.py` (it reproduces the report's bootstrap exactly before adding its
+  own) and its tables in `paper/analysis/out/`; `paper/analysis/check_numbers.py` (257 checks pass after D38; of the 357
+  numbers typed in the text, a change of one digit is noticed for 340, and the other 17 are names, layout and
+  definitions, listed in `paper/README.md`); `docs/research/2026-11-11-article-literature-facts.md` (the
+  numbers quoted from other papers).
+- **Article:** Methods (statistical analysis) — "Three analyses were added after the results were known and are
+  labeled exploratory where they appear." Results (convergence; analysis by person size) and Discussion.
+
+## D38 · The article is about the optimizer comparison; the protection of the split is one paragraph
+
+- **Date / decided by:** 2026-11-11 · Leonardo Novak (the instruction); Claude chose what stays in short form
+- **Status:** accepted (the two short passages that stay are open to the author's review)
+- **Decision:** the article presents itself as a comparison of two optimizers on a segmentation task, no longer
+  as a leakage-controlled study. Its title is "Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person
+  Segmentation" (before: "...: A Leakage-Controlled Comparison on COCO Person Segmentation"). Removed from the
+  text: the contribution "a leakage-controlled protocol"; the related-work subsection on data leakage and the
+  two references only it cited (Kapoor and Narayanan; Barz and Denzler); the methods subsection "Leakage
+  Control" (the three criteria with their thresholds, the audit of the first split, the sizes of the groups);
+  the keyword "data leakage"; the numbers of the final audit in the limitations. Kept in short form: one
+  paragraph in "Task and Data" (what was linked, the 141 pool images removed, the 19,859 left, linked images
+  in one fold) and two sentences in the limitations (similar photographs may remain on both sides of a split;
+  ImageNet was not checked against COCO). The study does not change: the split, D08, D30, D35 and D36 stand.
+- **Why:** the author asked for it: the subject of the paper is the segmentation comparison of Celo2 and AdamW.
+  The linking of photographs is a property of the split, not a result. The paragraph stays because Table I shows
+  a pool of 19,859 images where 20,000 were drawn, and because the folds are grouped. The two sentences stay so
+  that the article does not imply a split cleaner than the audit found.
+- **Alternatives rejected:** keep the leakage-controlled framing (not the subject of the paper); remove every
+  mention (the pool size of Table I would have no explanation, and a known limitation would be left out); move
+  the full description to an appendix (no room in eight pages; the repository holds it).
+- **Evidence:** `paper/main.tex` (8 pages before and after; the extracted text went from 43,086 to 40,653
+  characters); `paper/analysis/check_numbers.py` (257 checks pass; the checks of the removed sentences are gone,
+  and it still checks that no group is split across folds and that no image is in the pool and in the test
+  set). The full account stays in `docs/protocol.md`, D35, D36 and `docs/findings/2026-11-08-leakage-audit.md`.
+- **Article:** Methods (Task and Data), last paragraph; Discussion (Limitations, "Data"). This replaces the
+  "Methods (leakage control)" named in the Article field of D08, D35 and D36: their draft sentences with
+  thresholds are not in the article.

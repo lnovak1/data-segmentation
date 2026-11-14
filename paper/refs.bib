@@ -1,0 +1,318 @@
+% References of main.tex. ASCII only; accents are written as TeX macros.
+%
+% [V] = copied from docs/research/2026-10-17-celo2-facts-and-bibliography.md, where it was checked against
+%       the source. The other entries were checked on 2026-11-11 against the publisher's page, Crossref,
+%       arXiv or the project's own citation file; paper/README.md ("References") lists what was checked
+%       where. One detail is not in the record it was checked against: the LNCS volume number of
+%       lin2014coco (8693), which Crossref does not give.
+
+% ---------------------------------------------------------------- learned optimizers
+
+% [V]
+@inproceedings{moudgil2026celo2,
+  author    = {Moudgil, Abhinav and Knyazev, Boris and Belilovsky, Eugene},
+  title     = {{Celo2}: Towards Learned Optimization Free Lunch},
+  booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
+  year      = {2026},
+  note      = {arXiv:2602.19142},
+  url       = {https://openreview.net/forum?id=hxDB30LwVe}
+}
+
+% [V]
+@misc{moudgil2026celo2code,
+  author       = {Moudgil, Abhinav},
+  title        = {celo2: {Optax} implementation and pretrained weights},
+  year         = {2026},
+  howpublished = {\url{https://github.com/amoudgl/celo2} and \url{https://huggingface.co/amoudgl/celo2}},
+  note         = {{MIT} License}
+}
+
+% [V]
+@article{moudgil2025celo,
+  author  = {Moudgil, Abhinav and Knyazev, Boris and Lajoie, Guillaume and Belilovsky, Eugene},
+  title   = {{Celo}: Training Versatile Learned Optimizers on a Compute Diet},
+  journal = {Trans. Mach. Learn. Res.},
+  year    = {2025},
+  note    = {arXiv:2501.12670},
+  url     = {https://openreview.net/forum?id=SLqJbt4emY}
+}
+
+@inproceedings{andrychowicz2016learning,
+  author    = {Andrychowicz, Marcin and Denil, Misha and G{\'o}mez Colmenarejo, Sergio and Hoffman, Matthew W.
+               and Pfau, David and Schaul, Tom and Shillingford, Brendan and de Freitas, Nando},
+  title     = {Learning to learn by gradient descent by gradient descent},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {29},
+  pages     = {3981--3989},
+  year      = {2016}
+}
+
+@misc{metz2022velo,
+  author       = {Metz, Luke and Harrison, James and Freeman, C. Daniel and Merchant, Amil and Beyer, Lucas
+                  and Bradbury, James and Agrawal, Naman and Poole, Ben and Mordatch, Igor and Roberts, Adam
+                  and Sohl-Dickstein, Jascha},
+  title        = {{VeLO}: Training Versatile Learned Optimizers by Scaling Up},
+  year         = {2022},
+  howpublished = {arXiv:2211.09760}
+}
+
+@inproceedings{vicol2021pes,
+  author    = {Vicol, Paul and Metz, Luke and Sohl-Dickstein, Jascha},
+  title     = {Unbiased Gradient Estimation in Unrolled Computation Graphs with Persistent Evolution Strategies},
+  booktitle = {Proc. 38th Int. Conf. Machine Learning (ICML)},
+  series    = {Proc. Mach. Learn. Res.},
+  volume    = {139},
+  pages     = {10553--10563},
+  year      = {2021}
+}
+
+% ---------------------------------------------------------------- hand-designed optimizers
+
+@inproceedings{kingma2015adam,
+  author    = {Kingma, Diederik P. and Ba, Jimmy},
+  title     = {Adam: A Method for Stochastic Optimization},
+  booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
+  year      = {2015},
+  note      = {arXiv:1412.6980}
+}
+
+% [V]
+@inproceedings{loshchilov2019adamw,
+  author    = {Loshchilov, Ilya and Hutter, Frank},
+  title     = {Decoupled Weight Decay Regularization},
+  booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
+  year      = {2019},
+  note      = {arXiv:1711.05101}
+}
+
+@inproceedings{loshchilov2017sgdr,
+  author    = {Loshchilov, Ilya and Hutter, Frank},
+  title     = {{SGDR}: Stochastic Gradient Descent with Warm Restarts},
+  booktitle = {Proc. Int. Conf. Learning Representations (ICLR)},
+  year      = {2017},
+  note      = {arXiv:1608.03983}
+}
+
+@inproceedings{shazeer2018adafactor,
+  author    = {Shazeer, Noam and Stern, Mitchell},
+  title     = {Adafactor: Adaptive Learning Rates with Sublinear Memory Cost},
+  booktitle = {Proc. 35th Int. Conf. Machine Learning (ICML)},
+  series    = {Proc. Mach. Learn. Res.},
+  volume    = {80},
+  pages     = {4596--4604},
+  year      = {2018}
+}
+
+@misc{jordan2024muon,
+  author       = {Jordan, Keller and Jin, Yuchen and Boza, Vlado and You, Jiacheng and Cesista, Franz
+                  and Newhouse, Laker and Bernstein, Jeremy},
+  title        = {Muon: An optimizer for hidden layers in neural networks},
+  year         = {2024},
+  howpublished = {\url{https://kellerjordan.github.io/posts/muon/}}
+}
+
+% [V]
+@misc{liu2025muon,
+  author       = {Liu, Jingyuan and Su, Jianlin and Yao, Xingcheng and others},
+  title        = {Muon is Scalable for {LLM} Training},
+  year         = {2025},
+  howpublished = {arXiv:2502.16982}
+}
+
+% ---------------------------------------------------------------- comparing optimizers, variance
+
+@inproceedings{schmidt2021descending,
+  author    = {Schmidt, Robin M. and Schneider, Frank and Hennig, Philipp},
+  title     = {Descending through a Crowded Valley -- Benchmarking Deep Learning Optimizers},
+  booktitle = {Proc. 38th Int. Conf. Machine Learning (ICML)},
+  series    = {Proc. Mach. Learn. Res.},
+  volume    = {139},
+  pages     = {9367--9376},
+  year      = {2021}
+}
+
+@misc{choi2019empirical,
+  author       = {Choi, Dami and Shallue, Christopher J. and Nado, Zachary and Lee, Jaehoon
+                  and Maddison, Chris J. and Dahl, George E.},
+  title        = {On Empirical Comparisons of Optimizers for Deep Learning},
+  year         = {2019},
+  howpublished = {arXiv:1910.05446}
+}
+
+@misc{dahl2023algoperf,
+  author       = {Dahl, George E. and Schneider, Frank and Nado, Zachary and others},
+  title        = {Benchmarking Neural Network Training Algorithms},
+  year         = {2023},
+  howpublished = {arXiv:2306.07179}
+}
+
+@inproceedings{bouthillier2021variance,
+  author    = {Bouthillier, Xavier and Delaunay, Pierre and Bronzi, Mirko and others},
+  title     = {Accounting for Variance in Machine Learning Benchmarks},
+  booktitle = {Proc. Machine Learning and Systems (MLSys)},
+  volume    = {3},
+  pages     = {747--769},
+  year      = {2021}
+}
+
+@article{bengio2004variance,
+  author  = {Bengio, Yoshua and Grandvalet, Yves},
+  title   = {No Unbiased Estimator of the Variance of {K}-Fold Cross-Validation},
+  journal = {J. Mach. Learn. Res.},
+  volume  = {5},
+  pages   = {1089--1105},
+  year    = {2004}
+}
+
+@book{efron1993bootstrap,
+  author    = {Efron, Bradley and Tibshirani, Robert J.},
+  title     = {An Introduction to the Bootstrap},
+  publisher = {Chapman \& Hall},
+  address   = {New York, NY, USA},
+  year      = {1993}
+}
+
+% ---------------------------------------------------------------- data, model, loss, metrics
+
+@mastersthesis{zauner2010phash,
+  author  = {Zauner, Christoph},
+  title   = {Implementation and Benchmarking of Perceptual Image Hash Functions},
+  school  = {Upper Austria University of Applied Sciences, Hagenberg Campus},
+  month   = jul,
+  year    = {2010}
+}
+
+@inproceedings{lin2014coco,
+  author    = {Lin, Tsung-Yi and Maire, Michael and Belongie, Serge and Hays, James and Perona, Pietro
+               and Ramanan, Deva and Doll{\'a}r, Piotr and Zitnick, C. Lawrence},
+  title     = {Microsoft {COCO}: Common Objects in Context},
+  booktitle = {Computer Vision -- ECCV 2014},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {8693},
+  publisher = {Springer},
+  pages     = {740--755},
+  year      = {2014}
+}
+
+@article{russakovsky2015imagenet,
+  author  = {Russakovsky, Olga and Deng, Jia and Su, Hao and Krause, Jonathan and Satheesh, Sanjeev
+             and Ma, Sean and Huang, Zhiheng and Karpathy, Andrej and Khosla, Aditya and Bernstein, Michael
+             and Berg, Alexander C. and Fei-Fei, Li},
+  title   = {{ImageNet} Large Scale Visual Recognition Challenge},
+  journal = {Int. J. Comput. Vis.},
+  volume  = {115},
+  number  = {3},
+  pages   = {211--252},
+  year    = {2015}
+}
+
+% [V]
+@inproceedings{ronneberger2015unet,
+  author    = {Ronneberger, Olaf and Fischer, Philipp and Brox, Thomas},
+  title     = {{U-Net}: Convolutional Networks for Biomedical Image Segmentation},
+  booktitle = {Medical Image Computing and Computer-Assisted Intervention -- MICCAI 2015},
+  publisher = {Springer},
+  pages     = {234--241},
+  year      = {2015}
+}
+
+% [V]
+@inproceedings{he2016resnet,
+  author    = {He, Kaiming and Zhang, Xiangyu and Ren, Shaoqing and Sun, Jian},
+  title     = {Deep Residual Learning for Image Recognition},
+  booktitle = {Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {770--778},
+  year      = {2016}
+}
+
+% [V]
+@misc{Iakubovskii:2019,
+  author       = {Iakubovskii, Pavel},
+  title        = {{Segmentation Models Pytorch}},
+  year         = {2019},
+  howpublished = {\url{https://github.com/qubvel/segmentation_models.pytorch}}
+}
+
+@inproceedings{ioffe2015batchnorm,
+  author    = {Ioffe, Sergey and Szegedy, Christian},
+  title     = {Batch Normalization: Accelerating Deep Network Training by Reducing Internal Covariate Shift},
+  booktitle = {Proc. 32nd Int. Conf. Machine Learning (ICML)},
+  series    = {Proc. Mach. Learn. Res.},
+  volume    = {37},
+  pages     = {448--456},
+  year      = {2015}
+}
+
+@inproceedings{milletari2016vnet,
+  author    = {Milletari, Fausto and Navab, Nassir and Ahmadi, Seyed-Ahmad},
+  title     = {{V-Net}: Fully Convolutional Neural Networks for Volumetric Medical Image Segmentation},
+  booktitle = {Proc. 4th Int. Conf. 3D Vision (3DV)},
+  pages     = {565--571},
+  year      = {2016}
+}
+
+@article{dice1945measures,
+  author  = {Dice, Lee R.},
+  title   = {Measures of the Amount of Ecologic Association Between Species},
+  journal = {Ecology},
+  volume  = {26},
+  number  = {3},
+  pages   = {297--302},
+  year    = {1945}
+}
+
+@article{maierhein2024metrics,
+  author  = {Maier-Hein, Lena and Reinke, Annika and Godau, Patrick and others},
+  title   = {Metrics reloaded: recommendations for image analysis validation},
+  journal = {Nature Methods},
+  volume  = {21},
+  number  = {2},
+  pages   = {195--212},
+  year    = {2024}
+}
+
+% ---------------------------------------------------------------- software
+
+@misc{bradbury2018jax,
+  author       = {Bradbury, James and Frostig, Roy and Hawkins, Peter and Johnson, Matthew James
+                  and Katariya, Yash and Leary, Chris and Maclaurin, Dougal and Necula, George
+                  and Paszke, Adam and VanderPlas, Jake and Wanderman-Milne, Skye and Zhang, Qiao},
+  title        = {{JAX}: composable transformations of {Python}+{NumPy} programs},
+  year         = {2018},
+  howpublished = {\url{https://github.com/jax-ml/jax}}
+}
+
+@misc{heek2020flax,
+  author       = {Heek, Jonathan and Levskaya, Anselm and Oliver, Avital and Ritter, Marvin
+                  and Rondepierre, Bertrand and Steiner, Andreas and van Zee, Marc},
+  title        = {Flax: A neural network library and ecosystem for {JAX}},
+  year         = {2026},
+  note         = {Version 0.12.12},
+  howpublished = {\url{https://github.com/google/flax}}
+}
+
+@misc{deepmind2020jax,
+  author       = {{DeepMind} and Babuschkin, Igor and Baumli, Kate and others},
+  title        = {The {DeepMind} {JAX} Ecosystem},
+  year         = {2020},
+  howpublished = {\url{https://github.com/google-deepmind}}
+}
+
+@article{pedregosa2011sklearn,
+  author  = {Pedregosa, Fabian and Varoquaux, Ga{\"e}l and Gramfort, Alexandre and others},
+  title   = {Scikit-learn: Machine Learning in {Python}},
+  journal = {J. Mach. Learn. Res.},
+  volume  = {12},
+  pages   = {2825--2830},
+  year    = {2011}
+}
+
+@article{zaharia2018mlflow,
+  author  = {Zaharia, Matei and Chen, Andrew and Davidson, Aaron and others},
+  title   = {Accelerating the Machine Learning Lifecycle with {MLflow}},
+  journal = {IEEE Data Eng. Bull.},
+  volume  = {41},
+  number  = {4},
+  pages   = {39--45},
+  year    = {2018}
+}

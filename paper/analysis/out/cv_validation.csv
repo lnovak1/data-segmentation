@@ -1,0 +1,4 @@
+quantity,mean,sd,lo,hi
+celo2 best validation micro Dice,0.865878,0.004115,,
+adamw best validation micro Dice,0.866651,0.004453,,
+"celo2 - adamw, paired by fold",-0.000773,0.002554,-0.003945,0.002398
