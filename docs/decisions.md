@@ -544,3 +544,69 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Article:** Methods (Task and Data), last paragraph; Discussion (Limitations, "Data"). This replaces the
   "Methods (leakage control)" named in the Article field of D08, D35 and D36: their draft sentences with
   thresholds are not in the article.
+
+## D39 · A third arm, ELO-Celo2, added after the primary result (revises D02)
+
+- **Date / decided by:** 2026-11-14 · Leonardo Novak
+- **Status:** accepted
+- **Decision:** ELO-Celo2 joins the study as a third arm and goes through the stages the other two went
+  through, unchanged: the LR screen on fold 0 over the same grid with the same selection rule (D10, D34), the
+  5-fold cross-validation at the selected rate (D07, D11, D22), and one evaluation on the 5,000 test images
+  (D05). The primary comparison stays Celo2 − AdamW (D12) and its table, `primary.csv`, never changes. The new
+  arm is compared with each of the two by the same fold-paired difference and the same paired bootstrap, in
+  `added_arms.csv` and two more rows of `bootstrap.csv`. It enters the report only once its test evaluation has
+  finished. D02's "two arms only" now reads "two primary arms and one added arm"; its exclusion of the quantum
+  and Muon arms stands.
+- **Why:** to compare the three optimizers by one method. ELO-Celo2 is Celo2's architecture with weights
+  meta-trained by a newer method from the same group, reported to beat Celo2 on every task its paper evaluates
+  (Huang et al., arXiv 2607.06772, Table 1 and Fig. 5), and here Celo2 ended 0.0032 test micro Dice below
+  AdamW. It is also the next reference for any later change to the learned update rule.
+- **Alternatives rejected:** the screen only, on validation (no test number comparable with the two arms); one
+  run at a hand-picked rate (not the tuning effort the other arms had); replacing the Celo2 arm (the primary
+  result is Celo2 − AdamW and is already reported).
+- **Evidence:** `tests/unit/test_config.py` (the Celo2 and AdamW run fingerprints are unchanged by the new
+  config section), `tests/unit/test_report.py` and `tests/integration/test_end_to_end.py` (the primary table is
+  byte-identical with and without the added arm).
+- **Article:** Methods (scope) and Limitations — "ELO-Celo2 was added after the Celo2–AdamW result was known.
+  It followed the same protocol, but its comparisons were not planned before the test set was first scored; we
+  report them separately from the primary comparison." The test images were scored once for each arm's
+  finished models, as D05 requires, and no setting of any arm was changed after a test score was seen.
+
+## D40 · ELO-Celo2 runs with its authors' recipe and pinned weights
+
+- **Date / decided by:** 2026-11-14 · Leonardo Novak (the recipe); Claude (the reading of the sources)
+- **Status:** accepted
+- **Decision:** the arm is `celo2_optax`'s forward pass at the commit already pinned (`bb7fd56`), with
+  (1) the weights `model.safetensors` of Hugging Face `DiamondXL/elo-celo2` at revision
+  `3bb134297a0d48ef0c31546219cf1beff50b9866`, SHA-256 `e2d9b3ed…f2cd`; (2) the gradient clipped element-wise to
+  ±1000 and then to global norm 1.0; (3) bias-corrected accumulators as MLP features; (4) AdamW with
+  β = (0.9, 0.95) and bias correction on 1-D parameters at 20 × the learning rate. Weight decay 0.1 and the
+  schedule are D13's, shared with the other arms. The four settings are keys of `[optim.elo_celo2]`.
+- **Why:** each arm runs as its authors recommend, as D13 did for Celo2. (2)–(4) are the settings of the two
+  evaluation commands in the ELO repository's README (`ELO_Celo2LOpt` with `meta_train=False`, ViT-B/16 and
+  GPT-2; github.com/xiaol827/ELO at `f6744c9`): `clip_grad=True`, `clip_norm=1.0`, `bias_correction=True`,
+  `adam_bias_correction=True`, `adam_lr_mult=20`, and weight decay 0.1 for the language model. That repository's
+  `celo2_optax.py` is byte-identical to the pinned one, so no new optimizer code had to be trusted; the arm
+  differs from Celo2's in the weight file and in these settings.
+- **Alternatives rejected:** only swapping the weight file under Celo2's recipe (it isolates the weights but
+  runs them outside the recipe their authors evaluated them with); both recipes as two arms (twice the cost);
+  PyLO's defaults for `ELO_CELO2_naive` (`adam_lr_mult` = 1 and no bias correction of the features: the
+  PyTorch port's defaults differ from the commands that produced the paper's results).
+- **Evidence:** `src/segstudy/optim/elo_celo2.py` and `tests/unit/test_elo_celo2.py`;
+  `docs/research/2026-11-14-celo-family-characteristics.md` §4.
+- **Limitations to state:**
+  - The comparison ELO-Celo2 − Celo2 mixes two things: the weights and the three recipe settings. This study
+    cannot separate them.
+  - The weights are published for PyTorch. Their names are mapped back by the inverse of the authors' converter
+    (`scripts/convert_celo2_checkpoint.py` of github.com/Belilovsky-Lab/pylo at `d05c6c1`), which copies each
+    tensor without transposing. The mapping could not be checked numerically against a second file:
+    `DiamondXL/celo2`, the Celo2 weights in the same format, is a different checkpoint from the official
+    `amoudgl/celo2` `theta.state` used by the Celo2 arm (no value in common).
+  - The paper's evaluations average the checkpoints of outer steps 97,500–100,000; the model card does not say
+    whether the published file is that average.
+  - Global-norm clipping to 1.0 makes the gradient's elements small on a 14-million-parameter network, where
+    the ε terms inside the MLP features matter; the authors evaluated the recipe on ViT-B/16, ResNet-50 and
+    GPT models, not on a U-Net.
+- **Article:** Methods (optimizers) — "ELO-Celo2 used the Celo2 update rule with the weights released by its
+  authors and the settings of their evaluation commands: gradient clipping at global norm 1, bias-corrected
+  input statistics, and a 20× learning rate for one-dimensional parameters."
