@@ -610,3 +610,22 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Article:** Methods (optimizers) — "ELO-Celo2 used the Celo2 update rule with the weights released by its
   authors and the settings of their evaluation commands: gradient clipping at global norm 1, bias-corrected
   input statistics, and a 20× learning rate for one-dimensional parameters."
+
+## D41 · ELO-Celo2's learning rate: 1e-5
+
+- **Date / decided by:** 2026-11-15 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** ELO-Celo2 runs the cross-validation, and so the test evaluation, at a peak learning rate of 1e-5.
+- **Why:** on fold 0 it has the highest best-checkpoint validation micro Dice of the rates tried, 0.8765. It was
+  the lowest rate of the grid, so D10's extension ran 3e-6 first; that scored 0.8694, which leaves 1e-5 inside
+  the tried range.
+- **Alternatives rejected:** by the rule, 3e-6 (0.8694), 3e-5 (0.8675), 1e-4 (0.8358), 3e-4 (0.7794) and
+  1e-3 (0.6642). No rate diverged.
+- **Evidence:** `docs/findings/2026-11-15-elo-celo2-lr-screen.md`; MLflow experiment `coco-person`: screen
+  parent `e02646e78b5c47a389b032e30d3b47cc`, selected run `e6b3ca3c787b4eda87fbc37bf2cf7418`, extension run
+  `67d11313d78b4033a0210535f63264f4`; the tags `lr_selected` and `selection_note` of the CV parent
+  `589a668b57df4ca3b3f6d134671f86a9`.
+- **Article:** Methods (learning-rate selection); Results (screen table) — "For ELO-Celo2 the screen selected a
+  peak learning rate of 1e-5, the rate it selected for Celo2. It was the lowest rate of the grid, so 3e-6 was
+  also run, as the rule requires, and scored lower."
