@@ -93,32 +93,61 @@ def _curve(tracker: Tracker, run_ids: Sequence[str], key: str) -> tuple[np.ndarr
     return np.array(steps), values.mean(axis=0), values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros(len(steps))
 
 
-def label_offsets(end_values: dict[str, float], ylim: tuple[float, float]) -> dict[str, float]:
-    """Vertical offset (points) of each line's end label. Labels whose lines end closer than 5% of the y-range
-    form a group, and a group is spread :data:`LABEL_GAP_PT` apart around its middle so no two overlap."""
+def label_offsets(end_values: dict[str, float], ylim: tuple[float, float], axis_height_pt: float) -> dict[str, float]:
+    """Vertical offset (points) of each line's end label, so that no two labels overlap.
+
+    Each label wants to sit at its line's end. Labels that would be less than :data:`LABEL_GAP_PT` apart form a
+    cluster, and a cluster is laid out :data:`LABEL_GAP_PT` apart around the mean of its lines' ends. Spreading
+    a cluster can push it into a neighbour, so clusters are merged until none collide. The order of the labels
+    is always the order of the lines.
+    """
     low, high = ylim
     order = sorted(end_values, key=lambda arm: end_values[arm])
-    groups: list[list[str]] = []
-    for arm in order:
-        if groups and (end_values[arm] - end_values[groups[-1][-1]]) / (high - low) < 0.05:
-            groups[-1].append(arm)
+    at = [(end_values[arm] - low) / (high - low) * axis_height_pt for arm in order]
+    clusters = [[i] for i in range(len(order))]
+
+    def edges(cluster: list[int]) -> tuple[float, float]:
+        centre = sum(at[i] for i in cluster) / len(cluster)
+        half = LABEL_GAP_PT * (len(cluster) - 1) / 2
+        return centre - half, centre + half
+
+    j = 0
+    while j < len(clusters) - 1:
+        if edges(clusters[j + 1])[0] - edges(clusters[j])[1] < LABEL_GAP_PT - 1e-9:
+            clusters[j : j + 2] = [clusters[j] + clusters[j + 1]]
+            j = max(j - 1, 0)  # the merged cluster is taller: check it against the one below again
         else:
-            groups.append([arm])
-    return {arm: LABEL_GAP_PT * (i - (len(group) - 1) / 2) for group in groups for i, arm in enumerate(group)}
+            j += 1
+    offsets = {}
+    for cluster in clusters:
+        bottom = edges(cluster)[0]
+        for rank, i in enumerate(cluster):
+            offsets[order[i]] = bottom + LABEL_GAP_PT * rank - at[i]
+    return offsets
 
 
-def _direct_labels(ax: plt.Axes, ends: dict[str, tuple[float, float]]) -> None:
-    """Label each line at its end, in text ink (not the series colour)."""
-    offsets = label_offsets({arm: end[1] for arm, end in ends.items()}, ax.get_ylim())
-    for arm, dy in offsets.items():
-        ax.annotate(
-            LABELS[arm], ends[arm], xytext=(4, dy), textcoords="offset points", va="center", fontsize=8, color=INK
+def _direct_labels(ax: plt.Axes, ends: dict[str, tuple[float, float]]) -> dict[str, Any]:
+    """Label each line at its end, in text ink (not the series colour). The labels start on their lines;
+    :func:`_spread_labels` moves them apart once the layout has fixed the axis height."""
+    return {
+        arm: ax.annotate(
+            LABELS[arm], end, xytext=(4, 0), textcoords="offset points", va="center", fontsize=8, color=INK
         )
+        for arm, end in ends.items()
+    }
+
+
+def _spread_labels(fig: Any, ax: plt.Axes, ends: dict[str, tuple[float, float]], labels: dict[str, Any]) -> None:
+    height_pt = ax.get_window_extent().height * 72.0 / fig.dpi
+    offsets = label_offsets({arm: end[1] for arm, end in ends.items()}, ax.get_ylim(), height_pt)
+    for arm, label in labels.items():
+        label.xyann = (4, offsets[arm])
 
 
 def _figure(tracker: Tracker, fold_runs: dict[str, dict[int, str]], out_dir: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.6), sharex=True)
     panels = (("val/dice_micro", "Validation micro Dice"), ("train/loss", "Training loss (Dice + BCE)"))
+    placed = []
     for ax, (key, title) in zip(axes, panels, strict=True):
         ends = {}
         for arm in fold_runs:
@@ -126,7 +155,7 @@ def _figure(tracker: Tracker, fold_runs: dict[str, dict[int, str]], out_dir: Pat
             ax.fill_between(steps, mean - sd, mean + sd, color=COLORS[arm], alpha=0.15, linewidth=0)
             ax.plot(steps, mean, color=COLORS[arm], linewidth=1.5, label=LABELS[arm])
             ends[arm] = (steps[-1], mean[-1])
-        _direct_labels(ax, ends)
+        placed.append((ax, ends, _direct_labels(ax, ends)))
         ax.set_title(title, fontsize=10, color=INK, loc="left")
         ax.set_xlabel("optimizer step", fontsize=9, color=MUTED)
         ax.grid(True, color=GRID, linewidth=0.6)
@@ -138,6 +167,9 @@ def _figure(tracker: Tracker, fold_runs: dict[str, dict[int, str]], out_dir: Pat
     axes[0].legend(frameon=False, fontsize=8, loc="lower right")
     fig.text(0.01, 0.01, "mean ± sd over the 5 fold runs of each arm", fontsize=7, color=MUTED)
     fig.tight_layout(rect=(0, 0.04, 1, 1), w_pad=4)
+    fig.canvas.draw()  # fixes the axes' sizes, which the label spacing is measured against
+    for ax, ends, labels in placed:
+        _spread_labels(fig, ax, ends, labels)
     for suffix in ("pdf", "png"):
         fig.savefig(out_dir / f"curves.{suffix}", dpi=200)
     plt.close(fig)
