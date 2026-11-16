@@ -333,9 +333,15 @@ def cancel(tracker: Tracker, run_id: str) -> None:
 
 
 def resume(tracker: Tracker, run_id: str) -> None:
-    """Put a ``KILLED`` or ``FAILED`` job back in the queue; a training job continues from its checkpoint."""
+    """Put a ``KILLED`` or ``FAILED`` job back in the queue; a training job continues from its checkpoint.
+
+    The error of the failed attempt moves from the tag ``error`` to ``error_before_resume``: the record stays,
+    and the job no longer shows an old error while it runs or after it finishes."""
     run = tracker.get(run_id)
     if run.status not in ("KILLED", "FAILED"):
         raise JobError(f"run {run_id} is {run.status}; only KILLED or FAILED jobs can be resumed")
-    tracker.set_tags(run_id, {"cancel_requested": "false"})
+    tags = {"cancel_requested": "false"}
+    if run.tags.get("error"):
+        tags |= {"error": "", "error_before_resume": run.tags["error"]}
+    tracker.set_tags(run_id, tags)
     tracker.set_status(run_id, "SCHEDULED")

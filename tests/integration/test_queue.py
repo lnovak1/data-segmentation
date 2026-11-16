@@ -110,6 +110,25 @@ def test_cancel_and_resume(tracker, experiment):
         cancel(tracker, rid)
 
 
+def test_resume_moves_the_old_error_out_of_the_way(tracker, experiment):
+    """A job that failed and was queued again must not show its old error beside RUNNING or FINISHED; the
+    message is kept under another tag, so the record of the failed attempt is not lost."""
+    rid = tracker.create_run(experiment, "job", tags={"job.stage": "manifest"}, scheduled=True)
+    tracker.set_tags(rid, {"error": "stage screen needs an arm"})
+    tracker.set_status(rid, "FAILED")
+    resume(tracker, rid)
+    tags = tracker.get(rid).tags
+    assert tags["error"] == "" and tags["error_before_resume"] == "stage screen needs an arm"
+    assert [r["error"] for r in status(tracker, experiment) if r["run_id"] == rid] == [""]
+
+
+def test_resume_of_a_job_without_an_error_adds_no_error_tags(tracker, experiment):
+    rid = tracker.create_run(experiment, "job", tags={"job.stage": "manifest"}, scheduled=True)
+    cancel(tracker, rid)
+    resume(tracker, rid)
+    assert not {"error", "error_before_resume"} & set(tracker.get(rid).tags)
+
+
 def test_status_lists_jobs_newest_first(tracker, repo_env, experiment):
     _submit(tracker, repo_env, experiment, "manifest")
     rows = status(tracker, experiment)
