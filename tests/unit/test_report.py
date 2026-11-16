@@ -68,11 +68,33 @@ def test_pairwise_rows_give_each_fold_and_the_interval_of_the_difference():
     assert second[3]["difference"] == pytest.approx(0.02) and second[4]["difference"] == pytest.approx(0.0, abs=1e-12)
 
 
-def test_end_labels_closer_than_five_percent_of_the_axis_are_spread_out():
-    """Offsets are in points; the two-arm figure of the primary report keeps its ∓6 dodge."""
-    assert label_offsets({"celo2": 0.860, "adamw": 0.862}, (0.0, 1.0)) == {"celo2": -6.0, "adamw": 6.0}
-    assert label_offsets({"celo2": 0.2, "adamw": 0.8}, (0.0, 1.0)) == {"celo2": 0.0, "adamw": 0.0}
-    close = label_offsets({"celo2": 0.860, "adamw": 0.864, "elo_celo2": 0.862}, (0.0, 1.0))
-    assert close == {"celo2": -12.0, "elo_celo2": 0.0, "adamw": 12.0}
-    mixed = label_offsets({"celo2": 0.2, "adamw": 0.80, "elo_celo2": 0.81}, (0.0, 1.0))
-    assert mixed == {"celo2": 0.0, "adamw": -6.0, "elo_celo2": 6.0}
+def _label_positions(values, ylim, height):
+    """Where each label ends up, in points from the bottom of the axis."""
+    offsets = label_offsets(values, ylim, height)
+    low, high = ylim
+    return {arm: (v - low) / (high - low) * height + offsets[arm] for arm, v in values.items()}
+
+
+def test_end_labels_that_do_not_collide_stay_at_their_lines():
+    assert label_offsets({"celo2": 0.2, "adamw": 0.8}, (0.0, 1.0), 200.0) == {"celo2": 0.0, "adamw": 0.0}
+
+
+def test_two_colliding_end_labels_are_spread_evenly_around_their_middle():
+    """Lines ending 4 pt apart get labels 12 pt apart: each moves 4 pt away from the other."""
+    offsets = label_offsets({"celo2": 0.50, "adamw": 0.52}, (0.0, 1.0), 200.0)
+    assert offsets == {"celo2": pytest.approx(-4.0), "adamw": pytest.approx(4.0)}
+
+
+def test_spreading_one_pair_must_not_push_a_label_into_a_third():
+    """The report's own case (2026-11-16): Celo2 and AdamW end together and ELO-Celo2 just above them. Spreading
+    the pair alone moved AdamW's label onto ELO-Celo2's."""
+    values = {"celo2": 0.8658, "adamw": 0.8662, "elo_celo2": 0.8730}
+    at = _label_positions(values, (0.769, 0.885), 195.0)
+    assert at["celo2"] < at["adamw"] < at["elo_celo2"]  # the order of the lines is kept
+    assert at["adamw"] - at["celo2"] >= 12.0 - 1e-6 and at["elo_celo2"] - at["adamw"] >= 12.0 - 1e-6
+
+
+def test_a_label_far_from_a_colliding_pair_is_left_alone():
+    offsets = label_offsets({"celo2": 0.2, "adamw": 0.80, "elo_celo2": 0.81}, (0.0, 1.0), 200.0)
+    assert offsets["celo2"] == 0.0
+    assert offsets["adamw"] == pytest.approx(-5.0) and offsets["elo_celo2"] == pytest.approx(5.0)
