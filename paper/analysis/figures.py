@@ -17,9 +17,9 @@ second panel draws the loss of every single step, which is too noisy to read at 
 uses the window means of panel (c) instead. Panels (a) and (c) show protocol quantities (the screen, the
 training curves) in a form chosen for the article (decision D37).
 
-How the figure stays readable in print and for colour-blind readers: the two arms differ in colour *and* in
-marker shape (circle = Celo2, square = AdamW), text is drawn in ink and never in a series colour, and the
-fonts are embedded in the PDF as IEEE requires. The two colours are the report's
+How the figure stays readable in print and for colour-blind readers: the three arms differ in colour *and* in
+marker shape (circle = Celo2, square = AdamW, triangle = ELO-Celo2), text is drawn in ink and never in a
+series colour, and the fonts are embedded in the PDF as IEEE requires. The colours are the report's
 (``segstudy.report.COLORS``).
 """
 
@@ -36,9 +36,13 @@ import numpy as np
 
 from segstudy.report import COLORS
 
-ARMS = ("celo2", "adamw")
-LABELS = {"celo2": "Celo2", "adamw": "AdamW"}
-MARKERS = {"celo2": "o", "adamw": "s"}
+ARMS = ("celo2", "adamw", "elo_celo2")
+LABELS = {"celo2": "Celo2", "adamw": "AdamW", "elo_celo2": "ELO-Celo2"}
+MARKERS = {"celo2": "o", "adamw": "s", "elo_celo2": "^"}
+# Where the number of each arm's best screen score is written, in points from its marker. Celo2 and ELO-Celo2
+# have their best score at the same learning rate, so Celo2's label goes below and to the left of its marker,
+# where no line passes.
+BEST_LABEL = {"celo2": (-15, -13), "adamw": (0, 5), "elo_celo2": (0, 5)}
 INK, MUTED, GRID = "#1a1a1a", "#555555", "#dddddd"
 
 HERE = Path(__file__).resolve().parent
@@ -120,14 +124,14 @@ def main() -> None:
         ax_lr.annotate(
             f"{scores[best]:.3f}",
             (lrs[best], scores[best]),
-            xytext=(0, 5),
+            xytext=BEST_LABEL[arm],
             textcoords="offset points",
             ha="center",
             fontsize=7,
             color=INK,
         )
     ax_lr.set_xscale("log")
-    ax_lr.set_ylim(0.76, 0.885)
+    ax_lr.set_ylim(0.65, 0.90)
     style(ax_lr, "(a) Learning-rate screen, fold 0", "peak learning rate", "best validation micro Dice")
 
     # (b) validation micro Dice after each validation
@@ -155,7 +159,7 @@ def main() -> None:
         )
 
     handles, labels = ax_val.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, fontsize=8, handlelength=2.2)
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, fontsize=8, handlelength=2.2)
     fig.tight_layout(rect=(0, 0, 1, 0.93), w_pad=1.2)
 
     OUT.mkdir(parents=True, exist_ok=True)

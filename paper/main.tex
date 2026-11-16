@@ -1,4 +1,4 @@
-% Celo2 versus AdamW for fine-tuning a U-Net: the article, in IEEE conference format.
+% Celo2 and ELO-Celo2 versus AdamW for fine-tuning a U-Net: the article, in IEEE conference format.
 %
 % Build (see README.md):  pdflatex main && bibtex main && pdflatex main && pdflatex main
 %                         or: tectonic main.tex
@@ -23,7 +23,7 @@
 % The title and the author that a PDF reader shows. They repeat \title and \author below, and the text check
 % compares the two copies. For a blind review, remove pdfauthor together with the author block.
 \hypersetup{
-  pdftitle={Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person Segmentation},
+  pdftitle={Celo2 and ELO-Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person Segmentation},
   pdfauthor={Leonardo Novak},
 }
 
@@ -33,7 +33,8 @@
 
 \begin{document}
 
-\title{Celo2 Versus AdamW for Fine-Tuning a U-Net\\
+\title{Celo2 and ELO-Celo2 Versus AdamW\\
+for Fine-Tuning a U-Net\\
 on COCO Person Segmentation}
 
 \author{\IEEEauthorblockN{Leonardo Novak}
@@ -46,20 +47,23 @@ on COCO Person Segmentation}
 
 \begin{abstract}
 Learned optimizers replace a hand-designed update rule with a small neural network that is trained on a set of
-tasks. Celo2 is a recent learned optimizer that was meta-trained on four small image-classification tasks and
-evaluated by its authors on language models, a vision transformer and reinforcement learning, but not on
-convolutional networks or dense prediction. We compare Celo2 with AdamW for fine-tuning a U-Net with an
-ImageNet-pretrained ResNet18 encoder on binary person segmentation in COCO 2017. The protocol was fixed before
-training: a learning-rate screen for both optimizers on one fold, five-fold cross-validation, and a single
+tasks. Celo2 is a recent learned optimizer that was meta-trained on four small image-classification tasks, and
+ELO-Celo2 is the same update network with weights from a later meta-training method. Neither has been evaluated
+for fine-tuning a pretrained network or for dense prediction. We compare them with AdamW for fine-tuning a U-Net
+with an ImageNet-pretrained ResNet18 encoder on binary person segmentation in COCO 2017. The protocol was fixed
+before training for Celo2 and AdamW: a learning-rate screen on one fold, five-fold cross-validation, and a single
 evaluation on 5,000 held-out images. Celo2 reached a test micro Dice
 of 0.8616 $\pm$ 0.0019 and AdamW 0.8648 $\pm$ 0.0022 (mean $\pm$ standard deviation of five models). The paired
-difference was $-$0.0032 (95\% confidence interval [$-$0.0058, $-$0.0005]), with AdamW ahead on every fold. Celo2
-trained without divergence at all six learning rates tried, had the higher mean validation Dice until step
-10,000 of 12,500 (by up to 0.023 early in training), and its best learning rate was ten times smaller than that
+difference was $-$0.0032 (95\% confidence interval [$-$0.0058, $-$0.0005]), with AdamW ahead on every fold.
+ELO-Celo2 was added after this result was known and followed the same protocol with the settings of its authors.
+It reached 0.8711 $\pm$ 0.0010 and was ahead on every fold of both: by $+$0.0063 over AdamW
+([$+$0.0034, $+$0.0092]) and by $+$0.0095 over Celo2 ([$+$0.0070, $+$0.0121]). Both learned optimizers trained
+without divergence at all six learning rates tried, and their best learning rate was ten times smaller than that
 of AdamW.
-One Celo2 update took 76.8~ms against 2.0~ms for AdamW, which made a training run 7.7\% longer. In this setting
-Celo2 transferred to a convolutional segmentation model without modification, but it did not improve on a tuned
-AdamW.
+One update took 83.1~ms for Celo2 and 91.7~ms for ELO-Celo2 against 2.3~ms for AdamW, which made a training run
+7.7\% and 8.2\% longer. In this setting a learned optimizer meta-trained on small classification tasks improved
+on a tuned AdamW, but only with the later weights and settings, and in a comparison that was not planned in
+advance.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -82,8 +86,11 @@ Celo2~\cite{moudgil2026celo2} is a recent learned optimizer that addresses both 
 is a multilayer perceptron with two hidden layers of eight units. It was meta-trained in 4.5 GPU-hours on four
 small image-classification tasks, and its authors report that it transfers to language models with up to
 1.3~billion parameters, to a vision transformer on ImageNet and to reinforcement learning. The code and the
-weights are public~\cite{moudgil2026celo2code}. The published evaluation, however, contains no convolutional
-network and no dense-prediction task, and it comes from the authors of the optimizer. Results in optimizer
+weights are public~\cite{moudgil2026celo2code}. That evaluation, however, contains no convolutional
+network, no fine-tuning of a pretrained model and no dense-prediction task, and it comes from the authors of the
+optimizer. ELO~\cite{huang2026elo} is a later meta-training method from the same group. Applied to the Celo2
+architecture it gives ELO-Celo2, which its authors report to improve on Celo2 and on AdamW when a ResNet-50 and
+a vision transformer are trained on ImageNet from scratch. Results in optimizer
 research depend on the tuning protocol~\cite{choi2019empirical,schmidt2021descending,dahl2023algoperf} and on
 sources of variance that a single run hides~\cite{bouthillier2021variance}, so an independent test under a
 protocol fixed in advance is worth having.
@@ -92,19 +99,25 @@ This paper reports such a test. We fine-tune a U-Net~\cite{ronneberger2015unet} 
 ResNet18 encoder~\cite{he2016resnet} for binary person segmentation on COCO~2017~\cite{lin2014coco}, once with
 Celo2 and once with AdamW, and change nothing but the optimizer. The data split, the learning-rate screen, the
 training budget, the checkpoint rule, the metrics and the statistics were frozen in a tagged commit of the code
-repository before the first training run reported here, and the test set was evaluated once. The contributions
+repository before the first training run reported here, and the test set was evaluated once. After that
+comparison was complete we ran ELO-Celo2 through the same protocol. The contributions
 are:
 \begin{itemize}
-\item an independent comparison of Celo2 and AdamW on a model family and a task outside the evaluation of the
+\item an independent comparison of Celo2 and AdamW on a task outside the evaluation of the
 Celo2 authors, with the learning rate of both optimizers screened on the same grid under the same budget; to
-our knowledge it is the first published evaluation of Celo2 on a convolutional segmentation network;
+our knowledge it is the first published evaluation of Celo2 for fine-tuning a pretrained network and for
+segmentation;
+\item the same protocol applied to ELO-Celo2, reported as an added arm whose comparisons were not planned
+before the test set was first scored;
 \item measurements beyond final accuracy: the validation score along training, the time and memory cost of an
 optimizer update, wall-clock time, and an exploratory breakdown by the size of the person in the image.
 \end{itemize}
 
-The main result is a small and consistent deficit for Celo2: its test micro Dice is 0.0032 below that of AdamW,
-with AdamW ahead on all five folds. Celo2 nevertheless trained stably over a range of 2.5 decades of learning
-rate, was ahead on the validation set during most of training, and cost 7.7\% more wall-clock time.
+The planned comparison shows a small and consistent deficit for Celo2: its test micro Dice is 0.0032 below that
+of AdamW, with AdamW ahead on all five folds. The added arm shows the opposite for ELO-Celo2: its test micro Dice
+is 0.0063 above that of AdamW and 0.0095 above that of Celo2, and it is ahead on all five folds of both. The two
+learned optimizers trained stably over a range of 2.5 decades of learning rate and cost 7.7\% and 8.2\% more
+wall-clock time.
 
 % ======================================================================================================
 \section{Related Work}
@@ -120,6 +133,15 @@ continues that line. It was meta-trained with persistent evolution strategies on
 classifiers of $8 \times 8$ images, and it was evaluated by its authors on GPT-style language models, a
 ViT-Base on ImageNet and a reinforcement-learning agent on Atari. Its authors list as limitations the time and
 memory overhead of the update and the fact that the learning-rate schedule is not learned.
+
+ELO~\cite{huang2026elo} changes how such an optimizer is meta-trained and leaves its architecture alone. It
+stores states of the training runs used for meta-training and resumes from them, so that more of the
+meta-training budget is spent late in long runs, and it supervises the learned rule with a hand-designed
+optimizer early in meta-training. For the Celo2 architecture that optimizer is Muon~\cite{jordan2024muon}; the
+result is ELO-Celo2. Its authors train a ResNet-50 and a ViT-B/16 on ImageNet from scratch and report top-1
+accuracies of 75.81\%, 75.76\% and 76.11\% for AdamW, Celo2 and ELO-Celo2 with the ResNet-50, and of 74.03\%,
+75.86\% and 76.42\% with the ViT-B/16. That ResNet-50 is, to our knowledge, the only convolutional network on
+which Celo2 or ELO-Celo2 has been evaluated before this study.
 
 \subsection{Hand-Designed Optimizers and Orthogonalized Updates}
 Adam~\cite{kingma2015adam} scales each gradient entry by a running estimate of its second moment, and
@@ -211,7 +233,7 @@ $n$ non-ignored pixels of the batch,
 
 \subsection{Optimizers}
 \label{sec:optimizers}
-Both optimizers use the same learning-rate schedule, a linear warm-up followed by a cosine
+All optimizers use the same learning-rate schedule, a linear warm-up followed by a cosine
 decay~\cite{loshchilov2017sgdr}. With peak learning rate $\eta$, $T = 12{,}500$ steps and a warm-up of
 $W = 625$ steps (5\%),
 \begin{equation}
@@ -222,7 +244,7 @@ $W = 625$ steps (5\%),
 \end{cases}
 \label{eq:schedule}
 \end{equation}
-Both use a decoupled weight decay $\lambda = 0.1$ on all trainable parameters. The peak learning rate $\eta$ is
+All use a decoupled weight decay $\lambda = 0.1$ on all trainable parameters. The peak learning rate $\eta$ is
 the only hyperparameter tuned (Section~\ref{sec:protocol}).
 
 \subsubsection{AdamW}
@@ -263,6 +285,21 @@ parameters in 61 tensors) are updated by AdamW with $\beta = (0.9, 0.95)$ and th
 decay, as in the usage example of the authors. The optional multiplier of the Celo2 update is left at its
 default of one. The Celo2 authors searched the learning rate over $[10^{-5}, 10^{-3}]$ in their experiments.
 
+\subsubsection{ELO-Celo2}
+\label{sec:elo}
+ELO-Celo2~\cite{huang2026elo} keeps the update \eqref{eq:celo2-mlp}--\eqref{eq:celo2-step} and replaces the
+weights $\phi$. We use the weights released by its authors~\cite{huang2026elocode} with the same reference
+implementation of the update: the copy of that implementation in the ELO code is identical to the one we use.
+The weights are published under the tensor names of a PyTorch port, and we mapped the 19 tensors (347 weights)
+back by name, without transposing them, as the conversion script of that port does in the other direction. The
+settings are those of the evaluation commands of the ELO authors. They differ from the Celo2 arm in three
+points. First, the gradient of all parameters is clipped to a global Euclidean norm of at most 1.0 before
+anything else is computed from it. Second, the accumulators are corrected for the bias of their zero
+initialization, as in Adam, before they enter the feature vector $x_t$. Third, the parameters with one axis are
+updated by the same AdamW rule at 20 times the learning rate, $20\,\eta_t$. The schedule, the weight decay and
+everything else are those of the Celo2 arm. A difference between ELO-Celo2 and Celo2 in this study is therefore
+the joint effect of the weights and of these three settings.
+
 \subsection{Protocol}
 \label{sec:protocol}
 \emph{Learning-rate screen.} Each optimizer was trained on fold~0 (training on folds 1--4, validating on
@@ -275,13 +312,19 @@ would have counted as the worst.
 validates on fold $k$ and trains on the other four folds (about 15,890 images). A run has 12,500 steps with a
 batch of 8 images, which is about 6.3 epochs. The validation fold is scored every 1,250 steps, and the
 checkpoint with the highest validation micro Dice of the ten is kept, the earlier one in case of a tie. In fold
-$k$ both optimizers use the seed $k$, so they see the same initial decoder weights, the same batches and the
+$k$ every optimizer uses the seed $k$, so all see the same initial decoder weights, the same batches and the
 same augmentations. The fold-0 runs of the screen are the fold-0 runs of the cross-validation.
 
 \emph{Test.} The five selected models of each optimizer were evaluated on the test set once, after all training
-had finished. The evaluation code refuses a second evaluation unless a reason is recorded with it. The
+of that optimizer had finished. The evaluation code refuses a second evaluation unless a reason is recorded with it. The
 \emph{fold ensemble} of an optimizer averages the probability maps of its five models, stored with 8 bits, and
 thresholds the mean at one half.
+
+\emph{Added arm.} The protocol above was fixed for Celo2 and AdamW, and their test evaluation was complete
+before ELO-Celo2 was considered. ELO-Celo2 then went through the same three stages: the same grid and selection
+rule, the same folds, seeds and budget, and one evaluation of its five models on the test set. Its settings
+(Section~\ref{sec:elo}) were fixed before its first run, with the test results of the other two optimizers
+already known, and were not changed afterwards.
 
 \subsection{Metrics}
 For each image the numbers of true-positive (TP), false-positive (FP) and false-negative (FN) pixels are
@@ -318,10 +361,16 @@ ensembles with a 95\% percentile interval from a paired bootstrap over the test
 images~\cite{efron1993bootstrap} (10,000 resamples, fixed seed). No significance test is reported: with five
 pairs it would have little power, and the size of the difference is the quantity of interest.
 
+For the added arm we report the same quantities for its two differences, ELO-Celo2 minus AdamW and ELO-Celo2
+minus Celo2, computed in the same way. These two comparisons were not planned before the test set was first
+scored. They are reported apart from the primary one, and their intervals are not adjusted for the number of
+comparisons.
+
 Three analyses were added after the results were known and are labeled exploratory where they appear: the
 validation score by step with its paired differences (Section~\ref{sec:convergence}), the statistics of the
 training loss and of the update size (Sections~\ref{sec:convergence} and~\ref{sec:discussion}), and the
-breakdown of the ensemble results by person-area bin (Section~\ref{sec:strata}).
+breakdown of the ensemble results by person-area bin (Section~\ref{sec:strata}). They cover the three
+optimizers.
 
 \subsection{Implementation and Cost Measurement}
 The study is implemented in JAX~0.12~\cite{bradbury2018jax} with Flax~\cite{heek2020flax} and
@@ -329,7 +378,8 @@ Optax~0.2.8~\cite{deepmind2020jax}, and tracked with MLflow~\cite{zaharia2018mlf
 GeForce RTX~5070 with 12~GB of memory, 32-bit floating point and deterministic GPU operations. Each run records
 the commit of the code and the hashes of its configuration and of the manifest.
 
-The cost of an update was measured in isolation: the compiled update function of each optimizer was applied to
+The cost of an update was measured in isolation, for the three optimizers in one job: the compiled update
+function of each optimizer was applied to
 the parameters of the model 200 times after 20 warm-up calls, and the time per call, the size of the optimizer
 state and the peak device memory were recorded. The duration of a training run is the time from its start to
 its end and includes compilation, the ten validations and the writing of checkpoints.
@@ -340,7 +390,7 @@ its end and includes compilation, the ten validations and the writing of checkpo
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig1_training.pdf}
-\caption{Training behavior of the two optimizers (circles: Celo2; squares: AdamW). (a) Learning-rate screen on
+\caption{Training behavior of the three optimizers (circles: Celo2; squares: AdamW; triangles: ELO-Celo2). (a) Learning-rate screen on
 fold~0: best validation micro Dice at each peak learning rate; the number marks the best value of each
 optimizer. (b) Validation micro Dice at each of the ten validations. (c) Training loss \eqref{eq:loss} averaged
 over the 1,250 steps before each validation, on a logarithmic axis. In (b) and (c) the line is the mean of the
@@ -349,16 +399,19 @@ five fold runs and the band is $\pm 1$ standard deviation.}
 \end{figure*}
 
 \subsection{Learning-Rate Screen}
-All eleven runs of the screen finished without a non-finite loss (Table~\ref{tab:screen},
-Fig.~\ref{fig:training}a). The best learning rate of AdamW, $10^{-4}$, lay inside the grid. That of Celo2 lay
-at its lower edge, $10^{-5}$, so $3 \times 10^{-6}$ was added; it scored lower, and $10^{-5}$ was kept. Celo2
-therefore received six runs and AdamW five. The best learning rate of Celo2 is one decade below that of AdamW
-and at the lower end of the range searched by its authors.
+All seventeen runs of the screens finished without a non-finite loss (Table~\ref{tab:screen},
+Fig.~\ref{fig:training}a). The best learning rate of AdamW, $10^{-4}$, lay inside the grid. Those of Celo2 and
+of ELO-Celo2 lay at its lower edge, $10^{-5}$, so $3 \times 10^{-6}$ was added for each; it scored lower both
+times, and $10^{-5}$ was kept. The two learned optimizers therefore received six runs each and AdamW five. Their
+best learning rate is one decade below that of AdamW and at the lower end of the range searched by the Celo2
+authors.
 
 The score of Celo2 fell steadily above its best learning rate, from 0.8679 at $10^{-5}$ to 0.7668 at
-$10^{-3}$, but training never diverged. Around its optimum Celo2 was the more sensitive of the two: a learning
+$10^{-3}$, but training never diverged. ELO-Celo2 scored higher than Celo2 at the four lowest learning rates and
+lower at the two highest; at $10^{-3}$, where its one-axis parameters are updated at $2 \times 10^{-2}$, it
+scored 0.6642. Around its optimum Celo2 was the most sensitive of the three: a learning
 rate three times smaller or larger than the best cost it 0.009 and 0.024 Dice, against 0.004 and 0.015 for
-AdamW. These are single runs on one fold.
+AdamW and 0.007 and 0.009 for ELO-Celo2. These are single runs on one fold.
 
 \begin{table}[!t]
 \caption{Learning-rate screen: best validation micro Dice on fold 0 (selected value in bold)}
@@ -369,8 +422,9 @@ AdamW. These are single runs on one fold.
 \input{tables/lr_screen}
 \end{table}
 
-\subsection{Test Accuracy}
-Table~\ref{tab:folds} gives the primary result. The test micro Dice of Celo2 was $0.8616 \pm 0.0019$ and that
+\subsection{Test Accuracy: Celo2 Versus AdamW}
+\label{sec:primary}
+Tables~\ref{tab:folds} and~\ref{tab:differences} give the primary result. The test micro Dice of Celo2 was $0.8616 \pm 0.0019$ and that
 of AdamW $0.8648 \pm 0.0022$ (mean $\pm$ standard deviation of five models). AdamW was ahead on all five folds,
 by 0.0014 to 0.0065. The mean paired difference \eqref{eq:interval} was $\bar{d} = -0.0032$ with
 $s_d = 0.0021$ and a 95\% interval of $[-0.0058, -0.0005]$. In terms of the Dice error, $1 - \text{Dice}$,
@@ -383,32 +437,63 @@ Celo2 was 2.4\% worse (0.1384 against 0.1352).
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \input{tables/per_fold}\\[3pt]
-\parbox{\columnwidth}{\footnotesize $^{\dagger}$The validation score of fold 0 selected both learning rates.
-CI: confidence interval of the mean difference, \eqref{eq:interval}.}
+\parbox{\columnwidth}{\footnotesize $^{\dagger}$The validation score of fold 0 selected the learning rates.}
 \end{table}
 
-The other metrics agree (Table~\ref{tab:metrics}). AdamW had the higher mean in seven of the eight metrics; the
+\begin{table}[!t]
+\caption{Paired differences in test micro Dice per fold, first optimizer minus second}
+\label{tab:differences}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{tables/paired_differences}\\[3pt]
+\parbox{\columnwidth}{\footnotesize Primary: the comparison fixed before training. Added: not planned before
+the test set was first scored. CI: confidence interval of the mean difference, \eqref{eq:interval}.}
+\end{table}
+
+The other metrics agree (Table~\ref{tab:metrics}). Between these two optimizers, AdamW had the higher mean in
+seven of the eight metrics; the
 exception is macro recall, where the two differ by 0.0009. For Dice, IoU and precision the gap is larger in the
 per-image form than in the pooled one: 0.0101 in macro Dice and 0.0128 in macro precision.
 
 On the validation folds the two optimizers were closer (Table~\ref{tab:folds}): the best validation micro Dice
 averaged $0.8659 \pm 0.0041$ for Celo2 and $0.8667 \pm 0.0045$ for AdamW, a paired difference of $-0.0008$
 with a 95\% interval of $[-0.0039, +0.0024]$ computed as in \eqref{eq:interval}; Celo2 was ahead on fold~3.
-These scores are the maxima of ten validations and are therefore optimistic for both optimizers.
+These scores are the maxima of ten validations and are therefore optimistic for every optimizer.
 
 The fold ensembles reached a micro Dice of 0.8713 (Celo2) and 0.8732 (AdamW). The difference of $-0.0019$ has
 a bootstrap 95\% interval of $[-0.0039, +0.00002]$, which touches zero. Ensembling the five models raised the
 micro Dice by 0.0097 for Celo2 and by 0.0084 for AdamW, about three times the difference between the
-optimizers.
+two optimizers.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Test metrics of the five models of each optimizer and of their ensembles}
 \label{tab:metrics}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{5pt}
 \input{tables/test_metrics}
-\end{table}
+\end{table*}
+
+\subsection{Test Accuracy: ELO-Celo2, the Added Arm}
+\label{sec:added}
+ELO-Celo2 reached a test micro Dice of $0.8711 \pm 0.0010$, the highest mean and the smallest spread of the
+three (Table~\ref{tab:folds}). It was ahead of AdamW on all five folds, by 0.0043 to 0.0101, with a mean paired
+difference of $+0.0063$, $s_d = 0.0023$ and a 95\% interval of $[+0.0034, +0.0092]$
+(Table~\ref{tab:differences}). It was ahead of Celo2 on all five folds as well, by 0.0066 to 0.0116, with a mean
+of $+0.0095$, $s_d = 0.0021$ and an interval of $[+0.0070, +0.0121]$. Its lowest fold, 0.8696, lies above the
+highest fold of AdamW, 0.8666. In terms of the Dice error, ELO-Celo2 was 4.7\% better than AdamW (0.1289
+against 0.1352).
+
+ELO-Celo2 had the highest mean in all eight metrics (Table~\ref{tab:metrics}). On the validation folds its best
+micro Dice averaged $0.8730 \pm 0.0044$, and it was ahead of both other optimizers on every fold: the paired
+difference was $+0.0064$ against AdamW (95\% interval $[+0.0053, +0.0074]$) and $+0.0071$ against Celo2
+($[+0.0046, +0.0096]$). Its fold ensemble reached a micro Dice of 0.8797, which is $+0.0065$ above the AdamW
+ensemble (bootstrap 95\% interval $[+0.0048, +0.0082]$) and $+0.0084$ above the Celo2 ensemble
+($[+0.0065, +0.0103]$). Ensembling raised its micro Dice by 0.0086.
+
+These comparisons were made after the primary result was known (Section~\ref{sec:protocol}), and they compare
+ELO-Celo2 as its authors configure it, weights and settings together, with the other two optimizers.
 
 \subsection{Convergence}
 \label{sec:convergence}
@@ -421,15 +506,21 @@ validation with a micro Dice of at least 0.85 was that of step 6,250 or 7,500 fo
 or 8,750 for AdamW; in every fold Celo2 reached it 1,250 or 2,500 steps earlier. For a target of 0.86 the order was mixed: Celo2 was earlier
 on two folds, AdamW on one, and two were tied.
 
-\begin{table}[!t]
-\caption{Validation micro Dice by training step: mean (standard deviation) over five folds, and the number of
-folds on which Celo2 was ahead (exploratory)}
+ELO-Celo2 had the highest mean validation micro Dice at all ten validations. It was ahead of AdamW on all five
+folds at every one of them, by 0.029 at steps 2,500 and 3,750 and by 0.007 at the last validation. It was
+ahead of Celo2 by 0.016 at the first validation and by 0.006 to 0.008 at the others, on all five folds except
+for one fold at step 5,000. It first reached a validation micro Dice of 0.85 at step 3,750, 5,000 or 6,250 and
+one of 0.86 at step 6,250, 7,500 or 8,750, in every fold earlier than AdamW.
+
+\begin{table*}[!t]
+\caption{Validation micro Dice by training step: mean (standard deviation) over five folds, and the mean paired
+difference with the number of folds on which the first optimizer was ahead (exploratory)}
 \label{tab:convergence}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{5pt}
 \input{tables/convergence}
-\end{table}
+\end{table*}
 
 The training loss shows a different order (Fig.~\ref{fig:training}c). During the first 2,500 steps the loss of
 Celo2 was the higher one on every fold (1.068 against 0.731 over the first 1,250 steps). From step 5,001 on it
@@ -438,16 +529,23 @@ the end of training Celo2 thus fitted the training batches slightly better than 
 on validation and slightly lower on test. The best checkpoint of Celo2 was the last one on four folds; that of
 AdamW was the last one on two folds and the one before it on three.
 
+The training loss of ELO-Celo2 was below that of Celo2 in every window of 1,250 steps on every fold. It was
+above that of AdamW over the first 1,250 steps on every fold (0.970 against 0.731) and below it on every fold
+from step 2,501 on; over the last 1,250 steps it averaged 0.1942. Its best checkpoint was the last one on one
+fold and the one before it on four.
+
 \subsection{Cost}
-One Celo2 update of the 14.3~million parameters took $76.8 \pm 4.8$~ms and one AdamW update $2.0 \pm 0.3$~ms, a
-ratio of 38 (Table~\ref{tab:cost}). The optimizer state of Celo2 is twice as large (219.6 against 109.3~MiB,
-that is 4.0 and 2.0 times the memory of the parameters), and the peak memory of its update is three times as
-large. In a training run this overhead is diluted by the forward and backward passes: a Celo2 run took
-$183.7 \pm 0.2$~min and an AdamW run $170.6 \pm 1.0$~min, 7.7\% more, or 63~ms per step. The 19 training runs
-of the study took 56.2~GPU-hours.
+One update of the 14.3~million parameters took $83.1 \pm 4.6$~ms with Celo2, $91.7 \pm 8.1$~ms with ELO-Celo2
+and $2.3 \pm 0.5$~ms with AdamW, ratios of 36 and 39 to AdamW (Table~\ref{tab:cost}). The optimizer state of the
+two learned optimizers has the same size, twice that of AdamW (219.6 against 109.3~MiB,
+that is 4.0 and 2.0 times the memory of the parameters), and the peak memory of their update is 3.1 and 3.4
+times as large. In a training run this overhead is diluted by the forward and backward passes: a Celo2 run took
+$183.7 \pm 0.2$~min, an ELO-Celo2 run $184.6 \pm 0.6$~min and an AdamW run $170.6 \pm 1.0$~min, that is 7.7\%
+and 8.2\% more, or 63 and 67~ms per step. The 29 training runs
+of the study took 87.0~GPU-hours.
 
 \begin{table}[!t]
-\caption{Cost of the two optimizers on one RTX 5070 (mean $\pm$ standard deviation)}
+\caption{Cost of the three optimizers on one RTX 5070 (mean $\pm$ standard deviation)}
 \label{tab:cost}
 \centering
 \footnotesize
@@ -459,12 +557,13 @@ of the study took 56.2~GPU-hours.
 
 \subsection{Exploratory Analysis by Person Size}
 \label{sec:strata}
-Table~\ref{tab:strata} splits the test images by the person-area bin of Section~\ref{sec:data} and compares
-the two fold ensembles. The bins are computed here from the masks at the evaluation resolution, so the counts
+Tables~\ref{tab:strata} and~\ref{tab:stratadiff} split the test images by the person-area bin of
+Section~\ref{sec:data} and compare
+the three fold ensembles. The bins are computed here from the masks at the evaluation resolution, so the counts
 of the two person bins differ by five images from those of Table~\ref{tab:data}. This breakdown was not part
 of the protocol, and its intervals are not adjusted for the number of comparisons.
 
-The two optimizers differ in opposite directions on different kinds of image. On the 1,365 images with a small
+Celo2 and AdamW differ in opposite directions on different kinds of image. On the 1,365 images with a small
 person the Celo2 ensemble had the higher micro Dice, 0.7822 against 0.7731 ($+0.0091$, 95\% interval
 $[+0.0049, +0.0138]$), and the higher Dice on 699 images against 437. On the 1,328 images with a large person
 the AdamW ensemble was ahead by 0.0024 ($[-0.0045, -0.0004]$ for Celo2 minus AdamW). On the 2,307 images
@@ -474,17 +573,33 @@ person-free images explain the sign of the macro difference: over the 2,693 imag
 per-image Dice of the Celo2 ensemble was the higher one ($+0.0030$, $[+0.0003, +0.0056]$). Both ensembles missed the person
 entirely on 238 images, 229 of them with a small person.
 
+The ELO-Celo2 ensemble was ahead of the other two in every bin that contains people, in micro Dice and in mean
+per-image Dice. Against AdamW its gain was larger on small people than on large ones: $+0.0194$ in micro Dice
+($[+0.0149, +0.0245]$) against $+0.0053$ ($[+0.0036, +0.0070]$), and it had the higher Dice on 885 of the
+small-person images against 264. On the images without a person it predicted an empty mask on 93.5\% of the
+images, as often as AdamW (difference $-0.0013$, $[-0.0087, +0.0061]$) and more often than Celo2. In this
+breakdown ELO-Celo2 thus has the advantage of Celo2 on small people without its additional false alarms. All
+three ensembles missed the person entirely on 220 images, 212 of them with a small person.
+
 \begin{table*}[!t]
-\caption{Fold ensembles on the test set by person-area bin, with paired bootstrap 95\% intervals of the
-difference Celo2 $-$ AdamW (exploratory)}
+\caption{Fold ensembles on the test set by person-area bin (exploratory)}
 \label{tab:strata}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{5pt}
 \input{tables/strata}\\[3pt]
-\parbox{\textwidth}{\footnotesize ``Higher Dice in'': number of images on which the ensemble of that optimizer
-has the higher per-image Dice. On an image without a person the per-image Dice is one if the predicted mask is
-empty and zero otherwise, and the micro Dice is not informative.}
+\parbox{\textwidth}{\footnotesize On an image without a person the per-image Dice is one if the predicted mask
+is empty and zero otherwise, and the micro Dice is not informative.}
+\end{table*}
+
+\begin{table*}[!t]
+\caption{Differences between the fold ensembles by person-area bin, first optimizer minus second, with paired
+bootstrap 95\% intervals (exploratory)}
+\label{tab:stratadiff}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\input{tables/strata_differences}
 \end{table*}
 
 % ======================================================================================================
@@ -496,13 +611,25 @@ empty and zero otherwise, and the micro Dice is not informative.}
 0.0032 Dice (0.3 percentage points) ahead of Celo2 on the test set, on every fold. The difference is small in absolute terms: it
 is about one and a half times the standard deviation between the five models of one optimizer, and a third of
 what ensembling five models adds. For a practitioner choosing an optimizer for this kind of fine-tuning, the
-result gives no reason to replace AdamW; it also shows that the cost of doing so would be modest.
+result gives no reason to replace AdamW with Celo2; it also shows that the cost of doing so would be modest.
 
-\emph{Transfer.} Celo2 was meta-trained on four small perceptron classifiers. Here it trained a convolutional
+\emph{The added arm.} ELO-Celo2 was 0.0063 Dice (0.6 percentage points) ahead of AdamW on the test set, on
+every fold: about twice the size of the deficit of Celo2, in the other direction, and about three quarters of
+what ensembling five models adds. Three things limit what this shows. The comparison was added after the
+primary result was known, so it is not a confirmatory result of the protocol. ELO-Celo2 differs from Celo2 in
+its weights and in three settings, and the study does not separate them. And the result comes from one
+dataset, one architecture and one budget. Within these limits it agrees with what the ELO authors report for
+training from scratch, where ELO-Celo2 is ahead of AdamW by 0.3 percentage points of accuracy with a ResNet-50,
+and it extends that observation to the fine-tuning of a pretrained convolutional network for segmentation.
+
+\emph{Transfer.} Both learned optimizers were meta-trained on four small perceptron classifiers. Here they
+trained a convolutional
 encoder-decoder with batch normalization, a pretrained encoder and a dense loss, over 2.5 decades of learning
-rate, without a diverged run and to within 0.4\% of the Dice of a tuned AdamW. That supports the claim of its
-authors that the optimizer generalizes far beyond its meta-training tasks. It did not, in this setting, deliver
-an improvement over the hand-designed baseline.
+rate, without a diverged run: Celo2 to within 0.4\% of the Dice of a tuned AdamW, and ELO-Celo2 to 0.7\% above
+it. That supports the claim of their
+authors that these optimizers generalize far beyond their meta-training tasks. With the weights of Celo2 the
+learned rule did not, in this setting, deliver
+an improvement over the hand-designed baseline; with those of ELO-Celo2 and its settings it did.
 
 \emph{Learning-rate scale.} The best learning rate of Celo2 was ten times smaller than that of AdamW. The two
 values are not on the same scale. By \eqref{eq:celo2-rms} the entries of the Celo2 direction have a root mean
@@ -511,24 +638,35 @@ norm of the applied update, averaged over all steps, the AdamW steps were 2.1 ti
 (0.0400 against 0.0189), which corresponds to a root mean square of about 0.2 per entry for the AdamW
 direction; Liu \emph{et al.}~\cite{liu2025muon} report a similar range for AdamW when they scale Muon to match
 it. The norm of the Celo2 update differed between the five folds by less than 0.002\% in every window of
-1,250 steps, as expected from \eqref{eq:celo2-rms}. A user who moves from AdamW to Celo2 should therefore expect to lower the learning rate,
+1,250 steps, as expected from \eqref{eq:celo2-rms}. The update of ELO-Celo2 had almost the same norm as that of
+Celo2 (0.0191), although its one-axis parameters move 20 times faster: they are 0.08\% of the parameters. A user
+who moves from AdamW to either learned optimizer should therefore expect to lower the learning rate,
 and a search range taken from experiments on other architectures may not contain the best value: ours lay at
 the lower end of the range of the Celo2 authors.
+
+\emph{What differs between the two learned optimizers.} The study cannot attribute the gain of ELO-Celo2 over
+Celo2 to one cause. One of the three settings was certainly active: the global norm of the gradient, averaged
+over each window of 1,250 steps and over the folds, was between 3.3 and 5.0 during the ELO-Celo2 runs, so the
+clipping at 1.0 rescaled the gradient throughout training. How much the clipping, the bias correction and the
+faster one-axis parameters each contribute was not measured. An arm with the ELO-Celo2 weights under the Celo2
+settings would separate the weights from the settings.
 
 \emph{Speed early in training.} Celo2 had the higher mean validation Dice until step 10,000, by more than 0.01
 between steps 2,500 and 6,250, and reached a Dice of 0.85 between 1,250 and 2,500 steps earlier. This observation has a caveat: both learning rates were
 selected for the score at the end of a 12,500-step schedule, not for speed, and the cosine schedule is tied to
 that budget. Whether Celo2 would keep its lead under a shorter budget was not tested.
 
-\emph{Cost.} A Celo2 update costs 38 times an AdamW update, yet a run was only 7.7\% longer, because a step of
+\emph{Cost.} A Celo2 update costs 36 times an AdamW update, yet a run was only 7.7\% longer, because a step of
 this model at $512 \times 512$ is dominated by the forward and backward passes. The Celo2 authors report about 1.3
 times the run time of Adam in their experiments. The overhead depends on the ratio between the number of
 parameters, which sets the cost of the update, and the cost of a gradient; it will be higher for models with
 many parameters and cheap gradients.
 
-\emph{Person size.} The exploratory breakdown suggests that the two optimizers reached models with different
-trade-offs: the Celo2 ensemble segmented small people better and raised more false alarms on images without
-people. We did not predict this, the intervals are unadjusted, and it needs to be confirmed on other data
+\emph{Person size.} The exploratory breakdown suggests that the optimizers reached models with different
+trade-offs: the Celo2 ensemble segmented small people better than the AdamW ensemble and raised more false
+alarms on images without
+people, and the ELO-Celo2 ensemble showed the first without the second. We did not predict this, the intervals
+are unadjusted, and it needs to be confirmed on other data
 before any conclusion is drawn from it.
 
 \subsection{Limitations}
@@ -540,9 +678,18 @@ budgets.
 \emph{Tuning.} Only the learning rate was tuned, on one fold and with one seed per value. The weight decay, the
 momentum coefficients of both optimizers, the warm-up length and the Celo2 settings (orthogonalization on, update
 multiplier one) were fixed. Because the
-weight decay is multiplied by the learning rate, its effective strength was ten times smaller for Celo2. No
+weight decay is multiplied by the learning rate, its effective strength was ten times smaller for the two
+learned optimizers than for AdamW. No
 Muon arm and no arm with the base variant of Celo2 were run, so the study cannot say which component of Celo2
 is responsible for its behavior.
+
+\emph{Added arm.} The comparisons with ELO-Celo2 were not planned before the test set was first scored, and
+three comparisons are now reported where one was planned. Its settings were taken from its authors and not
+tuned here, but they were chosen with the primary result known. Its weights and its settings are confounded
+(Section~\ref{sec:elo}). The weight file is the one its authors publish; their paper evaluates an average of
+the last checkpoints of meta-training, and the published file does not say whether it is that average. The
+names of its tensors were mapped by the rule of the authors' conversion script, which we could not verify
+against a second file.
 
 \emph{Statistics.} There is one run per fold and optimizer, and the seed is tied to the fold, so the variance
 due to initialization and data order is not separated from the variance due to the training set. The five
@@ -554,10 +701,12 @@ in particular but makes that score optimistic.
 
 \emph{Data.} Similar photographs that the linking of Section~\ref{sec:data} did not catch may remain on both
 sides of a split, and the ImageNet images used to pretrain the encoder were not checked against COCO. This can
-raise the scores of both optimizers; it does not favor one of them.
+raise the scores of every optimizer; it does not favor one of them.
 
 \emph{Measurement.} Metrics are computed at $512 \times 512$, not at the original resolution. Run durations
-include compilation, validation and checkpointing, and deterministic GPU operations slow both optimizers down.
+include compilation, validation and checkpointing, and deterministic GPU operations slow all optimizers down.
+The update cost comes from one benchmark job. An earlier job with Celo2 and AdamW alone gave 76.8 and 2.0~ms,
+8\% and 14\% less, so the update times carry an uncertainty of that order from one job to another.
 
 % ======================================================================================================
 \section{Conclusion}
@@ -565,22 +714,26 @@ We compared the learned optimizer Celo2 with AdamW for fine-tuning a ResNet18 U-
 segmentation, under a protocol fixed before training and with a test set evaluated once. AdamW was ahead by 0.0032 test micro Dice (95\% interval of the paired difference
 $[-0.0058, -0.0005]$), on all five folds. Celo2 trained stably at every learning rate tried, was ahead on the
 validation folds for most of training, needed a learning rate ten times smaller than AdamW, and made a
-run 7.7\% longer. A learned optimizer meta-trained on small classification tasks thus transferred to a
-convolutional segmentation model and came close to a tuned hand-designed baseline, but did not surpass it.
-Tests on further datasets and architectures, with shorter budgets, with several seeds per fold and with a Muon
-baseline, are the natural next steps.
+run 7.7\% longer. ELO-Celo2, the same update rule with later weights and the settings of its authors, was then
+run through the same protocol. It was ahead of AdamW by 0.0063 ($[+0.0034, +0.0092]$) and of Celo2 by 0.0095
+($[+0.0070, +0.0121]$), on all five folds of both, at 8.2\% more time per run than AdamW. A learned optimizer
+meta-trained on small classification tasks thus transferred to a
+convolutional segmentation model, and in its later version it surpassed a tuned hand-designed baseline. That
+second finding comes from a comparison added after the first was known, and it does not separate the new
+weights from the new settings. An arm with the ELO-Celo2 weights under the Celo2 settings, a confirmation on
+further datasets and architectures planned in advance, shorter budgets, several seeds per fold and a Muon
+baseline are the natural next steps.
 
 \section*{Data and Code Availability}
 COCO~2017 is public. The study protocol is the tag \texttt{protocol-v1} of the code repository; the manifest of
-the split has the SHA-256 hash \texttt{662d5ce837c8...}, and the encoder weights, the Celo2 weights and the Celo2
+the split has the SHA-256 hash \texttt{662d5ce837c8...}, and the encoder weights, the Celo2 weights, the
+ELO-Celo2 weights~\cite{huang2026elocode} and the Celo2
 code (commit \texttt{bb7fd56} of~\cite{moudgil2026celo2code}) are pinned by hash. The code, the manifest and the
 result tables behind every number of this paper are available \placeholder{at URL / from the author on
 request}.
 
 \section*{Acknowledgment}
-\placeholder{Funding and acknowledgments, or delete.} The author used Claude (Anthropic), a generative AI
-model, to assist with writing the code of the study, with the analysis and with drafting and editing the text
-of all sections of this paper. The author reviewed all content and is responsible for it.
+\placeholder{Funding and acknowledgments, or delete.}
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

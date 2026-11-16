@@ -7,17 +7,23 @@ Run it from the repository root, after ``supplementary.py``::
 ``paper/main.tex`` reads each table with ``\\input{tables/<name>}``; the caption and the label stay in
 ``main.tex``. One file per table goes to ``paper/tables/``:
 
-=================  ==================================================================  =============
-File               Source                                                              Kind
-=================  ==================================================================  =============
-data_split.tex     manifests/coco_person_v1.json (``counts``)                          protocol
-lr_screen.tex      paper/analysis/data/training_runs.csv (stage ``screen``)            protocol
-per_fold.tex       reports/coco_person/cv_validation.csv and primary.csv               protocol
-test_metrics.tex   reports/coco_person/metrics_summary.csv and per_fold.csv            protocol
-convergence.tex    paper/analysis/out/convergence.csv                                  post hoc (D37)
-cost.tex           paper/analysis/out/cost.csv                                         protocol
-strata.tex         paper/analysis/out/strata.csv and image_counts.csv                  post hoc (D37)
-=================  ==================================================================  =============
+=======================  ============================================================  =============
+File                     Source                                                        Kind
+=======================  ============================================================  =============
+data_split.tex           manifests/coco_person_v1.json (``counts``)                    protocol
+lr_screen.tex            paper/analysis/data/training_runs.csv (stage ``screen``)      protocol
+per_fold.tex             reports/coco_person/cv_validation.csv and per_fold.csv        protocol
+paired_differences.tex   reports/coco_person/primary.csv and added_arms.csv            protocol
+test_metrics.tex         reports/coco_person/metrics_summary.csv and per_fold.csv      protocol
+convergence.tex          paper/analysis/out/convergence.csv                            post hoc (D37)
+cost.tex                 paper/analysis/out/cost.csv                                   protocol
+strata.tex               paper/analysis/out/strata.csv                                 post hoc (D37)
+strata_differences.tex   paper/analysis/out/strata.csv                                 post hoc (D37)
+=======================  ============================================================  =============
+
+Every table has the three optimizers: the two primary arms and ELO-Celo2, which was added after their result
+was known (decision D39). In ``paired_differences.tex`` the first column is the comparison the protocol fixed
+before training and the other two are the added arm's.
 
 "Protocol" tables hold numbers the frozen protocol asked for (``cost.tex`` holds its "optimizer update time
 and memory; wall-clock time", which ``segstudy report`` does not tabulate); "post hoc" tables were added
@@ -36,8 +42,11 @@ from pathlib import Path
 
 import numpy as np
 
-ARMS = ("celo2", "adamw")
-NAMES = {"celo2": "Celo2", "adamw": "AdamW"}
+ARMS = ("celo2", "adamw", "elo_celo2")
+NAMES = {"celo2": "Celo2", "adamw": "AdamW", "elo_celo2": "ELO-Celo2"}
+PRIMARY = ("celo2", "adamw")
+ADDED_PAIRS = (("elo_celo2", "adamw"), ("elo_celo2", "celo2"))  # first minus second
+PAIR_NAMES = [f"{NAMES[a]} $-$ {NAMES[b]}" for a, b in (PRIMARY, *ADDED_PAIRS)]
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -170,54 +179,61 @@ def lr_screen() -> None:
 
 def per_fold() -> None:
     validation = read_csv(REPORT / "cv_validation.csv")
-    primary = {r["fold"]: r for r in read_csv(REPORT / "primary.csv")}
+    folds = [r for r in read_csv(REPORT / "per_fold.csv") if r["fold"] != "ensemble"]
     val = {arm: [float(r["best_val_dice"]) for r in validation if r["arm"] == arm] for arm in ARMS}
-    test = {arm: [float(primary[str(k)][f"{arm}_test_dice_micro"]) for k in range(5)] for arm in ARMS}
+    test = {arm: [float(r["test/dice_micro"]) for r in folds if r["arm"] == arm] for arm in ARMS}
     lines = [
         r"\toprule",
-        r" & \multicolumn{2}{c}{Validation (best)} & \multicolumn{3}{c}{Test} \\",
-        r"\cmidrule(lr){2-3}\cmidrule(l){4-6}",
-        row("Fold", "Celo2", "AdamW", "Celo2", "AdamW", "Celo2 $-$ AdamW"),
+        r" & \multicolumn{3}{c}{Validation (best)} & \multicolumn{3}{c}{Test} \\",
+        r"\cmidrule(lr){2-4}\cmidrule(l){5-7}",
+        row("Fold", *(NAMES[arm] for arm in ARMS), *(NAMES[arm] for arm in ARMS)),
         r"\midrule",
     ]
     for k in range(5):
         mark = r"$^{\dagger}$" if k == 0 else ""  # fold 0's validation score chose the learning rates
-        lines.append(
-            row(
-                f"{k}{mark}",
-                *(score(val[arm][k]) for arm in ARMS),
-                *(score(test[arm][k]) for arm in ARMS),
-                signed(primary[str(k)]["difference"]),
-            )
-        )
+        lines.append(row(f"{k}{mark}", *(score(val[arm][k]) for arm in ARMS), *(score(test[arm][k]) for arm in ARMS)))
     lines += [
         r"\midrule",
-        row(
-            "Mean",
-            *(score(np.mean(val[arm])) for arm in ARMS),
-            *(score(np.mean(test[arm])) for arm in ARMS),
-            signed(primary["mean"]["difference"]),
-        ),
+        row("Mean", *(score(np.mean(val[arm])) for arm in ARMS), *(score(np.mean(test[arm])) for arm in ARMS)),
         row(
             "SD",
             *(score(np.std(val[arm], ddof=1)) for arm in ARMS),
             *(score(np.std(test[arm], ddof=1)) for arm in ARMS),
-            score(primary["sd"]["difference"]),
-        ),
-        row(
-            r"95\% CI",
-            "",
-            "",
-            r"\multicolumn{3}{r@{}}{"
-            + interval(primary["ci95_lo"]["difference"], primary["ci95_hi"]["difference"])
-            + "}",
         ),
         r"\bottomrule",
     ]
-    write("per_fold", "reports/coco_person/cv_validation.csv, primary.csv", "@{}lccccc@{}", lines)
+    write("per_fold", "reports/coco_person/cv_validation.csv, per_fold.csv", "@{}lcccccc@{}", lines)
 
 
-# -------------------------------------------------------------------- Table IV: test metrics
+# ------------------------------------------------------------- Table IV: paired differences
+
+
+def paired_differences() -> None:
+    """Test micro Dice, first minus second, per fold: the primary comparison and the added arm's two."""
+    primary = {r["fold"]: r["difference"] for r in read_csv(REPORT / "primary.csv")}
+    added = {(r["comparison"], r["fold"]): r["difference"] for r in read_csv(REPORT / "added_arms.csv")}
+    columns = [primary] + [
+        {fold: value for (comparison, fold), value in added.items() if comparison == f"{a} - {b}"}
+        for a, b in ADDED_PAIRS
+    ]
+    lines = [
+        r"\toprule",
+        row("", *(NAMES[a] for a, _ in (PRIMARY, *ADDED_PAIRS))),  # two header rows: the names are too wide for one
+        row("Fold", *(f"$-$ {NAMES[b]}" for _, b in (PRIMARY, *ADDED_PAIRS))),
+        r" & (primary) & (added) & (added) \\",
+        r"\midrule",
+        *(row(str(k), *(signed(column[str(k)]) for column in columns)) for k in range(5)),
+        r"\midrule",
+        row("Mean", *(signed(column["mean"]) for column in columns)),
+        row("SD", *(score(column["sd"]) for column in columns)),
+        row(r"95\% CI, lower", *(signed(column["ci95_lo"]) for column in columns)),
+        row(r"95\% CI, upper", *(signed(column["ci95_hi"]) for column in columns)),
+        r"\bottomrule",
+    ]
+    write("paired_differences", "reports/coco_person/primary.csv, added_arms.csv", "@{}lccc@{}", lines)
+
+
+# --------------------------------------------------------------------- Table V: test metrics
 
 
 def test_metrics() -> None:
@@ -225,16 +241,16 @@ def test_metrics() -> None:
     ensemble = {r["arm"]: r for r in read_csv(REPORT / "per_fold.csv") if r["fold"] == "ensemble"}
     lines = [
         r"\toprule",
-        r" & \multicolumn{2}{c}{Five single models (mean $\pm$ SD)} & \multicolumn{2}{c}{Fold ensemble} \\",
-        r"\cmidrule(lr){2-3}\cmidrule(l){4-5}",
-        row("Metric", "Celo2", "AdamW", "Celo2", "AdamW"),
+        r" & \multicolumn{3}{c}{Five single models (mean $\pm$ SD)} & \multicolumn{3}{c}{Fold ensemble} \\",
+        r"\cmidrule(lr){2-4}\cmidrule(l){5-7}",
+        row("Metric", *(NAMES[arm] for arm in ARMS), *(NAMES[arm] for arm in ARMS)),
         r"\midrule",
     ]
     for title, suffix in (
         ("Micro (pixels pooled over the test set)", "micro"),
         ("Macro (mean of the per-image values)", "mean"),
     ):
-        lines.append(rf"\multicolumn{{5}}{{@{{}}l}}{{\textit{{{title}}}}} \\")
+        lines.append(rf"\multicolumn{{7}}{{@{{}}l}}{{\textit{{{title}}}}} \\")
         for label, metric in (("Dice", "dice"), ("IoU", "iou"), ("Precision", "precision"), ("Recall", "recall")):
             key = f"test/{metric}_{suffix}"
             lines.append(
@@ -247,59 +263,59 @@ def test_metrics() -> None:
         if suffix == "micro":
             lines.append(r"\addlinespace")
     lines.append(r"\bottomrule")
-    write("test_metrics", "reports/coco_person/metrics_summary.csv, per_fold.csv", "@{}lcccc@{}", lines)
+    write("test_metrics", "reports/coco_person/metrics_summary.csv, per_fold.csv", "@{}lcccccc@{}", lines)
 
 
-# ---------------------------------------------------------------------- Table V: convergence
+# --------------------------------------------------------------------- Table VI: convergence
 
 
 def convergence() -> None:
     lines = [
         r"\toprule",
-        row("Step", "Celo2", "AdamW", "Celo2 $-$ AdamW", "Folds"),
+        r" & \multicolumn{3}{c}{Mean (SD) over five folds}"
+        r" & \multicolumn{3}{c}{Mean difference (folds with the first optimizer ahead)} \\",
+        r"\cmidrule(lr){2-4}\cmidrule(l){5-7}",
+        row("Step", *(NAMES[arm] for arm in ARMS), *PAIR_NAMES),
         r"\midrule",
     ]
     for r in read_csv(DERIVED / "convergence.csv"):
         lines.append(
             row(
                 count(r["step"]),
-                f"{score(r['celo2_mean'])} ({score(r['celo2_sd'])})",
-                f"{score(r['adamw_mean'])} ({score(r['adamw_sd'])})",
-                f"{signed(r['diff_mean'])} ({score(r['diff_sd'])})",
-                r["folds_celo2_ahead"],
+                *(f"{score(r[f'{arm}_mean'])} ({score(r[f'{arm}_sd'])})" for arm in ARMS),
+                f"{signed(r['diff_mean'])} ({r['folds_celo2_ahead']})",
+                *(f"{signed(r[f'{a}_minus_{b}_mean'])} ({r[f'folds_{a}_ahead_of_{b}']})" for a, b in ADDED_PAIRS),
             )
         )
     lines.append(r"\bottomrule")
-    write("convergence", "paper/analysis/out/convergence.csv", "@{}rcccc@{}", lines)
+    write("convergence", "paper/analysis/out/convergence.csv", "@{}rcccccc@{}", lines)
 
 
-# ---------------------------------------------------------------------------- Table VI: cost
+# -------------------------------------------------------------------------- Table VII: cost
 
 
 def cost() -> None:
     table = {r["quantity"]: r for r in read_csv(DERIVED / "cost.csv")}
 
-    def cells(quantity: str, digits: int, ratio_digits: int | None = None, sd: str | None = None) -> list[str]:
-        r = table[quantity]
+    def cells(quantity: str, digits: int, sd: str | None = None) -> list[str]:
         out = []
         for arm in ARMS:
-            value = f"{float(r[arm]):,.{digits}f}"
+            value = f"{float(table[quantity][arm]):,.{digits}f}"
             if sd is not None:
                 value = f"${value} \\pm {float(table[sd][arm]):.{digits}f}$"
             out.append(value)
-        out.append("--" if ratio_digits is None else f"{float(r['ratio']):.{ratio_digits}f}")
         return out
 
     lines = [
         r"\toprule",
-        row("Quantity", "Celo2", "AdamW", "Ratio"),
+        row("Quantity", *(NAMES[arm] for arm in ARMS)),
         r"\midrule",
-        row("Optimizer update (ms)", *cells("optimizer update mean (ms)", 1, 1, sd="optimizer update sd (ms)")),
-        row("Optimizer state (MiB)", *cells("optimizer state (MiB)", 1, 2)),
+        row("Update (ms)", *cells("optimizer update mean (ms)", 1, sd="optimizer update sd (ms)")),
+        row("State (MiB)", *cells("optimizer state (MiB)", 1)),
         row(r"\quad state / parameters", *cells("optimizer state / parameters", 2)),
-        row("Peak memory of the update (MiB)", *cells("peak device memory of the update (MiB)", 1, 2)),
+        row("Peak memory (MiB)", *cells("peak device memory of the update (MiB)", 1)),
         r"\addlinespace",
-        row("Training run (min)", *cells("run duration mean (min)", 1, 3, sd="run duration sd (min)")),
+        row("Training run (min)", *cells("run duration mean (min)", 1, sd="run duration sd (min)")),
         row("Training runs", *cells("training runs", 0)),
         row("All runs (GPU-hours)", *cells("all runs (GPU-hours)", 1)),
         r"\bottomrule",
@@ -307,67 +323,71 @@ def cost() -> None:
     write("cost", "paper/analysis/out/cost.csv", "@{}lccc@{}", lines)
 
 
-# ------------------------------------------------------------------------- Table VII: strata
+# -------------------------------------------------------------- Tables VIII and IX: strata
+
+GROUPS = (
+    ("all", "All"),
+    ("person-free", "Without a person"),
+    ("with person", "With a person"),
+    ("small person", r"\quad small person"),
+    ("large person", r"\quad large person"),
+)
 
 
 def strata() -> None:
+    """The three ensembles by person-area bin: the values of each optimizer."""
     rows = {(r["group"], r["quantity"]): r for r in read_csv(DERIVED / "strata.csv")}
-    images = {(r["group"], r["count"]): int(r["images"]) for r in read_csv(DERIVED / "image_counts.csv")}
     lines = [
         r"\toprule",
-        r" & & \multicolumn{3}{c}{Micro Dice} & \multicolumn{3}{c}{Mean per-image Dice}"
-        r" & \multicolumn{2}{c}{Higher Dice in} \\",
-        r"\cmidrule(lr){3-5}\cmidrule(lr){6-8}\cmidrule(l){9-10}",
-        row(
-            "Test images",
-            "$n$",
-            "Celo2",
-            "AdamW",
-            r"Difference [95\% CI]",
-            "Celo2",
-            "AdamW",
-            r"Difference [95\% CI]",
-            "Celo2",
-            "AdamW",
-        ),
+        r" & & \multicolumn{3}{c}{Micro Dice} & \multicolumn{3}{c}{Mean per-image Dice} \\",
+        r"\cmidrule(lr){3-5}\cmidrule(l){6-8}",
+        row("Test images", "$n$", *(NAMES[arm] for arm in ARMS), *(NAMES[arm] for arm in ARMS)),
         r"\midrule",
     ]
-
-    def triple(group: str, quantity: str) -> list[str]:
-        r = rows[group, quantity]
-        return [score(r["celo2"]), score(r["adamw"]), f"{signed(r['diff'])} {interval(r['lo'], r['hi'])}"]
-
-    for group, label in (
-        ("all", "All"),
-        ("person-free", "Without a person"),
-        ("with person", "With a person"),
-        ("small person", r"\quad small person"),
-        ("large person", r"\quad large person"),
-    ):
-        n = rows[group, "mean per-image Dice"]["images"]
+    for group, label in GROUPS:
         # Micro Dice needs person pixels: without any, it is 0 as soon as one pixel is predicted.
-        micro = ["--", "--", "--"] if group == "person-free" else triple(group, "micro Dice")
-        lines.append(
-            row(
-                label,
-                count(n),
-                *micro,
-                *triple(group, "mean per-image Dice"),
-                *(count(images[group, f"{arm} has the higher Dice"]) for arm in ARMS),
-            )
-        )
+        micro = ["--"] * 3 if group == "person-free" else [score(rows[group, "micro Dice"][arm]) for arm in ARMS]
+        per_image = rows[group, "mean per-image Dice"]
+        lines.append(row(label, count(per_image["images"]), *micro, *(score(per_image[arm]) for arm in ARMS)))
     lines.append(r"\bottomrule")
-    write("strata", "paper/analysis/out/strata.csv, image_counts.csv", "@{}lrcclcclrr@{}", lines)
+    write("strata", "paper/analysis/out/strata.csv", "@{}lrcccccc@{}", lines)
+
+
+def strata_differences() -> None:
+    """The same breakdown as differences, first minus second, with their paired bootstrap intervals."""
+    rows = {(r["group"], r["quantity"]): r for r in read_csv(DERIVED / "strata.csv")}
+
+    def cells(r: dict) -> list[str]:
+        out = [f"{signed(r['diff'])} {interval(r['lo'], r['hi'])}"]
+        for a, b in ADDED_PAIRS:
+            name = f"{a}_minus_{b}"
+            out.append(f"{signed(r[name])} {interval(r[f'{name}_lo'], r[f'{name}_hi'])}")
+        return out
+
+    lines = [r"\toprule", row("Test images", *PAIR_NAMES), r"\midrule"]
+    for title, quantity in (("Micro Dice", "micro Dice"), ("Mean per-image Dice", "mean per-image Dice")):
+        lines.append(rf"\multicolumn{{4}}{{@{{}}l}}{{\textit{{{title}}}}} \\")
+        for group, label in GROUPS:
+            if (group, quantity) in rows:  # no micro Dice on the images without a person
+                lines.append(
+                    row(label if label.startswith(r"\quad") else rf"\quad {label}", *cells(rows[group, quantity]))
+                )
+        if quantity == "micro Dice":
+            lines.append(r"\addlinespace")
+    lines.append(r"\bottomrule")
+    write("strata_differences", "paper/analysis/out/strata.csv", "@{}llll@{}", lines)
 
 
 def main() -> None:
     data_split()
     lr_screen()
     per_fold()
+    paired_differences()
     test_metrics()
     convergence()
     cost()
     strata()
+    strata_differences()
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """Pull from MLflow the numbers the article needs beyond ``segstudy report`` (read-only).
 
 ``segstudy report`` (``src/segstudy/report.py``) builds the protocol's results: the paired test difference,
-the bootstrap, every test metric and the curves. The article also describes *how* the two arms got there
+the bootstrap, every test metric and the curves. The article also describes *how* the arms got there
 (validation score after each validation, training loss, size of the update), what each optimizer costs and
 which test images the ensembles disagree on. The cost and the training curves are secondary quantities of
 the protocol; the other analyses are post hoc (decision D37). This script only collects their raw material,
@@ -13,14 +13,18 @@ Run it from the repository root with the training PC reachable::
 
 Nothing is written to MLflow. Four small tables go to ``paper/analysis/data/``:
 
-* ``training_runs.csv`` — the 19 training runs (11 of the learning-rate screen, 8 more for the
-  cross-validation): learning rate, best validation micro Dice and its step, and the run's duration.
-* ``validation_history.csv`` — validation micro Dice after each of the 10 validations of the 10 fold runs.
+* ``training_runs.csv`` — the 29 training runs (17 of the learning-rate screens, 12 more for the
+  cross-validations): learning rate, best validation micro Dice and its step, and the run's duration.
+* ``validation_history.csv`` — validation micro Dice after each of the 10 validations of the 15 fold runs.
 * ``train_windows.csv`` — for the same runs, the training loss, update norm and gradient norm averaged over
   the 1,250 steps before each validation.
 * ``bench.csv`` — the cost of one optimizer update measured by ``segstudy bench``.
 
-The two ensembles' per-image test tables are downloaded to the report's own cache
+**Which benchmark.** ``segstudy bench`` ran twice: on 2026-11-08 with the two primary arms, and on 2026-11-16
+with all three, after ELO-Celo2 was added (D39). The table takes all three arms from the newest finished run
+that measured every arm, so the three figures come from one job on one day. The first run stays in MLflow.
+
+The three ensembles' per-image test tables are downloaded to the report's own cache
 (``reports/coco_person/.downloads/``, not committed) if they are not there yet.
 
 **Duration of a run.** MLflow's ``start_time`` is when the job was *queued*, so it is not used. The worker
@@ -43,7 +47,7 @@ import numpy as np
 from segstudy.tracking import RunInfo, Tracker
 
 EXPERIMENT = "coco-person"
-ARMS = ("celo2", "adamw")
+ARMS = ("celo2", "adamw", "elo_celo2")  # the two primary arms, then the added one (D39)
 MAX_STEPS = 12_500  # configs/coco_person.cfg: [train] max_steps
 WINDOW = 1_250  # configs/coco_person.cfg: [train] eval_every
 
@@ -120,15 +124,23 @@ def fold_histories(tracker: Tracker, fold_runs: dict[str, dict[str, str]]) -> tu
 
 
 def bench(runs: list[RunInfo]) -> list[dict]:
-    """The single ``segstudy bench`` run: time and memory of one optimizer update on the real parameter tree."""
-    found = [run for run in runs if run.tags.get("job.stage") == "bench" and run.status == "FINISHED"]
-    if len(found) != 1:
-        raise SystemExit(f"expected one finished bench run, found {len(found)}")
-    metrics = found[0].metrics
+    """The newest ``segstudy bench`` run that measured every arm: time and memory of one optimizer update on the
+    real parameter tree."""
+    found = [
+        run
+        for run in runs
+        if run.tags.get("job.stage") == "bench"
+        and run.status == "FINISHED"
+        and all(f"bench/{arm}/ms_mean" in run.metrics for arm in ARMS)
+    ]
+    if not found:
+        raise SystemExit("no finished bench run measured all the arms: run `segstudy submit bench`")
+    newest = max(found, key=lambda run: run.tags["started"])
+    metrics = newest.metrics
     return [
         {
             "arm": arm,
-            "run_id": found[0].run_id,
+            "run_id": newest.run_id,
             "update_ms_mean": repr(metrics[f"bench/{arm}/ms_mean"]),
             "update_ms_sd": repr(metrics[f"bench/{arm}/ms_std"]),
             "opt_state_mib": repr(metrics[f"bench/{arm}/opt_state_mb"]),
@@ -164,7 +176,7 @@ def main() -> None:
         ["arm", "run_id", "update_ms_mean", "update_ms_sd", "opt_state_mib", "peak_mem_mib"],
         bench(runs),
     )
-    for arm in ARMS:  # the per-image tables of the two ensembles, into the report's cache
+    for arm in ARMS:  # the per-image tables of the ensembles, into the report's cache
         dst = REPORT / ".downloads" / arm
         if not (dst / "test_per_image.csv").exists():
             tracker.download(sources[arm]["children"]["ensemble"], "test_per_image.csv", dst)
