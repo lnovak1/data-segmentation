@@ -1,13 +1,16 @@
 # The article (IEEE conference format)
 
-`main.tex` reports the Celo2-versus-AdamW study on COCO person segmentation as a two-column IEEE conference
-paper (`IEEEtran`, American English). It is written from the frozen protocol (`docs/protocol.md`, tag
+`main.tex` reports the study of Celo2, ELO-Celo2 and AdamW on COCO person segmentation as a two-column IEEE
+conference paper (`IEEEtran`, American English). It is written from the frozen protocol (`docs/protocol.md`, tag
 `protocol-v1`), the decision register (`docs/decisions.md`) and the committed report (`reports/coco_person/`).
 
 No number in the article is typed without a check: the tables are generated from the result files, and every
 number in the sentences is recomputed and compared with the text by `analysis/check_numbers.py`.
 
-**What the article is about (decision D38).** The comparison of the two optimizers on a segmentation task. How
+**What the article is about (decisions D38 and D42).** The comparison of the optimizers on a segmentation task.
+Celo2 against AdamW is the primary comparison, the one the protocol fixed before training. ELO-Celo2 was added
+after that result was known (decision D39): it is in every table and has its own results subsection, and the
+text says where it appears that its comparisons were not planned before the test set was first scored. How
 the split was protected against near-duplicate photographs is one paragraph of Section III-A and two sentences
 of the limitations. The criteria, their thresholds and the audit are not in the article: they are in
 `docs/protocol.md`, in decisions D08, D35 and D36, and in `docs/findings/2026-11-08-leakage-audit.md`.
@@ -17,8 +20,8 @@ of the limitations. The criteria, their thresholds and the audit are not in the 
 | Path | What it is | Edited by hand? |
 |---|---|---|
 | `main.tex` | the article | yes |
-| `refs.bib` | the 33 references (all cited) | yes |
-| `tables/*.tex` | the bodies of Tables I-VII | **no**, written by `analysis/tables.py` |
+| `refs.bib` | the 35 references (all cited) | yes |
+| `tables/*.tex` | the bodies of Tables I-IX | **no**, written by `analysis/tables.py` |
 | `figures/fig1_training.pdf` | Fig. 1 | **no**, drawn by `analysis/figures.py` |
 | `analysis/fetch_mlflow.py` | pulls training histories, run durations and the cost benchmark from MLflow (read-only) | |
 | `analysis/data/*.csv` | what `fetch_mlflow.py` saved (committed, so the rest runs without the training PC) | no |
@@ -46,12 +49,14 @@ tectonic --keep-logs --keep-intermediates main.tex
 On Overleaf: upload `main.tex`, `refs.bib`, `tables/` and `figures/`; `IEEEtran` is preinstalled, the compiler
 is pdfLaTeX.
 
-**Build status (2026-11-11).** `main.pdf` was compiled with Tectonic 0.17.0: 8 pages, US letter, text in
-Times. LaTeX and BibTeX report no error, no unresolved citation or cross-reference and no line wider than its
-column. Every page was rendered to an image and looked at. Only Tectonic was used: the pdfLaTeX command above and
-Overleaf have not been tried.
+**Build status (2026-11-16).** `main.pdf` was compiled with Tectonic 0.17.0: 10 pages, US letter, text in
+Times (8 pages before the third optimizer was added; decision D42 leaves the cut to a venue's limit for later).
+LaTeX and BibTeX report no error, no unresolved citation or cross-reference and no line wider than its
+column. Pages 1 and 4 to 9, which hold the title, the figure and all the tables, were rendered to images and
+looked at after the rewrite; pages 2, 3 and 10 were not looked at again. Only Tectonic was used: the pdfLaTeX
+command above and Overleaf have not been tried.
 
-The PDF file itself was inspected (with the PDF library of macOS): all 20 fonts are embedded as subsets, none
+The PDF file of 2026-11-11 was inspected (with the PDF library of macOS; not repeated on 2026-11-16): all 20 fonts are embedded as subsets, none
 is a Type 3 font (IEEE asks for both; `figures.py` sets `pdf.fonttype` to 42 for this), the text can be
 extracted, the file is not encrypted, and its properties carry the title and the author.
 
@@ -113,23 +118,34 @@ written, after the test results were known (decision D37); the article labels th
 |---|---|---|---|
 | Table I, images per set and person-area bin | `tables/data_split.tex` | `manifests/coco_person_v1.json` | protocol |
 | Table II, learning-rate screen | `tables/lr_screen.tex` | `analysis/data/training_runs.csv` | protocol |
-| Table III, micro Dice per fold | `tables/per_fold.tex` | `reports/coco_person/cv_validation.csv`, `primary.csv` | protocol |
-| Table IV, test metrics | `tables/test_metrics.tex` | `reports/coco_person/metrics_summary.csv`, `per_fold.csv` | protocol |
-| Table V, validation score by step | `tables/convergence.tex` | `analysis/out/convergence.csv` | post hoc |
-| Table VI, cost | `tables/cost.tex` | `analysis/out/cost.csv` | protocol |
-| Table VII, ensembles by person size | `tables/strata.tex` | `analysis/out/strata.csv`, `image_counts.csv` | post hoc |
+| Table III, micro Dice per fold | `tables/per_fold.tex` | `reports/coco_person/cv_validation.csv`, `per_fold.csv` | protocol |
+| Table IV, paired differences per fold | `tables/paired_differences.tex` | `reports/coco_person/primary.csv` (primary), `added_arms.csv` (added arm) | protocol; the two "added" columns were not planned (D39) |
+| Table V, test metrics | `tables/test_metrics.tex` | `reports/coco_person/metrics_summary.csv`, `per_fold.csv` | protocol |
+| Table VI, validation score by step | `tables/convergence.tex` | `analysis/out/convergence.csv` | post hoc |
+| Table VII, cost | `tables/cost.tex` | `analysis/out/cost.csv` | protocol |
+| Table VIII, ensembles by person size | `tables/strata.tex` | `analysis/out/strata.csv` | post hoc |
+| Table IX, differences by person size | `tables/strata_differences.tex` | `analysis/out/strata.csv` | post hoc |
 | Fig. 1a, learning-rate screen | `figures/fig1_training.pdf` | `analysis/data/training_runs.csv` | protocol |
 | Fig. 1b, validation micro Dice | same file | `analysis/data/validation_history.csv` | protocol |
 | Fig. 1c, training loss | same file | `analysis/data/train_windows.csv` | protocol, drawn as 1,250-step means |
 
+Every table and panel has the three optimizers. In the supplementary tables (`analysis/out/`), the columns of
+the primary pair keep their plain names and the columns of the added arm carry the pair in their name; the
+docstring of `supplementary.py` explains the rule.
+
+**The cost benchmark was run twice.** The update costs of Table VII come from the job of 2026-11-16, which
+measured the three optimizers together. The first job (2026-11-08, Celo2 and AdamW only) gave 76.8 and 2.0 ms;
+the article quotes them in its limitations as a measure of how much one job differs from another (D42).
+
 The three post hoc analyses, as the article names them in "Statistical Analysis": the validation score by step
 with its paired differences and the steps to a target score; the statistics of the training loss and of the
-update size; the breakdown of the two fold ensembles by person-area bin. Their intervals are not adjusted for
+update size; the breakdown of the fold ensembles by person-area bin. Their intervals are not adjusted for
 the number of comparisons.
 
 ## The text check
 
-`analysis/check_numbers.py` makes 257 checks (on 2026-11-11). Most are of four kinds.
+`analysis/check_numbers.py` makes 350 checks (on 2026-11-16; 257 before the third optimizer). Most are of four
+kinds. The numbers of the added arm have their own section, "the added arm, ELO-Celo2".
 
 | Kind | What it does | Example |
 |---|---|---|
@@ -148,13 +164,21 @@ reference and gave no warning, every citation and cross-reference was resolved, 
 than its column, and no font was replaced. They run only if the build is newer than `main.tex`, `refs.bib`
 and the tables; otherwise the script says that it skipped them and why. Compile, then run the check.
 
-**How well it covers the text.** Each of the 357 numbers typed in the body of `main.tex` was changed by one
-digit, one at a time, and the checker was run on the changed text (a mutation test, 2026-11-11). It noticed 340
-of the changes. The 17 it did not notice are not results:
+**How well it covers the text.** Each number typed in the body of `main.tex` was changed by one digit, one at
+a time, and the checks were run on the changed text (a mutation test, repeated on 2026-11-16 after the
+rewrite). Of 466 numbers, the checks noticed 440 changes. The first run of the test showed six numbers of the
+new text that no check covered (a learning rate, three mentions of the 1,250-step window, the factor 20 and
+the clip norm); checks were added for them. The 26 changes that go unnoticed are not results:
 
-- names: "ResNet18" (5 times), "COCO 2017" (4), `train2017`, "SHA-256" (2);
-- layout: `\\[3pt]` (3);
+- names: "COCO 2017" (4 times), "SHA-256" (2), "ResNet-50" (3), "ViT-B/16", "top-1";
+- subscripts and exponents of the equations: $t-1$ (4), $A^2$, the two factors 2 of the Dice formula;
+- "fold-0" (2), in a sentence whose claim is checked on the data;
+- layout: `\\[3pt]` (4);
 - definitions: "$\pm 1$ standard deviation" in the caption of Fig. 1, "$1 - \text{Dice}$".
+
+The count of 2026-11-11 (357 numbers, 340 noticed) used another way of finding the numbers in the source, so
+the two totals are not comparable; "ResNet18" and `train2017`, counted then, are skipped now because a digit
+that follows a letter is taken as part of a name.
 
 What no script can check is the wording of the argument: whether a conclusion follows from the numbers is for
 the author and the reviewers to judge.
@@ -171,13 +195,18 @@ notes; the checker verifies that the article still says what the notes say.
 | VeLO: about four thousand TPU-months | `docs/research/2026-11-11-article-literature-facts.md` (abstract of arXiv:2211.09760) | 2026-11-11 |
 | Schmidt et al.: fifteen optimizers, eight problems; several optimizers with default settings work about as well as tuning one | same note (abstract and Sections 1-2 of arXiv:2007.01547 v6) | 2026-11-11 |
 
+| ELO paper: top-1 accuracy on ImageNet-1K from scratch, AdamW / Celo2 / ELO-Celo2: 75.81 / 75.76 / 76.11% (ResNet-50) and 74.03 / 75.86 / 76.42% (ViT-B/16) | `docs/research/2026-11-14-celo-family-characteristics.md`, section 4.2 (Table 1 of arXiv:2607.06772 v5) | 2026-11-14, through a page extraction of the PDF: **compare the six numbers with the PDF before submitting** |
+
 The hardware (one NVIDIA GeForce RTX 5070, 12 GB) is recorded in
 `docs/findings/2026-10-27-dataset-and-source-facts.md`.
 
 ## References
 
-All 33 entries of `refs.bib` are cited. Eight carry the mark `[V]` on the comment line before the entry: they
-were copied from the research note above, where each was checked against its source on 2026-10-17. The other
+All 35 entries of `refs.bib` are cited. Eight carry the mark `[V]` on the comment line before the entry: they
+were copied from the research note above, where each was checked against its source on 2026-10-17. Two were
+added on 2026-11-16 for the third optimizer, `huang2026elo` (arXiv:2607.06772, authors and title from the
+arXiv page and the citation entry in the repository's README) and `huang2026elocode` (the repository
+github.com/xiaol827/ELO, Apache-2.0, and the model page of the pinned weights). The other
 25 were checked on 2026-11-11:
 
 | Key | Checked against | Note |
@@ -218,14 +247,12 @@ The article is a complete draft, not a camera-ready paper. Left for the author:
 1. **Six placeholders**, printed in bold between brackets in the PDF: the affiliation (three lines), the
    e-mail address, where the code and data are available, and the funding and acknowledgments. The checker lists
    them at every run.
-2. **The statement on the use of AI** in the Acknowledgment. It names Claude (Anthropic) and says what it was
-   used for. IEEE requires such a disclosure; confirm that it describes your use and that the target venue
-   accepts it.
-3. **The venue's rules**: page limit, blind review (the author block, `pdfauthor` in the preamble and the
+2. **The venue's rules**: the page limit (the draft has 10 pages), blind review (the author block, `pdfauthor` in the preamble and the
    repository link would have to be removed), and its own template if it has one.
-4. **Advisor and co-authors.** The author block has one name.
-5. Read the Discussion critically. The numbers are checked; the interpretation is a draft.
-6. **Layout, once the text is final.** Balance the two columns of the last page (`IEEEtran` documents
+3. **Advisor and co-authors.** The author block has one name.
+4. Read the Discussion critically. The numbers are checked; the interpretation is a draft. The paragraphs on
+   ELO-Celo2 ("The added arm", "What differs between the two learned optimizers") are new and unreviewed.
+5. **Layout, once the text is final.** Balance the two columns of the last page (`IEEEtran` documents
    `\IEEEtriggeratref` for this), and compile once with pdfLaTeX, the engine of the Overleaf template; this
    draft was compiled with Tectonic only.
 

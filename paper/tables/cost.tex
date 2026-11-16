@@ -2,15 +2,15 @@
 % Source: paper/analysis/out/cost.csv
 \begin{tabular}{@{}lccc@{}}
 \toprule
-Quantity & Celo2 & AdamW & Ratio \\
+Quantity & Celo2 & AdamW & ELO-Celo2 \\
 \midrule
-Optimizer update (ms) & $76.8 \pm 4.8$ & $2.0 \pm 0.3$ & 38.3 \\
-Optimizer state (MiB) & 219.6 & 109.3 & 2.01 \\
-\quad state / parameters & 4.02 & 2.00 & -- \\
-Peak memory of the update (MiB) & 1,416.9 & 467.3 & 3.03 \\
+Update (ms) & $83.1 \pm 4.6$ & $2.3 \pm 0.5$ & $91.7 \pm 8.1$ \\
+State (MiB) & 219.6 & 109.3 & 219.6 \\
+\quad state / parameters & 4.02 & 2.00 & 4.02 \\
+Peak memory (MiB) & 1,425.7 & 464.6 & 1,581.1 \\
 \addlinespace
-Training run (min) & $183.7 \pm 0.2$ & $170.6 \pm 1.0$ & 1.077 \\
-Training runs & 10 & 9 & -- \\
-All runs (GPU-hours) & 30.6 & 25.6 & -- \\
+Training run (min) & $183.7 \pm 0.2$ & $170.6 \pm 1.0$ & $184.6 \pm 0.6$ \\
+Training runs & 10 & 9 & 10 \\
+All runs (GPU-hours) & 30.6 & 25.6 & 30.8 \\
 \bottomrule
 \end{tabular}

@@ -629,3 +629,36 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Article:** Methods (learning-rate selection); Results (screen table) — "For ELO-Celo2 the screen selected a
   peak learning rate of 1e-5, the rate it selected for Celo2. It was the lowest rate of the grid, so 3e-6 was
   also run, as the rule requires, and scored lower."
+
+## D42 · The article reports ELO-Celo2 as an added arm, in every table
+
+- **Date / decided by:** 2026-11-16 · Leonardo Novak (the framing, the scope, the length); Claude drafted the text
+- **Status:** accepted for the draft (the author has not reviewed the new text yet)
+- **Decision:** the article keeps Celo2 − AdamW as the primary, planned comparison and reports ELO-Celo2 as an
+  added arm (D39) with its own results subsection, a Methods subsection for its recipe (D40) and the two added
+  comparisons in a table of paired differences that marks each column "primary" or "added". The title becomes
+  "Celo2 and ELO-Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person Segmentation". The three analyses of
+  D37 (validation score by step, training loss and update size, breakdown by person size) are redone with the
+  three optimizers and stay labeled exploratory. The article may exceed eight pages; cutting it to a venue's
+  limit is left for later. The Acknowledgment keeps only the funding placeholder, at the author's instruction.
+- **Why:** the added arm has the best result of the study, and a reader must see both that result and that it
+  was not planned before the test set was first scored. Putting the three optimizers in the same tables makes
+  the comparison readable; naming the columns keeps the planned comparison apart from the added ones.
+- **Alternatives rejected:** presenting a three-optimizer comparison with ELO-Celo2 as the headline (it hides
+  that the arm came after the test result); a short section and one extra table with the title unchanged (the
+  best result of the study would be an aside); leaving the exploratory analyses with two optimizers.
+- **Consequences recorded here:**
+  - *The cost benchmark was repeated.* `segstudy bench` ran again on 2026-11-16 with the three optimizers in one
+    job (MLflow run `d2951e82`), and the article takes all three update costs from it: 83.1 ms for Celo2, 2.3 ms
+    for AdamW, 91.7 ms for ELO-Celo2. The first job (run `a0c083ae`, 2026-11-08) had given
+    76.813 ms for Celo2 and 2.005 ms for AdamW, the values of the earlier draft. The article quotes them as a
+    measure of how much one job differs from another.
+  - *A sentence of the earlier draft was wrong by now.* It said the published evaluation of Celo2 has no
+    convolutional network. The ELO paper trains a ResNet-50 from scratch with Celo2, so the article now says that
+    fine-tuning and dense prediction are what had not been evaluated, and cites that ResNet-50.
+  - *The primary pair's numbers did not change*, apart from the update cost: the supplementary tables keep the
+    primary pair's columns and add the added arm's beside them.
+- **Evidence:** `paper/main.tex`; `paper/analysis/check_numbers.py` (the section "the added arm, ELO-Celo2");
+  `paper/analysis/out/`; `docs/research/2026-11-14-celo-family-characteristics.md` (what the ELO paper reports).
+- **Article:** the whole text; Methods (Protocol, "Added arm"; Statistical Analysis), Results ("Test Accuracy:
+  ELO-Celo2, the Added Arm"), Discussion ("The added arm"; Limitations, "Added arm").

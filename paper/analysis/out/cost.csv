@@ -1,18 +1,19 @@
-quantity,celo2,adamw,ratio
-trainable parameters,14328209,14328209,
-of which in tensors with >= 2 axes,14316624,14316624,
-tensors with >= 2 axes / with 1 axis,31 / 61,,
-parameters as float32 (MiB),54.66,54.66,
-optimizer update mean (ms),76.813,2.005,38.313
-optimizer update sd (ms),4.849,0.295,
-optimizer state (MiB),219.629,109.316,2.009
-peak device memory of the update (MiB),1416.940,467.254,3.032
-optimizer state / parameters,4.018,2.000,
-training runs,10,9,
-run duration mean (min),183.72,170.63,1.0767
-run duration sd (min),0.22,1.02,
-run duration shortest (min),183.31,169.74,
-run duration longest (min),184.12,172.38,
-all runs (GPU-hours),30.62,25.59,
-extra time per step in a run (ms),62.8,,
-both arms (GPU-hours),56.21,,
+quantity,celo2,adamw,elo_celo2,ratio,ratio_elo_celo2
+trainable parameters,14328209,14328209,14328209,,
+of which in tensors with >= 2 axes,14316624,14316624,14316624,,
+tensors with >= 2 axes / with 1 axis,31 / 61,,,,
+parameters as float32 (MiB),54.66,54.66,54.66,,
+optimizer update mean (ms),83.060,2.332,91.732,35.614,39.332
+optimizer update sd (ms),4.588,0.479,8.065,,
+optimizer state (MiB),219.629,109.316,219.629,2.009,2.009
+peak device memory of the update (MiB),1425.724,464.608,1581.073,3.069,3.403
+optimizer state / parameters,4.018,2.000,4.018,,
+training runs,10,9,10,,
+run duration mean (min),183.72,170.63,184.61,1.0767,1.0819
+run duration sd (min),0.22,1.02,0.60,,
+run duration shortest (min),183.31,169.74,184.04,,
+run duration longest (min),184.12,172.38,186.04,,
+all runs (GPU-hours),30.62,25.59,30.77,,
+extra time per step in a run (ms),62.8,,67.1,,
+both arms (GPU-hours),56.21,,,,
+all three arms (GPU-hours),86.98,,,,
