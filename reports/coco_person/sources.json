@@ -38,5 +38,25 @@
   },
   "reevaluation": "false",
   "test_run": "f950ed0403584d6f8e2cc495f9bf39b0"
+ },
+ "elo_celo2": {
+  "children": {
+   "ensemble": "18dd8410709947a1bd539943c2f1acb6",
+   "fold0": "57b3d6cb684d4e62b1b96fc4655a6550",
+   "fold1": "54ca8f51b5f94f00adf401f8cc27f6a5",
+   "fold2": "1f13ba107b5d4958bef90c84bd4aec31",
+   "fold3": "3da7b37678c4493eac9a9dbeb16a48c6",
+   "fold4": "13bf1c6c3ae14fbb8fcd5dc5d1eb50db"
+  },
+  "cv_parent": "589a668b57df4ca3b3f6d134671f86a9",
+  "fold_runs": {
+   "0": "e6b3ca3c787b4eda87fbc37bf2cf7418",
+   "1": "b510d738c72741708911e35a5cc5be74",
+   "2": "39124c7e5c8c42a39c56217bd0a73976",
+   "3": "0b796a89d5774493af4e4fed75af5f11",
+   "4": "8a8e84961cfa493191969fb12cadc386"
+  },
+  "reevaluation": "false",
+  "test_run": "ed3dd02a989247a4a431f2ed1eb46bc5"
  }
 }
