@@ -1,0 +1,16 @@
+# Everything a meta-training run produces lives in $METATRAIN_HOME (default ~/segstudy/metatrain), outside the
+# repository. These rules only protect against METATRAIN_HOME being pointed at this folder.
+/.venv/
+/ELO/
+/tensorflow_datasets/
+/wandb/
+/scratch/
+/constraints.txt
+/freeze.txt
+*.pickle
+*.ckpt
+*.log
+# Of a run, only its record is committed (runs/<name>/record.json, loss.csv).
+/runs/*/*
+!/runs/*/record.json
+!/runs/*/loss.csv
