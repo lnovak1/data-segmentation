@@ -80,6 +80,10 @@ much later, so "the loss went down" is not a clean test of whether meta-training
 are comparable over the run are logged separately (the task loss of the inner problems, `mean_loss`, and the
 two imitation terms). There is also no published loss curve of the authors' own run to compare with.
 
+*Correction, 2026-11-17:* the objective that is optimised is that blend, but the value the package logs as
+"meta loss" is not: in the real run it equals the mean task loss of the four tasks at every step, so it is
+comparable over the run (`docs/findings/2026-11-17-quant-elo-celo2-metatraining.md`, section 2).
+
 ## 5. Checkpoints
 
 Read from the code and confirmed on disk:

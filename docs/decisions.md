@@ -759,3 +759,35 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Evidence:** D12 (the statistics), D39 (how an added arm is reported), D43 (the design);
   `src/segstudy/report.py` (`COMPARISONS`, once the arm is registered).
 - **Article:** Methods (Statistical Analysis; "Added arm"), Results (the arm's subsection), Limitations.
+
+## D45 · The weights of Quant-ELO-Celo2: the averaged checkpoints of the one meta-training run
+
+- **Date / decided by:** 2026-11-17 · Claude, applying the rule Leonardo Novak approved with the design of D43
+- **Status:** accepted; taken before any segmentation run of the arm
+- **Decision:** the arm uses `averaged.msgpack` (SHA-256
+  `5df17eb2397e827cf608c035b5ca3f39aec1e703a7f18d455fada2bd191b28d6`): the plain mean of the six checkpoints
+  of outer steps 97,500 to 100,000 of the meta-training run `quant_elo_celo2` (100,000 outer steps, the ELO
+  authors' code at `f6744c9` and their command, seed 0, 2026-11-16 to 2026-11-17 on the study's PC). The file
+  of the last checkpoint alone (`last.msgpack`, `5ad6aedd…382b`) is kept and not used. All 201 checkpoints,
+  the final state of the meta-trainer, the logs and the metrics are archived on the PC and off it, for a later
+  release of the weights.
+- **Why:** averaging the checkpoints of steps 97,500 to 100,000 is what the authors do for ELO-Celo2, and the
+  arm follows their procedure wherever it can (D43). The rule fixed before the run was to use the averaged
+  file unless its loss is not finite or more than 2% above the last checkpoint's. Evaluated with the
+  package's own benchmark mode (the four meta-training tasks, 2,000 steps, three seeds, the same for both),
+  the averaged file is 0.4% below the last one on the final training loss (0.861 against 0.864) and 0.3%
+  below on the test loss (0.896 against 0.899). Both files pass the cross-environment check (largest
+  difference 9 × 10⁻¹⁵ against a tolerance of 10⁻⁹).
+- **What the run showed, and did not:** the run completed without interruption and without a non-finite
+  loss. Through the same evaluation the authors' published ELO-Celo2 weights reach a mean test loss of 0.923
+  and an accuracy of 0.695, against 0.896 and 0.703 for the averaged file: on the tasks both were
+  meta-trained on, the quantum network is about as good an optimizer as the classical one. That is evidence
+  that the meta-training worked, and nothing more: three seeds, no interval, the meta-training tasks, and
+  weights from different runs. It says nothing about segmentation and is not a result of the study.
+- **Alternatives rejected:** the last checkpoint (no better, and not the authors' rule); choosing the
+  checkpoint by its score on the study's data (that would tune the optimizer on the task it is supposed never
+  to have seen); a second meta-training run to pick the better one (the budget is one run, and picking would
+  bias the comparison of D44).
+- **Evidence:** `docs/findings/2026-11-17-quant-elo-celo2-metatraining.md`;
+  `metatrain/runs/quant_elo_celo2/record.json` and `loss.csv`; `metatrain/eval_all.sh`.
+- **Article:** Methods ("Added arm": how the weights were obtained), Limitations (one meta-training run).
