@@ -1,4 +1,5 @@
 import inspect
+import itertools
 
 import jax
 import jax.numpy as jnp
@@ -57,6 +58,7 @@ def test_state_nbytes_is_larger_for_celo2(cfg, small_params):
     param_bytes = sum(p.nbytes for p in jax.tree.leaves(small_params))
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
     assert sizes["elo_celo2"] >= sizes["celo2"]  # the same accumulators (the clip keeps no state)
+    assert sizes["quant_elo_celo2"] == sizes["elo_celo2"]  # the circuit keeps nothing between steps
 
 
 def test_theta_hash_refusal(tmp_path):
@@ -97,7 +99,7 @@ def test_arm_modules_are_separate():
 
     assert "celo2" not in inspect.getsource(adamw_module).lower()
     assert "optax.adamw(" in inspect.getsource(celo2_module)
-    assert ARMS == ("celo2", "adamw", "elo_celo2")
+    assert ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
 
 
 def test_elo_celo2_has_its_own_module_built_on_celo2():
@@ -145,8 +147,8 @@ def test_elo_celo2_needs_its_theta_and_its_three_settings():
     )
 
 
-def test_the_three_arms_take_different_first_steps(cfg, small_params, small_grads):
-    """Same parameters, same gradient, same learning rate: three update rules, three results."""
+def test_the_arms_take_different_first_steps(cfg, small_params, small_grads):
+    """Same parameters, same gradient, same learning rate: four update rules, four results."""
     steps = {}
     for arm in ARMS:
         tx, _ = optimizer_for(cfg, arm, 1e-3, 10)
@@ -154,7 +156,7 @@ def test_the_three_arms_take_different_first_steps(cfg, small_params, small_grad
         for _ in range(2):  # the schedule is 0 at step 0
             updates, state = tx.update(small_grads, state, small_params)
         steps[arm] = updates["decoder"]["conv"]["kernel"]
-    for a, b in (("celo2", "adamw"), ("celo2", "elo_celo2"), ("adamw", "elo_celo2")):
+    for a, b in itertools.combinations(ARMS, 2):
         assert float(jnp.abs(steps[a] - steps[b]).max()) > 1e-6, (a, b)
 
 

@@ -662,3 +662,132 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   `paper/analysis/out/`; `docs/research/2026-11-14-celo-family-characteristics.md` (what the ELO paper reports).
 - **Article:** the whole text; Methods (Protocol, "Added arm"; Statistical Analysis), Results ("Test Accuracy:
   ELO-Celo2, the Added Arm"), Discussion ("The added arm"; Limitations, "Added arm").
+
+## D43 · A fourth arm, Quant-ELO-Celo2: a simulated 4-qubit layer in ELO-Celo2's update network
+
+- **Date / decided by:** 2026-11-16 · Leonardo Novak (to test a quantum variant of the best arm; the circuit
+  replaces only the second hidden layer; 4 qubits; no classical network is meta-trained here as a control; the
+  meta-training uses the ELO authors' package and tasks); Claude (the circuit below, its simulation, the
+  checkpoint rule, the tests)
+- **Status:** accepted; design and code fixed before any training run of the arm
+- **Decision:** the study gains an arm, `quant_elo_celo2`, that is ELO-Celo2 (D40) with one change. ELO-Celo2
+  computes each kernel entry's update with a network 30 features → 8 → 8 → 3 (347 trainable values). In the
+  new arm the second hidden layer, relu(h·W + b) with 72 values, is replaced by a simulated quantum circuit
+  that also maps h ∈ R⁸ to 8 numbers and also has 72 trainable values, so the network keeps 347
+  (248 + 72 + 27). The figure `docs/figures/quant_elo_celo2_circuit.pdf` shows it.
+  - *Circuit.* 4 qubits from |0000⟩; only RY rotations and CNOT gates, so the state is 16 real numbers. A
+    block is: an RY by an encoded angle on each qubit, an RY by a trainable angle on each qubit, CNOTs in a
+    ring (0→1, 1→2, 2→3, 3→0). A round is two blocks, the first encoding h₀…h₃ and the second h₄…h₇. The
+    circuit is 3 rounds, each with its own trainable values (data re-uploading).
+  - *Encoding.* a_j = π · tanh(s_j · h_j + c_j), with a trainable scale s_j and offset c_j per round, so a
+    large h saturates instead of wrapping around.
+  - *Read-out.* ⟨Z_q⟩ of the four qubits and ⟨Z_q Z_q′⟩ of the four neighbouring pairs of the ring: 8 values
+    in [−1, 1], with no activation after them.
+  - *Trainable values.* Per round 8 scales, 8 offsets, 8 angles; 3 rounds give 72. Initialised with the
+    scales from the truncated normal the reference uses for a layer with 8 inputs, offsets at zero, angles
+    uniform in [−π, π].
+  - *Simulation.* Exact state-vector arithmetic in JAX (`src/quantlo/layer.py`), compiled with the rest of the
+    update and run on the training GPU. No quantum hardware and no sampling noise. PennyLane is a test-only
+    dependency: the tests compare the layer with PennyLane's simulator and with explicit 16 × 16 matrices.
+  - *Everything else is ELO-Celo2's*: the 30 features, the first and the output layer, Newton–Schulz
+    orthogonalisation, the unit-RMS update, and the recipe of D40 (clip to ±1000 and to global norm 1.0,
+    bias-corrected features, AdamW (0.9, 0.95) at 20 × the rate on 1-D parameters, weight decay 0.1). A test
+    holds the repeated forward pass to the authors' code bit for bit when the classical layer is put back.
+  - *Weights.* A circuit cannot reuse the classical layer's weights, so the whole network is meta-trained
+    again, with the ELO authors' code (github.com/xiaol827/ELO at `f6744c9`, not edited) and the meta-training
+    command of its README for ELO-Celo2: 100,000 outer steps on four 8 × 8 image-classification tasks (MNIST,
+    Fashion-MNIST, CIFAR-10, SVHN), Muon as expert, seed 0. The command differs from the README's only in the
+    optimizer class and the run's name (`metatrain/`). The weights used are the mean of the checkpoints of
+    outer steps 97,500 to 100,000, the authors' own rule for ELO-Celo2; the last checkpoint is kept too. A
+    weight file is used only if the meta-training environment (JAX 0.9) and the study's (JAX 0.12) compute the
+    same update from it (`quantlo.crosscheck`, tolerance 10⁻⁹ in float64).
+- **Why:** ELO-Celo2 is the best arm of the study (D41 and the report), and the study is a set of comparisons;
+  the question is whether a quantum layer gives any gain on top of it. Replacing one layer by a circuit with
+  the same number of trainable values keeps ELO-Celo2 itself as the reference: same inputs, same size, same
+  recipe. Meta-training on the authors' tasks keeps the test the same as for ELO-Celo2: an update rule learned
+  on tiny classifiers, applied to a segmentation model it has never seen. The circuit is fixed here, before
+  any result, so that it cannot be tuned on the study's data.
+- **Alternatives rejected:** the circuit in place of the whole network (the furthest from ELO-Celo2, and most
+  trainable values would still be a classical encoding of 30 features into angles); a small circuit that
+  corrects the published network's output (the weakest claim, and it needs a classical control of the same
+  size); a quantum layer in the segmentation model's decoder trained by a learned optimizer (the design of
+  2026-10-26, a different question: it changes the model, not the optimizer); running the circuit on quantum
+  hardware or with sampled measurements (14.3 million circuit evaluations per training step); meta-training a
+  classical ELO-Celo2 here as a control (declined by the author: one more meta-training run; the limit this
+  leaves is stated in D44); PennyLane at run time (one circuit per kernel entry must be a few array operations
+  compiled with the update).
+- **Evidence:** `src/quantlo/` and its tests (`tests/unit/test_qlayer.py`, `test_quant_transformation.py`,
+  `test_quant_checkpoint.py`); `src/segstudy/optim/quant_elo_celo2.py`; `metatrain/README.md`;
+  `tools/draw_quant_circuit.py` (the figure is drawn from the list of gates the simulator runs);
+  `docs/findings/2026-11-16-elo-metatraining-spike.md` (the meta-training runs on the study's PC in about
+  11.6 h; the update fits on the real model and takes 189 ms against 39 ms for ELO-Celo2; the two environments
+  agree to 2 × 10⁻¹⁴).
+- **Article:** Methods (a subsection for the quantum layer, with the circuit figure; "Added arm").
+
+## D44 · The comparison planned for Quant-ELO-Celo2, fixed before any run of the arm
+
+- **Date / decided by:** 2026-11-16 · Claude proposed; Leonardo Novak approved it with the design of D43
+- **Status:** accepted; recorded while the meta-training of D43 was still running, before any weight file
+  existed and before any segmentation run of the arm
+- **Decision:** the arm runs the protocol unchanged (learning-rate screen on fold 0 with the rule of D10,
+  five-fold cross-validation, one evaluation on the 5,000 test images). Its planned comparison is
+  **Quant-ELO-Celo2 − ELO-Celo2** on test micro Dice, paired by fold: mean, standard deviation and 95%
+  t-interval, computed as the study's primary comparison is (D12). The paired bootstrap of the two fold
+  ensembles is reported as secondary. **"A gain" means that the fold-paired t-interval lies above zero. Every
+  other outcome is "no gain"**, including an interval below zero, and is reported as plainly. If the two
+  intervals disagree, the t-interval decides. The arm is also tabulated beside AdamW and Celo2. The primary
+  comparison of the study stays Celo2 − AdamW; this one is an added comparison (`added_arms.csv`), like
+  ELO-Celo2's (D39).
+- **Why:** the arm was designed after three arms had been scored on the test set, so what counts as a
+  favourable result has to be written down before the arm has any result. The fold-paired interval is the
+  study's rule for every comparison, and using it again keeps the four arms comparable.
+- **Limits known now** (to be stated with the result, whatever it is):
+  - *No classical control meta-trained here.* The reference is ELO-Celo2 with the weights its authors
+    published. A difference between the two arms mixes the quantum layer with everything that differs between
+    this meta-training run and theirs: the machine and software versions, the run-to-run variation of
+    meta-training, and which checkpoint they published. The comparison answers "does this update rule,
+    meta-trained on the same tasks with the same code, do better or worse than ELO-Celo2 on this segmentation
+    task"; it cannot say that the layer is the cause.
+  - *One meta-training run.* Its run-to-run variation is not measured.
+  - *The test set is reused.* It will have been scored by four arms, and the fourth was designed knowing the
+    first three results.
+  - *One circuit.* A result of "no gain" says that this circuit did not help, not that no circuit can.
+  - *The limits of the whole study:* one dataset, one model, one training budget, one seed per fold.
+- **Alternatives rejected:** comparing against AdamW as the planned comparison (the question is what the
+  layer adds to ELO-Celo2); the bootstrap as the deciding interval (D12 chose the fold-paired one, and the two
+  disagreed once already); deciding what a gain is after seeing the scores.
+- **Evidence:** D12 (the statistics), D39 (how an added arm is reported), D43 (the design);
+  `src/segstudy/report.py` (`COMPARISONS`, once the arm is registered).
+- **Article:** Methods (Statistical Analysis; "Added arm"), Results (the arm's subsection), Limitations.
+
+## D45 · The weights of Quant-ELO-Celo2: the averaged checkpoints of the one meta-training run
+
+- **Date / decided by:** 2026-11-17 · Claude, applying the rule Leonardo Novak approved with the design of D43
+- **Status:** accepted; taken before any segmentation run of the arm
+- **Decision:** the arm uses `averaged.msgpack` (SHA-256
+  `5df17eb2397e827cf608c035b5ca3f39aec1e703a7f18d455fada2bd191b28d6`): the plain mean of the six checkpoints
+  of outer steps 97,500 to 100,000 of the meta-training run `quant_elo_celo2` (100,000 outer steps, the ELO
+  authors' code at `f6744c9` and their command, seed 0, 2026-11-16 to 2026-11-17 on the study's PC). The file
+  of the last checkpoint alone (`last.msgpack`, `5ad6aedd…382b`) is kept and not used. All 201 checkpoints,
+  the final state of the meta-trainer, the logs and the metrics are archived on the PC and off it, for a later
+  release of the weights.
+- **Why:** averaging the checkpoints of steps 97,500 to 100,000 is what the authors do for ELO-Celo2, and the
+  arm follows their procedure wherever it can (D43). The rule fixed before the run was to use the averaged
+  file unless its loss is not finite or more than 2% above the last checkpoint's. Evaluated with the
+  package's own benchmark mode (the four meta-training tasks, 2,000 steps, three seeds, the same for both),
+  the averaged file is 0.4% below the last one on the final training loss (0.861 against 0.864) and 0.3%
+  below on the test loss (0.896 against 0.899). Both files pass the cross-environment check (largest
+  difference 9 × 10⁻¹⁵ against a tolerance of 10⁻⁹).
+- **What the run showed, and did not:** the run completed without interruption and without a non-finite
+  loss. Through the same evaluation the authors' published ELO-Celo2 weights reach a mean test loss of 0.923
+  and an accuracy of 0.695, against 0.896 and 0.703 for the averaged file: on the tasks both were
+  meta-trained on, the quantum network is about as good an optimizer as the classical one. That is evidence
+  that the meta-training worked, and nothing more: three seeds, no interval, the meta-training tasks, and
+  weights from different runs. It says nothing about segmentation and is not a result of the study.
+- **Alternatives rejected:** the last checkpoint (no better, and not the authors' rule); choosing the
+  checkpoint by its score on the study's data (that would tune the optimizer on the task it is supposed never
+  to have seen); a second meta-training run to pick the better one (the budget is one run, and picking would
+  bias the comparison of D44).
+- **Evidence:** `docs/findings/2026-11-17-quant-elo-celo2-metatraining.md`;
+  `metatrain/runs/quant_elo_celo2/record.json` and `loss.csv`; `metatrain/eval_all.sh`.
+- **Article:** Methods ("Added arm": how the weights were obtained), Limitations (one meta-training run).

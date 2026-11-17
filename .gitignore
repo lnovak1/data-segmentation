@@ -231,7 +231,7 @@ mlartifacts/
 weights/
 
 # Safety net: dataset images, masks, arrays and model weights are never committed, wherever they end
-# up. The only images allowed are the article figures in reports/.
+# up. The only images allowed are the article figures in reports/ and the drawings in docs/figures/.
 *.jpg
 *.jpeg
 *.png
@@ -239,6 +239,7 @@ weights/
 *.tiff
 *.dcm
 !reports/**/*.png
+!docs/figures/*.png
 *.zip
 *.sqlite
 *.sqlite-wal

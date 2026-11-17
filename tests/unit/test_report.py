@@ -3,7 +3,18 @@ the primary Celo2 − AdamW comparison (D39)."""
 
 import pytest
 
-from segstudy.report import ADDED, COMPARISONS, PRIMARY, check_paired_folds, label_offsets, pairwise_rows, report_arms
+from segstudy.report import (
+    ADDED,
+    COLORS,
+    COMPARISONS,
+    LABELS,
+    LINESTYLES,
+    PRIMARY,
+    check_paired_folds,
+    label_offsets,
+    pairwise_rows,
+    report_arms,
+)
 from segstudy.stages import StageError
 
 SAME = {"manifest_sha256": "m", "train_ids_sha256": "t", "val_ids_sha256": "v-a", "seed": "0"}
@@ -31,8 +42,21 @@ def test_report_refuses_an_added_arm_that_saw_different_data(tracker, experiment
 
 
 def test_the_primary_comparison_is_fixed_and_the_added_arm_is_compared_with_both():
-    assert PRIMARY == ("celo2", "adamw") and ADDED == ("elo_celo2",)
-    assert COMPARISONS == (("elo_celo2", "adamw"), ("elo_celo2", "celo2"))
+    assert PRIMARY == ("celo2", "adamw") and ADDED == ("elo_celo2", "quant_elo_celo2")
+    assert COMPARISONS[:2] == (("elo_celo2", "adamw"), ("elo_celo2", "celo2"))  # ELO-Celo2's rows stay first
+
+
+def test_the_planned_comparison_is_quant_minus_elo_celo2():  # D44
+    assert COMPARISONS[2:] == (("quant_elo_celo2", "elo_celo2"), ("quant_elo_celo2", "adamw"))
+    assert set(LABELS) == set(COLORS) == {"celo2", "adamw", "elo_celo2", "quant_elo_celo2"}
+    assert LABELS["quant_elo_celo2"] == "Quant-ELO-Celo2" and len(set(COLORS.values())) == 4
+
+
+def test_the_fourth_line_does_not_rely_on_colour_alone():
+    """Yellow beside AdamW's orange is below the palette's floor for telling two colours apart, so the fourth
+    arm's line is also dashed; the three lines of the published figure stay solid."""
+    assert {arm for arm, style in LINESTYLES.items() if style != "-"} == {"quant_elo_celo2"}
+    assert set(LINESTYLES) == set(COLORS)
 
 
 def _test_run(tracker, experiment, arm, status):
@@ -48,6 +72,10 @@ def test_an_added_arm_joins_the_report_only_once_its_test_evaluation_finished(tr
     assert report_arms(tracker, experiment) == ("celo2", "adamw")
     _test_run(tracker, experiment, "elo_celo2", "FINISHED")
     assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2")
+    _test_run(tracker, experiment, "quant_elo_celo2", "FAILED")
+    assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2")
+    _test_run(tracker, experiment, "quant_elo_celo2", "FINISHED")
+    assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
 
 
 def test_pairwise_rows_give_each_fold_and_the_interval_of_the_difference():
