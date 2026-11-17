@@ -64,6 +64,17 @@ with `--arm`, because the other arms' test evaluations are behind the test lock)
 weight file. The primary table of stage 4 stays Celo2 − AdamW; the added arm's comparisons are written to
 `added_arms.csv` once its test evaluation has finished.
 
+**Second added arm** (D43, D44, D45): Quant-ELO-Celo2 is ELO-Celo2 with the second hidden layer of its update
+network replaced by a simulated 4-qubit circuit (`docs/figures/quant_elo_celo2_circuit.pdf`); the recipe
+around the network is ELO-Celo2's, unchanged. Its weights were meta-trained once for this study, with the ELO
+authors' code and settings on the same four small image tasks (`metatrain/`), and are a file of the
+repository, pinned by hash; nothing is downloaded for it. It runs stages 1 to 3 unchanged, queued by arm
+(`segstudy submit screen --arm quant_elo_celo2`, then `cv` and `test`). Its planned comparison, fixed before
+the arm had any run, is Quant-ELO-Celo2 − ELO-Celo2 on test micro Dice, paired by fold: "a gain" means that
+the 95% t-interval lies above zero, and every other outcome is "no gain". It is written to `added_arms.csv`
+with the arm's difference from AdamW. ELO-Celo2 was not meta-trained again here, so the comparison cannot
+attribute a difference to the layer alone (D44).
+
 **One run** (D11, D22): 12,500 optimizer steps at batch 8, validation every 1,250 steps, the best of the 10
 checkpoints by validation micro Dice (ties to the earlier). Seed = fold index, the same for both arms.
 
