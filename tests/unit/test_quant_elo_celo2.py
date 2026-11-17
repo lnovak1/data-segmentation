@@ -7,13 +7,14 @@ import optax
 import pytest
 from conftest import ELO_THETA_FILE, ELO_THETA_SHA256
 
-import segstudy.optim
 from quantlo.checkpoint import ThetaFileError, init_theta, save_theta
 from segstudy.bench import ARM_SETTINGS, bench, small_tree
+from segstudy.hashing import sha256_file
 from segstudy.optim import build_optimizer
 from segstudy.optim.celo2 import ThetaError
 from segstudy.optim.elo_celo2 import build_elo_celo2, load_elo_theta
-from segstudy.optim.quant_elo_celo2 import QUANT_THETA_FILE, build_quant_elo_celo2, load_quant_theta
+from segstudy.optim.quant_elo_celo2 import build_quant_elo_celo2, load_quant_theta
+from segstudy.weights import QUANT_THETA_FILE
 
 LR = 1e-3
 COMMON = {"lr": LR, "total_steps": 100, "warmup_frac": 0.05, "weight_decay": 0.1}
@@ -125,8 +126,16 @@ def test_build_optimizer_needs_the_theta_and_the_three_settings(theta_path):
     assert all(bool(jnp.all(jnp.isfinite(u))) for u in jax.tree.leaves(updates))
 
 
-def test_the_arm_is_not_yet_in_the_study():
-    assert "quant_elo_celo2" not in segstudy.optim.ARMS  # it joins the study once its weights exist
+def test_the_committed_weight_file_is_the_pinned_one(cfg):
+    """The file in the repository is the one the config pins (D45), and it is the quantum network."""
+    pinned = cfg["optim.quant_elo_celo2"]["theta_sha256"]
+    assert sha256_file(QUANT_THETA_FILE) == pinned
+    meta_trained = load_quant_theta(QUANT_THETA_FILE, pinned)
+    weights = meta_trained["ff_mod_stack"]["~"]
+    assert {"q_scale", "q_offset", "q_theta"} <= set(weights) and "w1" not in weights
+    assert sum(int(np.size(w)) for w in weights.values()) == 347
+    untrained = init_theta(0)["ff_mod_stack"]["~"]
+    assert float(np.abs(np.asarray(weights["q_theta"]) - np.asarray(untrained["q_theta"])).max()) > 1e-3
 
 
 def test_bench_runs_the_arm_on_a_small_tree(theta_path):

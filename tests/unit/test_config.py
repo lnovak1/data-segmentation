@@ -43,6 +43,23 @@ def test_adding_the_third_arm_keeps_the_finished_arms_run_identity(cfg):
     }
 
 
+def test_adding_the_fourth_arm_keeps_the_other_arms_run_identity(cfg):
+    """The runs of the three finished arms recorded these fingerprints; a resume or a test evaluation of them
+    must still be accepted after ``[optim.quant_elo_celo2]`` joined the config (D43)."""
+    assert config_sha256(cfg, "celo2") == "76408782d46c0c5e63c89f5cb9aa743e925fb49a0e96937768aed2587a423e75"
+    assert config_sha256(cfg, "adamw") == "3c243c1a89d6c48c57b02678dfced6e37bfa6cfb4011438835166bc82a4c1ffc"
+    assert config_sha256(cfg, "elo_celo2") == "7fa5592d04851e05bd77332271092023917677a0be091c03e1e5b1aed0d77789"
+    optim_sections = {s for s in run_identity(cfg, "quant_elo_celo2") if s.startswith("optim.")}
+    assert optim_sections == {"optim.quant_elo_celo2"}
+
+
+def test_quant_arm_differs_from_elo_celo2_only_in_its_weights_and_layer(cfg):  # D43
+    q, e = cfg["optim.quant_elo_celo2"], cfg["optim.elo_celo2"]
+    assert {k: v for k, v in q.items() if k != "theta_sha256"} == {k: v for k, v in e.items() if k != "theta_sha256"}
+    assert q["theta_sha256"] == "5df17eb2397e827cf608c035b5ca3f39aec1e703a7f18d455fada2bd191b28d6"  # D45
+    assert config.ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+
+
 def test_unknown_key_and_section_raise(tmp_cfg):
     with pytest.raises(ConfigError, match=r"train\.foo"):
         load_config(tmp_cfg({"train": {"foo": "1"}}))

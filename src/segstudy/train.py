@@ -384,7 +384,7 @@ def _run(
     hashes = {"manifest": manifest_sha, "cache_manifest": cache.meta["manifest_sha256"]}
     if m["pretrained"]:
         hashes["encoder"] = m["encoder_sha256"]
-    if "theta_sha256" in o:  # the learned optimizers: celo2_theta, elo_celo2_theta
+    if "theta_sha256" in o:  # the learned optimizers: celo2_theta, elo_celo2_theta, quant_elo_celo2_theta
         hashes[f"{arm}_theta"] = o["theta_sha256"]
 
     pending: list[MetricRow] = []

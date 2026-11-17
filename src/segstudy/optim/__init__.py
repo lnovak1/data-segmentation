@@ -1,9 +1,7 @@
-"""The optimizer arms of the study, one module each: Celo2 (:mod:`.celo2`), AdamW (:mod:`.adamw`) and
-ELO-Celo2 (:mod:`.elo_celo2`), which was added after the primary Celo2-vs-AdamW result (D39).
-
-:mod:`.quant_elo_celo2` (ELO-Celo2 with a simulated quantum layer in its network) can be built here, for
-timing and tests, but is not in ``ARMS``: it becomes an arm of the study only when its meta-trained weights
-exist.
+"""The optimizer arms of the study, one module each: Celo2 (:mod:`.celo2`) and AdamW (:mod:`.adamw`), the
+primary comparison, and two arms added after its result: ELO-Celo2 (:mod:`.elo_celo2`, D39) and
+Quant-ELO-Celo2 (:mod:`.quant_elo_celo2`, D43), which is ELO-Celo2 with a simulated quantum layer in its
+network and weights meta-trained for this study (D45).
 
 ``build_optimizer`` is the only place that chooses between them; the training loop never branches on the
 arm. All share the schedule of :mod:`.schedule` and apply weight decay to every parameter. BatchNorm
@@ -27,7 +25,7 @@ from segstudy.optim.quant_elo_celo2 import HIDDEN_LAYER, build_quant_elo_celo2, 
 from segstudy.optim.schedule import make_schedule
 from segstudy.weights import ELO_CELO2_REPO, ELO_CELO2_REVISION
 
-ARMS = ("celo2", "adamw", "elo_celo2")
+ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
 
 
 def state_nbytes(opt_state: Any) -> int:

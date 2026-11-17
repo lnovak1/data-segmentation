@@ -1,4 +1,5 @@
-"""The three pinned weight files the study downloads, each refused unless its SHA-256 matches (spec §6).
+"""The pinned weight files of the study, each refused unless its SHA-256 matches (spec §6). Three are
+downloaded:
 
 * The ImageNet ResNet18 encoder: ``model.safetensors`` of ``smp-hub/resnet18.imagenet`` at the revision in
   the config (the weights ``segmentation-models-pytorch`` 0.6.0 loads), converted by
@@ -7,8 +8,12 @@
 * ELO-Celo2's meta-trained MLP: ``model.safetensors`` of ``DiamondXL/elo-celo2`` at :data:`ELO_CELO2_REVISION`
   (the same MLP under PyTorch names, converted by :func:`segstudy.optim.elo_celo2.theta_from_safetensors`; D40).
 
-All go into ``$SEGSTUDY_HOME/weights/`` (``segstudy fetch-weights``), shared by every worktree on the
+They go into ``$SEGSTUDY_HOME/weights/`` (``segstudy fetch-weights``), shared by every worktree on the
 training PC.
+
+The fourth is not downloaded: Quant-ELO-Celo2's meta-trained network was produced for this study (D43, D45)
+and is a file of the repository, :data:`QUANT_THETA_FILE`. It is checked against its pinned hash like the
+others.
 """
 
 from __future__ import annotations
@@ -26,6 +31,8 @@ ELO_CELO2_REPO = "DiamondXL/elo-celo2"
 ELO_CELO2_REVISION = "3bb134297a0d48ef0c31546219cf1beff50b9866"
 ELO_CELO2_FILE = "model.safetensors"
 ENCODER_FILE = "model.safetensors"
+# Quant-ELO-Celo2's weights were meta-trained for this study (D43, D45), so they are a file of the repository.
+QUANT_THETA_FILE = Path(__file__).parent / "optim" / "data" / "quant_elo_celo2_theta.msgpack"
 
 
 class WeightsError(Exception):
@@ -57,11 +64,23 @@ def fetch_elo_theta(sha256: str, dest: Path) -> Path:
     return _fetch(ELO_CELO2_REPO, ELO_CELO2_FILE, ELO_CELO2_REVISION, sha256, dest)
 
 
+def packaged_quant_theta(sha256: str) -> Path:
+    """Quant-ELO-Celo2's weight file in the repository, verified against ``sha256``. Nothing is downloaded."""
+    if not QUANT_THETA_FILE.is_file():
+        raise WeightsError(f"{QUANT_THETA_FILE}: the packaged weight file is missing")
+    actual = sha256_file(QUANT_THETA_FILE)
+    if actual != sha256:
+        raise WeightsError(f"{QUANT_THETA_FILE}: sha256 {actual} != pinned {sha256}")
+    return QUANT_THETA_FILE
+
+
 def fetch_arm_theta(arm: str, sha256: str | None, weights_dir: Path) -> Path | None:
-    """The learned optimizer's weight file of ``arm``, in ``weights_dir/<arm>``; ``None`` for an arm without
-    learned weights (AdamW)."""
+    """The learned optimizer's weight file of ``arm``: downloaded into ``weights_dir/<arm>`` (Celo2, ELO-Celo2)
+    or the repository's own file (Quant-ELO-Celo2); ``None`` for an arm without learned weights (AdamW)."""
     if arm == "celo2" and sha256:
         return fetch_theta(sha256, Path(weights_dir) / "celo2")
     if arm == "elo_celo2" and sha256:
         return fetch_elo_theta(sha256, Path(weights_dir) / "elo_celo2")
+    if arm == "quant_elo_celo2" and sha256:
+        return packaged_quant_theta(sha256)
     return None

@@ -20,7 +20,7 @@ reach the network: they are updated by AdamW with β = (0.9, 0.95), exactly as i
 
 **Weights.** A circuit cannot reuse the classical layer's weights, so the network is meta-trained again, with
 the ELO authors' own code and settings, and the result is stored in the repository
-(:data:`QUANT_THETA_FILE`, Flax msgpack) and pinned by SHA-256 like every weight file of the study.
+(:data:`segstudy.weights.QUANT_THETA_FILE`, Flax msgpack) and pinned by SHA-256 like every weight file of the study.
 :func:`load_quant_theta` refuses a file with another hash and a file that is not the quantum network (for
 example ELO-Celo2's own weights).
 
@@ -44,7 +44,6 @@ from quantlo.transformation import scale_by_quant_celo2
 from segstudy.optim.celo2 import BETAS_1D, ThetaError, param_labels
 from segstudy.optim.elo_celo2 import ELEMENT_CLIP, EPS_1D
 
-QUANT_THETA_FILE = Path(__file__).parent / "data" / "quant_elo_celo2_theta.msgpack"
 HIDDEN_LAYER = "quantum, 4 qubits, 3 rounds"  # recorded in every run's provenance
 
 

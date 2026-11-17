@@ -99,8 +99,8 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
     _git(clone, "push", "-q", "origin", "main", "protocol-v1")
 
     queue_and_run("prepare")
-    assert len(queue_and_run("screen")) == 6  # 3 arms × 2 LRs
-    assert len(queue_and_run("cv")) == 12  # 3 arms × folds 1–4
+    assert len(queue_and_run("screen")) == 8  # 4 arms × 2 LRs
+    assert len(queue_and_run("cv")) == 16  # 4 arms × folds 1–4
     assert len(queue_and_run("test", arm="celo2")) == 1 and len(queue_and_run("test", arm="adamw")) == 1
 
     # The study as it stood when the primary result was reported: ELO-Celo2 trained but not yet evaluated.
@@ -129,6 +129,41 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
         ]
     with (out / "per_fold.csv").open() as f:
         assert [r["arm"] for r in csv.DictReader(f)][::6] == ["celo2", "adamw", "elo_celo2"]
+
+    # The fourth arm (D43): its test evaluation adds rows and changes none that existed.
+    tables = (
+        "primary.csv",
+        "per_fold.csv",
+        "metrics_summary.csv",
+        "bootstrap.csv",
+        "cv_validation.csv",
+        "added_arms.csv",
+    )
+    three_arms = {name: (out / name).read_text().splitlines() for name in tables}
+    assert len(queue_and_run("test", arm="quant_elo_celo2")) == 1
+    out4 = tmp_path / "reports_four_arms"
+    assert list(build_report(tracker, EXPERIMENT, out4)) == ["celo2", "adamw", "elo_celo2", "quant_elo_celo2"]
+    four_arms = {name: (out4 / name).read_text().splitlines() for name in tables}
+    assert four_arms["primary.csv"] == three_arms["primary.csv"]
+    for name in tables:
+        assert four_arms[name][: len(three_arms[name])] == three_arms[name], name
+    with (out4 / "added_arms.csv").open() as f:
+        added4 = list(csv.DictReader(f))
+    assert [r["comparison"] for r in added4[::9]] == [
+        "elo_celo2 - adamw",
+        "elo_celo2 - celo2",
+        "quant_elo_celo2 - elo_celo2",
+        "quant_elo_celo2 - adamw",
+    ]
+    assert [float(r["second_test_dice_micro"]) for r in added4[18:23]] == [
+        pytest.approx(elo_children[f"fold{k}"].metrics["test/dice_micro"]) for k in range(5)
+    ]
+    with (out4 / "bootstrap.csv").open() as f:
+        assert [r["comparison"].split(",")[0] for r in csv.DictReader(f)][3:] == [
+            "quant_elo_celo2_ensemble - elo_celo2_ensemble",
+            "quant_elo_celo2_ensemble - adamw_ensemble",
+        ]
+    assert (out4 / "curves.png").exists() and (out4 / "curves.pdf").exists()
     for name in (
         "primary.csv",
         "per_fold.csv",

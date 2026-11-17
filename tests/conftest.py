@@ -13,6 +13,7 @@ import pytest
 
 from segstudy.config import load_config
 from segstudy.hashing import sha256_file
+from segstudy.weights import QUANT_THETA_FILE
 
 REPO = Path(__file__).resolve().parents[1]
 CFG = REPO / "configs" / "coco_person.cfg"
@@ -83,7 +84,7 @@ def optimizer_for(cfg: dict, arm: str, lr: float, total_steps: int):
         mult_1d=o.get("mult_1d"),
         clip_norm=o.get("clip_norm"),
         bias_correction=o.get("bias_correction"),
-        theta_file=ELO_THETA_FILE if arm == "elo_celo2" else THETA_FILE,
+        theta_file={"elo_celo2": ELO_THETA_FILE, "quant_elo_celo2": QUANT_THETA_FILE}.get(arm, THETA_FILE),
         theta_sha256=o.get("theta_sha256"),
     )
 
