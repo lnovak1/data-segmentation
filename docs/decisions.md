@@ -783,7 +783,12 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   and an accuracy of 0.695, against 0.896 and 0.703 for the averaged file: on the tasks both were
   meta-trained on, the quantum network is about as good an optimizer as the classical one. That is evidence
   that the meta-training worked, and nothing more: three seeds, no interval, the meta-training tasks, and
-  weights from different runs. It says nothing about segmentation and is not a result of the study.
+  weights from different runs. On the training loss averaged over the whole 2,000 steps the published
+  weights are the better ones (1.065 against 1.080). It says nothing about segmentation and is not a result
+  of the study.
+- **Departure from the design:** the design asked for the float32 difference between the two environments to
+  be recorded beside the float64 one. It was not: the comparison tool only runs in float64. The check that
+  gates the file is the float64 one, which passed; the study trains in one environment.
 - **Alternatives rejected:** the last checkpoint (no better, and not the authors' rule); choosing the
   checkpoint by its score on the study's data (that would tune the optimizer on the task it is supposed never
   to have seen); a second meta-training run to pick the better one (the budget is one run, and picking would

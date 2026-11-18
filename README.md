@@ -20,14 +20,14 @@ src/segstudy/
   model.py, weights.py      Flax ResNet18-UNet; pinned weight download with hash checks
   optim/                    celo2.py, adamw.py, elo_celo2.py and quant_elo_celo2.py (one module per
                             optimizer), schedule.py, data/ (Quant-ELO-Celo2's meta-trained weights)
-src/quantlo/                the quantum layer and its network, shared with the meta-training environment
-metatrain/                  meta-training of Quant-ELO-Celo2 with the ELO authors' code (own environment)
   losses.py, metrics.py     Dice + BCE and pixel metrics over non-ignored pixels
   train.py, stages.py       one fold run; LR rule, test lock, test evaluation
   tracking.py               every MLflow call
   queue.py, jobs.py, worker.py   the job queue, the per-stage runner, the server's worker
   stats.py, report.py       paired statistics; the article's tables and figures
   cli.py                    the `segstudy` command
+src/quantlo/                the quantum layer and its network, shared with the meta-training environment
+metatrain/                  meta-training of Quant-ELO-Celo2 with the ELO authors' code (own environment)
 server/                     the training server: Windows launcher and WSL start/stop scripts
 teaching/                   standalone single-file AdamW and Celo2 for class (only JAX needed)
 tests/                      unit/, integration/ (incl. an end-to-end study), parity/, teaching/

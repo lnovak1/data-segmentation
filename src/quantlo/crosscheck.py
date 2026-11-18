@@ -66,13 +66,20 @@ def reference_update(theta: dict) -> dict[str, np.ndarray]:
 def compare(a: Path, b: Path, tol: float = 1e-9) -> float:
     """The largest absolute difference between two files written by ``write``.
 
-    Exits (``SystemExit``) naming the tensors if the files do not hold the same ones, or the tensor that
-    differs most if the difference is above ``tol``.
+    Exits (``SystemExit``) naming the tensors if the files do not hold the same ones; a tensor whose shape
+    differs or that holds a value that is not finite (a NaN would otherwise pass, because no comparison with
+    NaN is true); or the tensor that differs most if the difference is above ``tol``.
     """
     with np.load(a) as file_a, np.load(b) as file_b:
         first, second = dict(file_a), dict(file_b)
     if set(first) != set(second):
         raise SystemExit(f"{a} and {b} hold different tensors: {sorted(set(first) ^ set(second))}")
+    for key in sorted(first):
+        if first[key].shape != second[key].shape:
+            raise SystemExit(f"{key} has shape {first[key].shape} in {a} and {second[key].shape} in {b}")
+        for path, values in ((a, first[key]), (b, second[key])):
+            if not np.all(np.isfinite(values)):
+                raise SystemExit(f"{key} holds a value that is not finite in {path}")
     differences = {key: float(np.abs(first[key] - second[key]).max()) for key in first}
     worst = max(differences, key=lambda key: differences[key])
     if differences[worst] > tol:

@@ -1,12 +1,17 @@
 """The Quant-ELO-Celo2 optimizer: ELO-Celo2 with the second hidden layer of its network replaced by a
 simulated 4-qubit circuit.
 
-**What differs from ELO-Celo2: the network and its weights, nothing else.** ELO-Celo2 computes the update of
+**What differs from ELO-Celo2 in the code: the network and its weights, nothing else.** ELO-Celo2 computes the update of
 every entry of a kernel with a small network, 30 features → 8 → 8 → 3 (347 trainable values). Here the middle
 layer, 8 → 8 with 72 values, is the circuit of :mod:`quantlo.layer`: four qubits, RY rotations and a ring of
 CNOTs, the eight inputs loaded three times, eight expectation values read out, also with 72 values. The
 network therefore keeps its 347 values, and the question the arm answers is narrow: with the same size, the
-same inputs and the same recipe, does this layer do better or worse than the classical one?
+same inputs and the same recipe, does this update rule do better or worse than ELO-Celo2?
+
+**What the comparison cannot say (D44).** The two arms also differ in where their weights come from:
+ELO-Celo2 uses the file its authors published, and this network was meta-trained here, once, on another
+machine and with other software versions. A difference between the arms mixes the layer with those, so it
+cannot be put down to the layer alone.
 
 The recipe is ELO-Celo2's, setting by setting (:mod:`segstudy.optim.elo_celo2`, D40). With g̃_t the gradient
 clipped element-wise to ±1000 and then to a global L2 norm of at most ``clip_norm``:

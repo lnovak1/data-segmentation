@@ -94,6 +94,7 @@ seeds; the test figures are on 10,000 test images at the end of the run:
 | SVHN | 1.175 / 0.652 | 1.187 / 0.649 | 1.302 / 0.616 |
 | **Mean of the four** | **0.896 / 0.703** | 0.899 / 0.702 | 0.923 / 0.695 |
 | Training loss, last 100 steps (mean of the four) | 0.861 | 0.864 | 0.879 |
+| Training loss, mean over the 2,000 steps (mean of the four) | 1.080 | 1.081 | 1.065 |
 
 - **Averaged against last.** The rule fixed before the run: the averaged file is used unless its loss is not
   finite or more than 2% above the last checkpoint's. It is 0.4% *below* on the training loss and 0.3% below
@@ -101,9 +102,20 @@ seeds; the test figures are on 10,000 test images at the end of the run:
 - **Against the published ELO-Celo2.** On the tasks both were meta-trained on, the quantum network is about
   as good an optimizer as the authors' classical one: a little better on CIFAR-10 and SVHN, a little worse on
   MNIST and Fashion-MNIST, and 3% lower in mean test loss (lower in each of the three seeds: 0.894, 0.886,
-  0.909 against 0.912, 0.923, 0.936). This is the evidence that the meta-training worked. It is not a result
-  of the study: three seeds, no interval, tasks the networks were trained on, and the two sets of weights
-  come from different meta-training runs (D44).
+  0.909 against 0.912, 0.923, 0.936). It is not better on every quantity: the training loss averaged over the
+  whole 2,000 steps, which is the closest of these to what meta-training minimises, is 1.4% *higher* for the
+  quantum network (1.080 against 1.065), so it ends lower but gets there more slowly. Together this is the
+  evidence that the meta-training worked. It is not a result of the study: three seeds, no interval, tasks
+  the networks were trained on, and the two sets of weights come from different meta-training runs (D44).
+
+**How far the weights moved.** Between the checkpoint of step 2 and that of step 100,000, no value of the
+network changed by more than 0.29. The circuit's trainable angles (`q_theta`, drawn at random from [−π, π])
+moved by 0.04 rad on average and 0.11 rad at most; the input scales and offsets of the circuit by at most
+0.21 and 0.23; the weights of the classical first layer by 0.02 to 0.07 on average. So the meta-trained
+circuit is, gate for gate, close to the random circuit it started as, and what was learned is a small
+adjustment of all 347 values. That adjustment changed the behaviour clearly (the direction-imitation term
+went from 1.00 to 0.45, section 2). An evaluation of the untrained network through the command above, as a
+floor, has not been run. How far the authors' published weights are from their own start is not known.
 
 ## 4. The same weights give the same update in both environments
 
@@ -115,7 +127,10 @@ once in the meta-training environment (JAX 0.9.0, Linux) and once in the study's
 | `averaged.msgpack` | 9.1 × 10⁻¹⁵ | 10⁻⁹ |
 | `last.msgpack` | 9.8 × 10⁻¹⁵ | 10⁻⁹ |
 
-The float32 difference was not recorded: the tool refuses to run without float64, by design.
+The float32 difference was not recorded: the tool refuses to run without float64, by design. The design of
+the arm asked for that number as a record only (the check that gates the file is the float64 one above); it
+is a known omission (D45). The comparison tool was made stricter after this run: it now also refuses a value
+that is not finite and tensors of different shapes. Both files pass the stricter check with the same figures.
 
 ## 5. What is kept, and where
 
