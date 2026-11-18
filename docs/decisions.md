@@ -791,3 +791,23 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Evidence:** `docs/findings/2026-11-17-quant-elo-celo2-metatraining.md`;
   `metatrain/runs/quant_elo_celo2/record.json` and `loss.csv`; `metatrain/eval_all.sh`.
 - **Article:** Methods ("Added arm": how the weights were obtained), Limitations (one meta-training run).
+
+## D46 · Quant-ELO-Celo2's learning rate: 1e-5
+
+- **Date / decided by:** 2026-11-18 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** Quant-ELO-Celo2 runs the cross-validation, and so the test evaluation, at a peak learning rate
+  of 1e-5.
+- **Why:** on fold 0 it has the highest best-checkpoint validation micro Dice of the rates tried, 0.8722. It was
+  the lowest rate of the grid, so D10's extension ran 3e-6 first; that scored 0.8680, which leaves 1e-5 inside
+  the tried range.
+- **Alternatives rejected:** by the rule, 3e-6 (0.8680), 3e-5 (0.8547), 1e-4 (0.8150), 3e-4 (0.7608) and
+  1e-3 (0.6361). No rate diverged.
+- **Evidence:** `docs/findings/2026-11-18-quant-elo-celo2-lr-screen.md`; MLflow experiment `coco-person`: screen
+  parent `a5af00c264ad4a6eb2f82c16a20edf60`, selected run `d1e4a1fb6c9a4e33b863589ff0241608`, extension run
+  `f450ae5fbce14b46b4a5357e8f016bc5`; the tags `lr_selected` and `selection_note` of the CV parent
+  `796df7638bd6415b883019888e28c9ed`.
+- **Article:** Methods (learning-rate selection); Results (screen table) — "For Quant-ELO-Celo2 the screen
+  selected a peak learning rate of 1e-5, the rate it selected for Celo2 and ELO-Celo2. It was the lowest rate
+  of the grid, so 3e-6 was also run, as the rule requires, and scored lower."
