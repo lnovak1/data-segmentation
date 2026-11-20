@@ -10,7 +10,7 @@ Short answer:
 | Question | Answer |
 |---|---|
 | Did the run complete? | Yes: 100,000 outer steps in 11 h 34 min, no interruption, no error, no non-finite loss |
-| Did the network learn? | Yes: trained on the four meta-training tasks it reaches about the same loss as the authors' published ELO-Celo2 |
+| Did the network learn? | Yes: on the four meta-training tasks it reaches about the same loss as the authors' published ELO-Celo2, and the same network before meta-training learns nothing (accuracy 0.17 against 0.70) |
 | Which weights does the study use? | The mean of the last six checkpoints (`averaged.msgpack`, SHA-256 `5df17eb2…28d6`), as the authors do |
 | Same update in both environments? | Yes: largest difference 9 × 10⁻¹⁵ in float64 (tolerance 10⁻⁹) |
 | Does this say anything about segmentation? | No |
@@ -114,8 +114,25 @@ moved by 0.04 rad on average and 0.11 rad at most; the input scales and offsets 
 0.21 and 0.23; the weights of the classical first layer by 0.02 to 0.07 on average. So the meta-trained
 circuit is, gate for gate, close to the random circuit it started as, and what was learned is a small
 adjustment of all 347 values. That adjustment changed the behaviour clearly (the direction-imitation term
-went from 1.00 to 0.45, section 2). An evaluation of the untrained network through the command above, as a
-floor, has not been run. How far the authors' published weights are from their own start is not known.
+went from 1.00 to 0.45, section 2), and the floor below shows how much. How far the authors' published
+weights are from their own start is not known.
+
+**The floor: the same network before meta-training** (added 2026-11-19). The checkpoint of step 2, which is
+the random initialisation after two outer steps at a learning rate still near zero, went through the same
+command, the same tasks and the same three seeds:
+
+| Task | Untrained (step 2): test loss / accuracy | Meta-trained (averaged): test loss / accuracy |
+|---|---|---|
+| MNIST | 2.288 / 0.144 | 0.343 / 0.894 |
+| Fashion-MNIST | 2.237 / 0.188 | 0.546 / 0.801 |
+| CIFAR-10 | 93.96 / 0.132 | 1.520 / 0.466 |
+| SVHN | 2.257 / 0.199 | 1.175 / 0.652 |
+| Mean accuracy of the four | 0.166 | 0.703 |
+
+With the untrained network nothing is learned: three tasks stay at the loss of a classifier that guesses
+(ln 10 = 2.30) and CIFAR-10 diverges, in every seed. The recipe around the network (the clipping, the
+orthogonalisation, the unit-RMS step, AdamW on the 1-D parameters) does not make an optimizer on its own;
+what does is the meta-training, small as its change of the 347 values is.
 
 ## 4. The same weights give the same update in both environments
 
@@ -143,6 +160,7 @@ Everything a later release of the weights needs is kept in two places: on the tr
 | `quant_elo_celo2_metatraining_2026-11-17.tar.gz` (12 MB) | the 201 kept checkpoints, the final state of the meta-trainer, both weight files, `starts.txt`, the run log, the package versions, the setup log |
 | `quant_elo_celo2_metrics.jsonl.gz` (101 MB) | every logged quantity of every outer step |
 | `quant_elo_celo2_eval_2026-11-17.tar.gz` | the 36 evaluation runs and their summary, the cross-check files, `loss.csv` |
+| `quant_elo_celo2_eval_floor_2026-11-19.tar.gz` | the 12 evaluation runs of the untrained checkpoint and the summary with them |
 
 The originals stay on the PC under `~/segstudy/metatrain/` (`scratch/`, `runs/`). Nothing has been published.
 
