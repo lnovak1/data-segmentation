@@ -1,0 +1,35 @@
+# Quant-Amp-ELO-Celo2: an exploratory test, kept apart from the study (decision D51).
+#
+# Its own environment, with the versions of the meta-training environment of the ELO authors (Python 3.11,
+# JAX 0.9.0), because that is where the circuit runs. The study's environment (JAX 0.12) is not used here.
+[project]
+name = "quantamp"
+version = "0.1.0"
+description = "ELO-Celo2's update network with an amplitude-loading 4-qubit layer executed by PennyLane"
+requires-python = "==3.11.*"
+dependencies = [
+    "jax==0.9.0",
+    "jaxlib==0.9.0",
+    "pennylane==0.45.1",
+    "dm-haiku==0.0.17",
+    "numpy==2.4.6",
+    "optax @ git+https://github.com/google-deepmind/optax.git@a0355e265ebdd6511b73b8733749e9312c6bd834",
+    "celo2-optax @ git+https://github.com/amoudgl/celo2@bb7fd561872f427ce47f97bc97992de009d5b313",
+]
+
+[dependency-groups]
+dev = ["pytest", "matplotlib"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quantamp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]
