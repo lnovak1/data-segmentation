@@ -38,7 +38,12 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
-import pennylane as qml
+
+from quantamp._jax_compat import ensure_is_concrete
+
+ensure_is_concrete()  # before PennyLane is imported: it needs jax.core.is_concrete (see _jax_compat)
+
+import pennylane as qml  # noqa: E402
 
 N_QUBITS = 4
 N_FEATURES = 8  # the values the layer receives
@@ -86,7 +91,7 @@ def amplitude_layer(h: jax.Array, theta: jax.Array) -> jax.Array:
     h = jnp.asarray(h)
     flat = load_amplitudes(h).reshape(-1, 2**N_QUBITS)
     out = jnp.stack(circuit(flat, theta), axis=-1)
-    return out.reshape(h.shape[:-1] + (N_OUTPUTS,))
+    return out.reshape((*h.shape[:-1], N_OUTPUTS))
 
 
 def draw() -> str:

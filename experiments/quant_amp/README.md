@@ -28,9 +28,9 @@ executed by PennyLane**.
 
 | Where | What |
 |---|---|
-| `src/quantamp/layer.py` | The circuit as a PennyLane QNode, and the layer that applies it to every parameter entry. |
-| `src/quantamp/transformation.py` | ELO-Celo2's update network with that layer (a copy of the reference's forward pass, checked bit for bit). |
-| `src/quantamp/checkpoint.py` | Initial weights, the check that a weight tree is this network's, the mean of checkpoints. |
+| `../../src/quantamp/layer.py` | The circuit as a PennyLane QNode, and the layer that applies it to every parameter entry. |
+| `../../src/quantamp/transformation.py` | ELO-Celo2's update network with that layer (a copy of the reference's forward pass, checked bit for bit). |
+| `../../src/quantamp/checkpoint.py` | Initial weights, the check that a weight tree is this network's, the mean of checkpoints. |
 | `tests/` | The circuit against explicit 16 × 16 matrices; the network; the weights; the commands against the study's. |
 | `metatrain/env.sh`, `setup.sh` | The second environment on the PC: the first one's packages plus PennyLane. |
 | `metatrain/run_amp.sh`, `main_amp.py`, `amp_lopt.py` | Meta-training: the study's command for Quant-ELO-Celo2 with the new optimizer class. |

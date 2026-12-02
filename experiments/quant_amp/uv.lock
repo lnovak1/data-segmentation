@@ -1311,7 +1311,7 @@ wheels = [
 [[package]]
 name = "quantamp"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
     { name = "celo2-optax" },
     { name = "dm-haiku" },

@@ -4,8 +4,10 @@ PennyLane produces the results of this test, so it is checked the other way roun
 independent NumPy computation in float64, written from the circuit's description, is the reference.
 """
 
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -142,5 +144,27 @@ amplitude_layer(jnp.ones(8), jnp.zeros(4))
 state = np.random.get_state()
 assert (keys == state[1]).all() and position == state[2], "the global NumPy random state moved"
 """
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    # The child process must find the package as this one does (src/ of the repository, three levels up).
+    source = str(Path(__file__).resolve().parents[3] / "src")
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(filter(None, [source, os.environ.get("PYTHONPATH")]))}
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_the_layer_runs_under_jit_in_this_jax_version():
+    # PennyLane 0.45.1 asks jax.core.is_concrete, which JAX removed after 0.9: without quantamp._jax_compat the
+    # layer does not trace in the study's environment (JAX 0.12).
+    out = jax.jit(amplitude_layer)(jnp.asarray(H), jnp.asarray(THETA))
+    np.testing.assert_allclose(np.asarray(out), np.stack([dense(h, THETA) for h in H]), atol=1e-5)
+
+
+def test_is_concrete_is_added_only_when_jax_lacks_it():
+    from quantamp import _jax_compat
+
+    added = getattr(jax.core.is_concrete, "_added_by_quantamp", False)
+    assert _jax_compat.ensure_is_concrete() is False  # importing the layer already settled it
+    assert added is (not _jax_compat.JAX_HAS_IS_CONCRETE)
+    assert jax.core.is_concrete(jnp.ones(2)) is True
+    seen = []
+    jax.jit(lambda x: seen.append(jax.core.is_concrete(x)) or x)(jnp.ones(2))
+    assert seen == [False]  # inside jit the argument is a tracer, not a concrete value

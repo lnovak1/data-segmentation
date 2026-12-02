@@ -19,7 +19,7 @@ export SCRATCH="$METATRAIN_HOME/scratch"                         # ELO writes it
 export WANDB_DIR="$METATRAIN_HOME/wandb"
 export WANDB_MODE=offline                                        # no account, nothing leaves the machine
 export MASTER_NODE="$HOSTNAME" MASTER_PORT=12345                # read by ELO's multi-host code; one host here
-export PYTHONPATH="$EXPERIMENT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"   # the package `quantamp`
+export PYTHONPATH="$STUDY_REPO/src${PYTHONPATH:+:$PYTHONPATH}"   # the package `quantamp` (src/quantamp)
 
 if [ -f "$METATRAIN_HOME/.venv/bin/activate" ]; then
   # shellcheck disable=SC1091

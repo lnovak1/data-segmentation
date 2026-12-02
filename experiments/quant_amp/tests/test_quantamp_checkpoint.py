@@ -33,7 +33,7 @@ def test_average_refuses_an_empty_list_and_non_finite_values():
         average_thetas([])
     broken = jax.tree.map(lambda x: x, THETA)
     broken["ff_mod_stack"]["~"]["q_theta"] = leaves(THETA)["q_theta"].at[0].set(np.nan)
-    with pytest.raises(ValueError, match="q_theta.*not finite"):
+    with pytest.raises(ValueError, match=r"q_theta.*not finite"):
         average_thetas([THETA, broken])
 
 

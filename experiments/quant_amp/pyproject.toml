@@ -20,16 +20,13 @@ dependencies = [
 [dependency-groups]
 dev = ["pytest", "matplotlib"]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.metadata]
-allow-direct-references = true
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/quantamp"]
+# The package `quantamp` is a part of the study since the fifth arm (D54): its one copy is the repository's
+# src/quantamp/, found here through the path below, as the meta-training scripts find it through PYTHONPATH
+# (metatrain/env.sh). This project therefore builds nothing: it only pins the meta-training environment.
+[tool.uv]
+package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["../../src"]
 filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning"]

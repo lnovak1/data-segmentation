@@ -45,7 +45,8 @@ def updates(transformation, params, grads) -> list[dict[str, np.ndarray]]:
 
 
 @pytest.mark.parametrize(
-    "config", [{}, ELO, {"orthogonalize": True}, {"bias_correction": True}, {"orthogonalize": False, "mlp_activation": "tanh"}]
+    "config",
+    [{}, ELO, {"orthogonalize": True}, {"bias_correction": True}, {"orthogonalize": False, "mlp_activation": "tanh"}],
 )
 def test_classical_mode_reproduces_the_reference_bit_for_bit(config):
     """Guards the copied forward pass: with the classical layer it must BE the reference."""
