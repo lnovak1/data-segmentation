@@ -873,6 +873,17 @@ kept so that no decision is ever renumbered.*
   Quant-ELO-Celo2 the same check was favourable (0.7031 against 0.6947 for ELO-Celo2) and its test micro Dice
   was 0.0044 below ELO-Celo2's (D44, `docs/findings/2026-11-19-quant-elo-celo2-result.md`). The author wants the
   answer on the task of the study, and may change the article depending on it.
+- **PennyLane under JAX 0.12, and the other arms:** PennyLane 0.45.1 calls `jax.core.is_concrete`, a name
+  that JAX 0.9 exports and JAX 0.12 does not; without it the layer cannot be traced by `jax.jit` in the study's
+  environment. `quantamp._jax_compat` gives `jax.core` that name back when it is missing, pointing at JAX's
+  own function (`jax._src.core.is_concrete`, still present and unchanged in 0.12.0.1), so both environments
+  run the same predicate. Evidence that the layer computes the same thing in both: its test against explicit
+  16 × 16 matrices passes under `jit` in each environment, and the updates computed from the weights differ by
+  at most 9.8 × 10⁻¹⁵ between them (D56). This is a change to `jax.core` for the whole process, so the fifth
+  arm's module, and with it PennyLane, is imported **only when that arm is built**: a process that trains
+  another arm, queues jobs or writes the report loads neither and has `jax.core` as JAX ships it (a test
+  checks this in a fresh process). PennyLane 0.45.1 declares another JAX version (0.7.1) for its `capture`
+  module, which the arm does not use.
 - **Stop rules, fixed now:** before any run on the server, the time and the peak memory of a real training
   step are measured on the PC. The work stops and the author decides if PennyLane does not compile or run the
   update of the largest kernel under `jax.jit` on the GPU, if the peak memory of a training step does not fit
@@ -884,6 +895,11 @@ kept so that no decision is ever renumbered.*
   NumPy's global generator (PennyLane's device seeding itself). It is fixed, with a test. The study's own
   generators are keyed by seed and fold, and the arm gets a test that a run of it starts from the same first
   training loss as a run of another arm in the same fold.
+  On the server the check is made against the record: the 23 finished screen runs of the four arms, all on
+  fold 0, each in its own process, logged the same training loss and the same gradient norm at step 1
+  (1.5014457702636719 and 4.813657760620117, read from MLflow on 2026-12-02). **The first screen run of the
+  fifth arm must log these two numbers; if it does not, the screen is stopped and the cause is found before
+  any other run.**
 - **Alternatives rejected:** re-implementing the circuit in JAX for the study and checking it against PennyLane
   (how Quant-ELO-Celo2 works, and faster to make run, but the author required the circuit to be executed by
   PennyLane; if PennyLane cannot run the arm the work stops, it is not replaced); running the segmentation in

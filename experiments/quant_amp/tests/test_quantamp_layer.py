@@ -158,13 +158,17 @@ def test_the_layer_runs_under_jit_in_this_jax_version():
     np.testing.assert_allclose(np.asarray(out), np.stack([dense(h, THETA) for h in H]), atol=1e-5)
 
 
-def test_is_concrete_is_added_only_when_jax_lacks_it():
+def test_jax_core_is_concrete_is_jaxs_own_function():
+    """PennyLane asks ``jax.core.is_concrete``. Where JAX no longer exports it, quantamp puts JAX's own
+    function back, not a look-alike, so both environments run the same predicate."""
+    import jax._src.core as internal
+
     from quantamp import _jax_compat
 
-    added = getattr(jax.core.is_concrete, "_added_by_quantamp", False)
     assert _jax_compat.ensure_is_concrete() is False  # importing the layer already settled it
-    assert added is (not _jax_compat.JAX_HAS_IS_CONCRETE)
+    assert jax.core.is_concrete is internal.is_concrete
     assert jax.core.is_concrete(jnp.ones(2)) is True
     seen = []
     jax.jit(lambda x: seen.append(jax.core.is_concrete(x)) or x)(jnp.ones(2))
-    assert seen == [False]  # inside jit the argument is a tracer, not a concrete value
+    jax.grad(lambda x: seen.append(jax.core.is_concrete(x)) or x**2)(1.0)
+    assert seen == [False, True]  # a tracer of jit has no value; a tracer of grad outside jit carries one

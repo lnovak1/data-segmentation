@@ -100,7 +100,7 @@ def test_kernels_take_a_unit_rms_step_at_the_learning_rate(theta, params):
 @pytest.mark.parametrize("shape", [(1, 1, 8, 8), (3, 3, 4, 8), (7, 7, 3, 8), (3, 3, 8, 1)])
 def test_every_kernel_shape_takes_a_finite_step_under_jit(theta, shape):
     """The kernels of the real model: 1×1 shortcuts, 3×3, the 7×7 stem and the one-channel head. A gradient of
-    zeros makes every feature zero; the constant amplitude of the layer keeps the circuit's state defined."""
+    zeros is the degenerate input of the recipe (zero accumulators); the update must stay finite there too."""
     params = {"kernel": 0.05 * jax.random.normal(jax.random.key(1), shape)}
     tx = build_quant_amp_elo_celo2(theta, optax.constant_schedule(LR), weight_decay=0.0, **RECIPE)
     update = jax.jit(tx.update)
@@ -215,6 +215,24 @@ params = small_tree()
 jax.jit(tx.update)(jax.tree.map(jnp.ones_like, params), tx.init(params), params)
 state = np.random.get_state()
 assert (keys == state[1]).all() and position == state[2], "the global NumPy random state moved"
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=os.environ.copy())
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_the_other_arms_never_load_pennylane():
+    """ "No existing arm changes" (D54), by construction: a process that builds another arm, or runs the queue,
+    the report or the command line, loads neither PennyLane nor the amplitude layer, and ``jax.core`` is as JAX
+    ships it. Only building the fifth arm loads them."""
+    code = """
+import sys
+from segstudy.optim import build_optimizer
+build_optimizer("adamw", lr=1e-3, total_steps=10, warmup_frac=0.1, weight_decay=0.1)
+import segstudy.bench, segstudy.cli, segstudy.jobs, segstudy.queue, segstudy.report, segstudy.train
+loaded = sorted(m for m in sys.modules if m == "pennylane" or m.startswith("quantamp"))
+assert not loaded, loaded
+import jax
+assert not hasattr(jax.core, "is_concrete"), "jax.core was patched in a process that does not run the fifth arm"
 """
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=os.environ.copy())
     assert result.returncode == 0, result.stderr[-2000:]
