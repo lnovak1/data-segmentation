@@ -3,6 +3,11 @@
 An **exploratory test, kept apart from the study** (decision D51 in `docs/decisions.md`). It is not one of
 the study's four arms, it is not in the report, and the article does not mention it.
 
+**Since 2026-12-02 the optimizer of this test is also the fifth arm of the study** (`quant_amp_elo_celo2`, decisions D54 to D56): the
+package `quantamp` lives in the repository's `src/quantamp/`, used by this environment and by the study's, and the
+study's side is `src/segstudy/optim/quant_amp_elo_celo2.py`. This folder keeps the meta-training scripts, the
+records of the run and the result on the meta-training tasks.
+
 ## What it tests
 
 The author's hypothesis: in ELO-Celo2's update network, the quantum layer should receive its eight inputs
