@@ -1,6 +1,6 @@
 # Quant-Amp-ELO-Celo2: amplitude loading, run by PennyLane
 
-An **exploratory test, kept apart from the study** (decision D51, text in `DECISION-D51.md`). It is not one of
+An **exploratory test, kept apart from the study** (decision D51 in `docs/decisions.md`). It is not one of
 the study's four arms, it is not in the report, and the article does not mention it.
 
 ## What it tests
