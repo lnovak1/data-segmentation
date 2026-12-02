@@ -3,8 +3,9 @@
     python experiments/quant_amp/report.py windows METRICS.jsonl[.gz] OUT.jsonl   # means over 100 outer steps
     python experiments/quant_amp/report.py curve   METRICS_OR_WINDOWS.jsonl OUT.png
     python experiments/quant_amp/report.py table   EVAL_SUMMARY.json RECORD.json   # Markdown, to the terminal
+    python experiments/quant_amp/report.py by-task "LABEL=EVAL_DIR" ["LABEL=EVAL_DIR" ...]   # Markdown
 
-Three things, each from a file that another step wrote:
+Four things, each from a file that another step wrote:
 
 * :func:`windows` reduces the log of the meta-training run (one line per outer step, about 580 MB for 100,000
   steps) to the means over windows of outer steps, small enough to be committed (:func:`write_windows`);
@@ -12,7 +13,9 @@ Three things, each from a file that another step wrote:
 * :func:`table` puts this test's evaluation (the summary written by the study's ``metatrain/eval_summary.py``)
   beside the numbers the study recorded for Quant-ELO-Celo2 and for the published ELO-Celo2 weights
   (``metatrain/runs/quant_elo_celo2/record.json``). The recorded rows were **not run again**: the table says
-  so in each of them.
+  so in each of them;
+* :func:`accuracy_by_task` gives the final test accuracy per task and its range over the seeds, from the
+  folders of evaluation runs.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 import gzip
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -62,6 +66,46 @@ def table(summary: dict, recorded: dict) -> str:
     for label, name in RECORDED:
         row = recorded["evaluation"][name]
         lines.append(f"| {label} | " + " | ".join(f"{row[key]:.4f}" for _, _, key in QUANTITIES) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def _final_test_accuracy(path: Path) -> float:
+    """The last test evaluation of one evaluation run (the definition of the study's ``eval_summary.py``)."""
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return [row for row in rows if "test accuracy" in row][-1]["test accuracy"]
+
+
+def accuracy_by_task(eval_dirs: dict[str, Path]) -> str:
+    """A Markdown table of the final test accuracy: one row per set of weights, one column per task.
+
+    ``eval_dirs`` maps the label of a row to a folder of ``<task>_seed<seed>.jsonl`` files, as written by
+    ``eval_all.sh``. A cell is the mean over the seeds. The last column is the smallest and the largest, over
+    the seeds, of the mean of the tasks: it shows how far two rows are apart compared with what a seed changes.
+    All sets must have the same tasks and seeds, or a row would be a mean of something else.
+    """
+    tables: dict[str, dict[tuple[str, int], float]] = {}
+    for label, folder in eval_dirs.items():
+        runs = {}
+        for path in sorted(Path(folder).glob("*_seed*.jsonl")):
+            task, seed = path.stem.rsplit("_seed", 1)
+            short = re.fullmatch(r".*_([a-z0-9]+)-\d+x\d+x\d+", task)
+            runs[short.group(1) if short else task, int(seed)] = _final_test_accuracy(path)
+        tables[label] = runs
+    keys = [sorted(runs) for runs in tables.values()]
+    if any(k != keys[0] for k in keys):
+        raise ValueError("the sets of weights were not evaluated on the same tasks and seeds")
+    tasks = sorted({task for task, _ in keys[0]})
+    seeds = sorted({seed for _, seed in keys[0]})
+    lines = [
+        "| Weights | " + " | ".join(tasks) + " | Mean of tasks | Range of that mean over seeds |",
+        "|---|" + "---|" * (len(tasks) + 2),
+    ]
+    for label, runs in tables.items():
+        by_task = [sum(runs[task, seed] for seed in seeds) / len(seeds) for task in tasks]
+        by_seed = [sum(runs[task, seed] for task in tasks) / len(tasks) for seed in seeds]
+        cells = [f"{value:.4f}" for value in by_task] + [f"{sum(by_task) / len(by_task):.4f}"]
+        spread = f"{min(by_seed):.4f} to {max(by_seed):.4f} ({len(seeds)} seeds)"
+        lines.append(f"| {label} | " + " | ".join(cells) + f" | {spread} |")
     return "\n".join(lines) + "\n"
 
 
@@ -140,6 +184,9 @@ def curve(metrics_path: Path, out: Path) -> None:
 
 
 def main(argv: list[str]) -> None:
+    if argv and argv[0] == "by-task" and len(argv) > 1:
+        print(accuracy_by_task(dict(pair.split("=", 1) for pair in argv[1:])), end="")
+        return
     if len(argv) != 3 or argv[0] not in {"windows", "curve", "table"}:
         raise SystemExit(__doc__)
     command, first, second = argv[0], Path(argv[1]), Path(argv[2])

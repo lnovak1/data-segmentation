@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import report  # noqa: E402  (a script beside the package, not part of it)
+import report  # a script beside the package, not part of it
 
 
 def _row(last100: float, mean: float, test_loss: float, accuracy: float) -> dict:
@@ -135,3 +135,33 @@ def test_curve_reads_the_windows_file_too(tmp_path):
     out = tmp_path / "curve.png"
     report.curve(reduced, out)
     assert out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def _eval_run(folder: Path, task: str, seed: int, accuracy: float) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"train loss": 2.0},
+        {"train loss": 1.5, "test loss": 1.4, "test accuracy": 0.1},  # an earlier test evaluation
+        {"train loss": 1.0},
+        {"train loss": 0.9, "test loss": 0.8, "test accuracy": accuracy},  # the last one counts
+    ]
+    (folder / f"{task}_seed{seed}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def test_accuracy_by_task_gives_each_task_the_mean_and_the_range_over_seeds(tmp_path):
+    for seed, (mnist, svhn) in enumerate([(0.90, 0.60), (0.92, 0.66)]):
+        _eval_run(tmp_path / "a", "mlp-w32-d1_mnist-8x8x1", seed, mnist)
+        _eval_run(tmp_path / "a", "mlp-w32-d1_svhn-8x8x3", seed, svhn)
+    markdown = report.accuracy_by_task({"A (this test)": tmp_path / "a"})
+    header = [cell.strip() for cell in markdown.splitlines()[0].strip("|").split("|")]
+    assert header == ["Weights", "mnist", "svhn", "Mean of tasks", "Range of that mean over seeds"]
+    (row,) = _data_rows(markdown)
+    # per seed, the mean of the tasks is 0.75 and 0.79
+    assert row == ["A (this test)", "0.9100", "0.6300", "0.7700", "0.7500 to 0.7900 (2 seeds)"]
+
+
+def test_accuracy_by_task_refuses_sets_with_different_tasks(tmp_path):
+    _eval_run(tmp_path / "a", "mlp-w32-d1_mnist-8x8x1", 0, 0.9)
+    _eval_run(tmp_path / "b", "mlp-w32-d1_svhn-8x8x3", 0, 0.6)
+    with pytest.raises(ValueError, match="same tasks"):
+        report.accuracy_by_task({"A": tmp_path / "a", "B": tmp_path / "b"})
