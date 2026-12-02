@@ -1,7 +1,9 @@
 """The optimizer arms of the study, one module each: Celo2 (:mod:`.celo2`) and AdamW (:mod:`.adamw`), the
-primary comparison, and two arms added after its result: ELO-Celo2 (:mod:`.elo_celo2`, D39) and
+primary comparison, and three arms added after its result: ELO-Celo2 (:mod:`.elo_celo2`, D39);
 Quant-ELO-Celo2 (:mod:`.quant_elo_celo2`, D43), which is ELO-Celo2 with a simulated quantum layer in its
-network and weights meta-trained for this study (D45).
+network and weights meta-trained for this study (D45); and Quant-Amp-ELO-Celo2
+(:mod:`.quant_amp_elo_celo2`, D54), the same with another quantum layer, which loads its inputs as amplitudes
+and is executed by PennyLane (weights: D56).
 
 ``build_optimizer`` is the only place that chooses between them; the training loop never branches on the
 arm. All share the schedule of :mod:`.schedule` and apply weight decay to every parameter. BatchNorm
@@ -21,11 +23,13 @@ import optax
 from segstudy.optim.adamw import build_adamw
 from segstudy.optim.celo2 import build_celo2, load_theta
 from segstudy.optim.elo_celo2 import build_elo_celo2, load_elo_theta
+from segstudy.optim.quant_amp_elo_celo2 import HIDDEN_LAYER as AMP_HIDDEN_LAYER
+from segstudy.optim.quant_amp_elo_celo2 import build_quant_amp_elo_celo2, load_quant_amp_theta
 from segstudy.optim.quant_elo_celo2 import HIDDEN_LAYER, build_quant_elo_celo2, load_quant_theta
 from segstudy.optim.schedule import make_schedule
 from segstudy.weights import ELO_CELO2_REPO, ELO_CELO2_REVISION
 
-ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
 
 
 def state_nbytes(opt_state: Any) -> int:
@@ -100,6 +104,24 @@ def build_optimizer(
             "bias_correction": bias_correction,
             "theta_sha256": theta_sha256,
             "hidden_layer": HIDDEN_LAYER,
+            "celo2_optax_commit": _celo2_commit(),
+        }
+    elif arm == "quant_amp_elo_celo2":
+        if theta_file is None or theta_sha256 is None:
+            raise ValueError("quant_amp_elo_celo2 needs theta_file and theta_sha256 (its pinned meta-trained theta)")
+        if mult_1d is None or clip_norm is None or bias_correction is None:
+            raise ValueError(
+                "quant_amp_elo_celo2 needs mult_1d, clip_norm and bias_correction (ELO-Celo2's recipe, D40)"
+            )
+        theta = load_quant_amp_theta(Path(theta_file), theta_sha256)
+        tx = build_quant_amp_elo_celo2(theta, schedule, weight_decay, mult_1d, clip_norm, bias_correction)
+        provenance |= {
+            "mult_1d": mult_1d,
+            "clip_norm": clip_norm,
+            "bias_correction": bias_correction,
+            "theta_sha256": theta_sha256,
+            "hidden_layer": AMP_HIDDEN_LAYER,
+            "pennylane_version": metadata.version("pennylane"),  # it executes the circuit at every step (D54)
             "celo2_optax_commit": _celo2_commit(),
         }
     else:

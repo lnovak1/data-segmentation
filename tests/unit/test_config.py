@@ -57,7 +57,7 @@ def test_quant_arm_differs_from_elo_celo2_only_in_its_weights_and_layer(cfg):  #
     q, e = cfg["optim.quant_elo_celo2"], cfg["optim.elo_celo2"]
     assert {k: v for k, v in q.items() if k != "theta_sha256"} == {k: v for k, v in e.items() if k != "theta_sha256"}
     assert q["theta_sha256"] == "5df17eb2397e827cf608c035b5ca3f39aec1e703a7f18d455fada2bd191b28d6"  # D45
-    assert config.ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+    assert config.ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
 
 
 def test_unknown_key_and_section_raise(tmp_cfg):

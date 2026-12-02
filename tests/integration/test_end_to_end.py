@@ -99,8 +99,8 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
     _git(clone, "push", "-q", "origin", "main", "protocol-v1")
 
     queue_and_run("prepare")
-    assert len(queue_and_run("screen")) == 8  # 4 arms × 2 LRs
-    assert len(queue_and_run("cv")) == 16  # 4 arms × folds 1–4
+    assert len(queue_and_run("screen")) == 10  # 5 arms × 2 LRs
+    assert len(queue_and_run("cv")) == 20  # 5 arms × folds 1–4
     assert len(queue_and_run("test", arm="celo2")) == 1 and len(queue_and_run("test", arm="adamw")) == 1
 
     # The study as it stood when the primary result was reported: ELO-Celo2 trained but not yet evaluated.
