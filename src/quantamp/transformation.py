@@ -20,8 +20,8 @@ method, so :meth:`AmpCelo2Transformation._ff_mod` repeats the body of the refere
 (``celo2_optax`` at the commit pinned in ``pyproject.toml``), as the study's ``quantlo.transformation`` does
 for Quant-ELO-Celo2; this file was derived from that copy, and only the two blocks marked ``THE ONE
 DIFFERENCE`` differ from it. ``hidden="classical"`` runs the copied body with the reference's own second layer;
-``experiments/quant_amp/tests/test_quantamp_transformation.py`` checks that it then returns the reference's updates bit for bit. That test is
-what makes the copy trustworthy.
+``experiments/quant_amp/tests/test_quantamp_transformation.py`` checks that it then returns the reference's
+updates bit for bit. That test is what makes the copy trustworthy.
 
 The weight of the amplitude layer under Haiku is ``q_theta`` (shape ``[4]``); ``w1`` and ``b1`` do not exist.
 """
