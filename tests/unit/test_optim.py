@@ -59,6 +59,7 @@ def test_state_nbytes_is_larger_for_celo2(cfg, small_params):
     assert sizes["adamw"] >= 2 * param_bytes and sizes["celo2"] > sizes["adamw"]
     assert sizes["elo_celo2"] >= sizes["celo2"]  # the same accumulators (the clip keeps no state)
     assert sizes["quant_elo_celo2"] == sizes["elo_celo2"]  # the circuit keeps nothing between steps
+    assert sizes["quant_amp_elo_celo2"] == sizes["elo_celo2"]  # neither does the amplitude circuit
 
 
 def test_theta_hash_refusal(tmp_path):
@@ -99,7 +100,7 @@ def test_arm_modules_are_separate():
 
     assert "celo2" not in inspect.getsource(adamw_module).lower()
     assert "optax.adamw(" in inspect.getsource(celo2_module)
-    assert ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+    assert ARMS == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
 
 
 def test_elo_celo2_has_its_own_module_built_on_celo2():

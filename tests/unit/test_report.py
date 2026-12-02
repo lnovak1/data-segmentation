@@ -42,20 +42,40 @@ def test_report_refuses_an_added_arm_that_saw_different_data(tracker, experiment
 
 
 def test_the_primary_comparison_is_fixed_and_the_added_arm_is_compared_with_both():
-    assert PRIMARY == ("celo2", "adamw") and ADDED == ("elo_celo2", "quant_elo_celo2")
+    assert PRIMARY == ("celo2", "adamw") and ADDED == ("elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
     assert COMPARISONS[:2] == (("elo_celo2", "adamw"), ("elo_celo2", "celo2"))  # ELO-Celo2's rows stay first
 
 
 def test_the_planned_comparison_is_quant_minus_elo_celo2():  # D44
-    assert COMPARISONS[2:] == (("quant_elo_celo2", "elo_celo2"), ("quant_elo_celo2", "adamw"))
-    assert set(LABELS) == set(COLORS) == {"celo2", "adamw", "elo_celo2", "quant_elo_celo2"}
-    assert LABELS["quant_elo_celo2"] == "Quant-ELO-Celo2" and len(set(COLORS.values())) == 4
+    assert COMPARISONS[2:4] == (("quant_elo_celo2", "elo_celo2"), ("quant_elo_celo2", "adamw"))
+    assert LABELS["quant_elo_celo2"] == "Quant-ELO-Celo2"
+
+
+def test_the_fifth_arm_is_compared_with_elo_celo2_first_and_changes_no_earlier_pair():  # D55
+    """The planned comparison of Quant-Amp-ELO-Celo2 is the one with ELO-Celo2; the other two are descriptions.
+    The pairs go at the end, so that every row of an earlier report keeps its place."""
+    assert COMPARISONS[:4] == (
+        ("elo_celo2", "adamw"),
+        ("elo_celo2", "celo2"),
+        ("quant_elo_celo2", "elo_celo2"),
+        ("quant_elo_celo2", "adamw"),
+    )
+    assert COMPARISONS[4:] == (
+        ("quant_amp_elo_celo2", "elo_celo2"),
+        ("quant_amp_elo_celo2", "quant_elo_celo2"),
+        ("quant_amp_elo_celo2", "adamw"),
+    )
+    arms = {"celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2"}
+    assert set(LABELS) == set(COLORS) == set(LINESTYLES) == arms
+    assert LABELS["quant_amp_elo_celo2"] == "Quant-Amp-ELO-Celo2" and len(set(COLORS.values())) == 5
 
 
 def test_the_fourth_line_does_not_rely_on_colour_alone():
     """Yellow beside AdamW's orange is below the palette's floor for telling two colours apart, so the fourth
     arm's line is also dashed; the three lines of the published figure stay solid."""
-    assert {arm for arm, style in LINESTYLES.items() if style != "-"} == {"quant_elo_celo2"}
+    not_solid = {arm: style for arm, style in LINESTYLES.items() if style != "-"}
+    assert set(not_solid) == {"quant_elo_celo2", "quant_amp_elo_celo2"}
+    assert not_solid["quant_elo_celo2"] != not_solid["quant_amp_elo_celo2"]  # the two quantum arms are told apart
     assert set(LINESTYLES) == set(COLORS)
 
 
@@ -76,6 +96,10 @@ def test_an_added_arm_joins_the_report_only_once_its_test_evaluation_finished(tr
     assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2")
     _test_run(tracker, experiment, "quant_elo_celo2", "FINISHED")
     assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+    _test_run(tracker, experiment, "quant_amp_elo_celo2", "RUNNING")
+    assert report_arms(tracker, experiment) == ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+    _test_run(tracker, experiment, "quant_amp_elo_celo2", "FINISHED")
+    assert report_arms(tracker, experiment)[-1] == "quant_amp_elo_celo2" and len(report_arms(tracker, experiment)) == 5
 
 
 def test_pairwise_rows_give_each_fold_and_the_interval_of_the_difference():

@@ -2561,6 +2561,7 @@ dependencies = [
     { name = "numpy" },
     { name = "opencv-python-headless" },
     { name = "optax" },
+    { name = "pennylane" },
     { name = "pillow" },
     { name = "pycocotools" },
     { name = "safetensors" },
@@ -2576,7 +2577,6 @@ cuda = [
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
-    { name = "pennylane" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -2604,6 +2604,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "opencv-python-headless" },
     { name = "optax", specifier = "==0.2.8" },
+    { name = "pennylane", specifier = "==0.45.1" },
     { name = "pillow" },
     { name = "pycocotools" },
     { name = "safetensors" },
@@ -2615,7 +2616,6 @@ provides-extras = ["cuda"]
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy" },
-    { name = "pennylane" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },

@@ -1,0 +1,10 @@
+appdirs==1.4.4
+autograd==1.8.0
+autoray==0.8.4
+cachetools==8.0.4
+diastatic-malt==2.15.3
+pennylane==0.45.1
+pennylane-lightning==0.45.0
+rustworkx==0.18.1
+scipy-openblas32==0.3.34.481.6
+tomlkit==0.15.3

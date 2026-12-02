@@ -35,7 +35,13 @@
       "from": "the checkpoint of outer step 100000",
       "sha256": "5ad6aedd74e70b56fb86584d6a07f319499333dce0a87a368148334eb608382b"
     },
-    "used_by_the_study": "averaged"
+    "used_by_the_study": "averaged",
+    "largest_change_of_a_value_between_steps_2_and_100000": {
+      "q_theta": 0.112,
+      "q_scale": 0.209,
+      "q_offset": 0.233,
+      "any_tensor": 0.289
+    }
   },
   "meta_training_loss": {
     "what": "the logged 'meta loss': the mean over the four tasks of the inner problems' task loss",
@@ -49,17 +55,40 @@
   },
   "evaluation": {
     "what": "the package's benchmark mode (metatrain/eval_all.sh): each of the four meta-training tasks trained for 2000 steps, batch 64, seeds 0, 1, 2; means over tasks and seeds",
-    "averaged": {"train_loss_last_100_steps": 0.8607, "test_loss": 0.8960, "test_accuracy": 0.7031},
-    "last": {"train_loss_last_100_steps": 0.8640, "test_loss": 0.8990, "test_accuracy": 0.7022},
-    "elo_celo2_published": {"train_loss_last_100_steps": 0.8788, "test_loss": 0.9234, "test_accuracy": 0.6947},
-    "elo_celo2_published_note": "the authors' published weights (model.safetensors, sha256 e2d9b3ed9a7454247aaeabe927ae4414904900baf44713a6ee8c6b730399f2cd) through the same command; a reference, not a control"
+    "averaged": {
+      "train_loss_last_100_steps": 0.8607,
+      "test_loss": 0.896,
+      "test_accuracy": 0.7031,
+      "train_loss_mean_over_2000_steps": 1.0802
+    },
+    "last": {
+      "train_loss_last_100_steps": 0.864,
+      "test_loss": 0.899,
+      "test_accuracy": 0.7022,
+      "train_loss_mean_over_2000_steps": 1.0807
+    },
+    "elo_celo2_published": {
+      "train_loss_last_100_steps": 0.8788,
+      "test_loss": 0.9234,
+      "test_accuracy": 0.6947,
+      "train_loss_mean_over_2000_steps": 1.0651
+    },
+    "elo_celo2_published_note": "the authors' published weights (model.safetensors, sha256 e2d9b3ed9a7454247aaeabe927ae4414904900baf44713a6ee8c6b730399f2cd) through the same command; a reference, not a control",
+    "untrained_step2": {
+      "what": "the checkpoint of outer step 2 (the random initialisation), same command, tasks and seeds; run 2026-11-19 as a floor",
+      "train_loss_last_100_steps": 24.9873,
+      "train_loss_mean_over_2000_steps": 10.7816,
+      "test_loss": 25.1842,
+      "test_accuracy": 0.1659,
+      "note": "CIFAR-10 diverges (test loss about 94); the three other tasks stay near ln 10 = 2.30; mean accuracy of the four 0.166"
+    }
   },
   "cross_environment_check": {
     "what": "python -m quantlo.crosscheck, float64 on CPU: meta-training environment (JAX 0.9.0, Linux) against the study's (JAX 0.12.0.1, macOS)",
-    "tolerance": 1e-9,
+    "tolerance": 1e-09,
     "averaged_largest_absolute_difference": 9.103828801926284e-15,
     "last_largest_absolute_difference": 9.769962616701378e-15,
-    "float32": "not recorded: the tool refuses to run without float64"
+    "float32": "not recorded (a departure from the design, D45): the tool refuses to run without float64"
   },
   "archive": {
     "where": "training PC ~/segstudy/metatrain/release/ and, off the PC, metatrain/runs/quant_elo_celo2/archive/ of the author's working copy (not committed)",
@@ -75,6 +104,10 @@
       "holds": "the 36 evaluation runs, their summary, the cross-check files, loss.csv",
       "sha256": "91d50d12f806ccaef95048c432ed7045f98247766ef4ff56f5e0bd8f2aa7e16e"
     },
-    "final_trainer_state_sha256": "c0a6e10c5be4943b4a94ed203d1f9d669338d87859fa251439910ab3ac907e36"
+    "final_trainer_state_sha256": "c0a6e10c5be4943b4a94ed203d1f9d669338d87859fa251439910ab3ac907e36",
+    "quant_elo_celo2_eval_floor_2026-11-19.tar.gz": {
+      "holds": "the 12 evaluation runs of the untrained checkpoint (step 2) and the summary that includes them",
+      "sha256": "683cd244bbec3a8c4649c3809c0951aa2489212238401b3efede37740b332c80"
+    }
   }
 }

@@ -8,7 +8,14 @@ from conftest import CFG, ELO_THETA_SHA256, THETA_SHA256
 from segstudy import cli, weights
 from segstudy.hashing import sha256_file
 from segstudy.model import init_variables, pretrained_variables
-from segstudy.weights import QUANT_THETA_FILE, WeightsError, fetch_arm_theta, fetch_elo_theta, fetch_theta
+from segstudy.weights import (
+    QUANT_AMP_THETA_FILE,
+    QUANT_THETA_FILE,
+    WeightsError,
+    fetch_arm_theta,
+    fetch_elo_theta,
+    fetch_theta,
+)
 
 
 @pytest.mark.network
@@ -45,6 +52,19 @@ def test_fetch_arm_theta_returns_the_packaged_file_for_the_quant_arm(cfg, tmp_pa
     assert not list(tmp_path.iterdir())  # nothing is written to the weights folder
     with pytest.raises(WeightsError, match=r"quant_elo_celo2_theta\.msgpack.*pinned"):
         fetch_arm_theta("quant_elo_celo2", "0" * 64, tmp_path)
+
+
+def test_fetch_arm_theta_returns_the_packaged_file_for_the_quant_amp_arm(cfg, tmp_path, monkeypatch):
+    """Quant-Amp-ELO-Celo2's weights are a file of the repository too (D56): checked, never downloaded."""
+    monkeypatch.setattr(weights, "hf_hub_download", lambda *a, **k: pytest.fail("this arm must not download"))
+    pinned = cfg["optim.quant_amp_elo_celo2"]["theta_sha256"]
+    assert fetch_arm_theta("quant_amp_elo_celo2", pinned, tmp_path) == QUANT_AMP_THETA_FILE
+    assert sha256_file(QUANT_AMP_THETA_FILE) == pinned
+    assert not list(tmp_path.iterdir())
+    with pytest.raises(WeightsError, match=r"quant_amp_elo_celo2_theta\.msgpack.*pinned"):
+        fetch_arm_theta("quant_amp_elo_celo2", "0" * 64, tmp_path)
+    with pytest.raises(WeightsError, match=r"quant_amp_elo_celo2_theta\.msgpack.*pinned"):
+        fetch_arm_theta("quant_amp_elo_celo2", cfg["optim.quant_elo_celo2"]["theta_sha256"], tmp_path)
 
 
 def test_random_init_without_an_encoder_file():
@@ -88,3 +108,4 @@ def test_cli_fetch_weights_prints_every_verified_path(monkeypatch, tmp_path, cap
     assert str(tmp_path / "weights" / "encoder" / "model.safetensors") in out and "theta.state" in out
     assert f"elo_celo2 theta: {tmp_path / 'weights' / 'elo_celo2' / 'e'}" in out
     assert f"quant_elo_celo2 theta: {QUANT_THETA_FILE}" in out  # the packaged file, checked, not downloaded
+    assert f"quant_amp_elo_celo2 theta: {QUANT_AMP_THETA_FILE}" in out

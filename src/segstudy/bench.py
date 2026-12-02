@@ -24,12 +24,14 @@ from segstudy.optim import build_optimizer, state_nbytes
 
 WARMUP_FRAC, WEIGHT_DECAY = 0.05, 0.1  # the study's values (D13); timing does not depend on them
 # Each arm's own settings (D13, D40). ELO-Celo2's clip and bias correction are extra work per step, so they
-# are timed as the arm runs them. Quant-ELO-Celo2 runs ELO-Celo2's recipe; only its network differs.
+# are timed as the arm runs them. Quant-ELO-Celo2 and Quant-Amp-ELO-Celo2 run ELO-Celo2's recipe; only their
+# network differs.
 ARM_SETTINGS: dict[str, dict] = {
     "celo2": {"mult_1d": 1.0},
     "adamw": {},
     "elo_celo2": {"mult_1d": 20.0, "clip_norm": 1.0, "bias_correction": True},
     "quant_elo_celo2": {"mult_1d": 20.0, "clip_norm": 1.0, "bias_correction": True},
+    "quant_amp_elo_celo2": {"mult_1d": 20.0, "clip_norm": 1.0, "bias_correction": True},
 }
 
 

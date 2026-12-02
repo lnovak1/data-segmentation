@@ -13,6 +13,9 @@ dependencies = [
     "optax==0.2.8",
     "dm-haiku==0.0.17",
     "celo2-optax @ git+https://github.com/amoudgl/celo2.git@bb7fd561872f427ce47f97bc97992de009d5b313",
+    # Executes the circuit of the fifth arm at training time (src/quantamp, D54): the version of its
+    # meta-training. It is also the independent reference of the tests of src/quantlo.
+    "pennylane==0.45.1",
     # Everything else is locked by uv.lock.
     "numpy",
     "scipy",
@@ -34,8 +37,7 @@ cuda = ["jax[cuda13]==0.12.0.1; sys_platform == 'linux'"]
 segstudy = "segstudy.cli:main"
 
 [dependency-groups]
-# pennylane: only the tests of src/quantlo, as an independent reference for the circuit (never at run time).
-dev = ["pytest", "pytest-cov", "ruff", "mypy", "pre-commit", "pennylane"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy", "pre-commit"]
 # Only tools/export_smp_reference.py: the PyTorch reference the Flax model is checked against.
 parity = ["torch", "torchvision", "segmentation-models-pytorch==0.6.0"]
 
@@ -59,10 +61,11 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/segstudy", "src/quantlo"]
+packages = ["src/segstudy", "src/quantlo", "src/quantamp"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+# experiments/quant_amp/tests: the tests of src/quantamp, which also run in the meta-training environment.
+testpaths = ["tests", "experiments/quant_amp/tests"]
 pythonpath = [".", "tests"]
 # Delete each passing test's tmp_path as soon as it ends (failed tests keep theirs for debugging): the fold runs
 # write checkpoints of a full ResNet18-UNet, and keeping them all until the session ends needs ~16 GB, more than
@@ -92,7 +95,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src/segstudy", "src/quantlo"]
+files = ["src/segstudy", "src/quantlo", "src/quantamp"]
 check_untyped_defs = true
 ignore_missing_imports = true
 warn_unused_ignores = true

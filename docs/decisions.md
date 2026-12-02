@@ -783,7 +783,12 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   and an accuracy of 0.695, against 0.896 and 0.703 for the averaged file: on the tasks both were
   meta-trained on, the quantum network is about as good an optimizer as the classical one. That is evidence
   that the meta-training worked, and nothing more: three seeds, no interval, the meta-training tasks, and
-  weights from different runs. It says nothing about segmentation and is not a result of the study.
+  weights from different runs. On the training loss averaged over the whole 2,000 steps the published
+  weights are the better ones (1.065 against 1.080). It says nothing about segmentation and is not a result
+  of the study.
+- **Departure from the design:** the design asked for the float32 difference between the two environments to
+  be recorded beside the float64 one. It was not: the comparison tool only runs in float64. The check that
+  gates the file is the float64 one, which passed; the study trains in one environment.
 - **Alternatives rejected:** the last checkpoint (no better, and not the authors' rule); choosing the
   checkpoint by its score on the study's data (that would tune the optimizer on the task it is supposed never
   to have seen); a second meta-training run to pick the better one (the budget is one run, and picking would
@@ -791,3 +796,186 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Evidence:** `docs/findings/2026-11-17-quant-elo-celo2-metatraining.md`;
   `metatrain/runs/quant_elo_celo2/record.json` and `loss.csv`; `metatrain/eval_all.sh`.
 - **Article:** Methods ("Added arm": how the weights were obtained), Limitations (one meta-training run).
+
+## D46 · Quant-ELO-Celo2's learning rate: 1e-5
+
+- **Date / decided by:** 2026-11-18 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** Quant-ELO-Celo2 runs the cross-validation, and so the test evaluation, at a peak learning rate
+  of 1e-5.
+- **Why:** on fold 0 it has the highest best-checkpoint validation micro Dice of the rates tried, 0.8722. It was
+  the lowest rate of the grid, so D10's extension ran 3e-6 first; that scored 0.8680, which leaves 1e-5 inside
+  the tried range.
+- **Alternatives rejected:** by the rule, 3e-6 (0.8680), 3e-5 (0.8547), 1e-4 (0.8150), 3e-4 (0.7608) and
+  1e-3 (0.6361). No rate diverged.
+- **Evidence:** `docs/findings/2026-11-18-quant-elo-celo2-lr-screen.md`; MLflow experiment `coco-person`: screen
+  parent `a5af00c264ad4a6eb2f82c16a20edf60`, selected run `d1e4a1fb6c9a4e33b863589ff0241608`, extension run
+  `f450ae5fbce14b46b4a5357e8f016bc5`; the tags `lr_selected` and `selection_note` of the CV parent
+  `796df7638bd6415b883019888e28c9ed`.
+- **Article:** Methods (learning-rate selection); Results (screen table) — "For Quant-ELO-Celo2 the screen
+  selected a peak learning rate of 1e-5, the rate it selected for Celo2 and ELO-Celo2. It was the lowest rate
+  of the grid, so 3e-6 was also run, as the rule requires, and scored lower."
+
+## D51 · An exploratory test, kept apart from the study: amplitude loading run by PennyLane (2026-12-01)
+
+*Numbering: D47 to D53, except this one, are decisions about the article. They are in the author's working
+copy with the article and are committed with it, so this log reads D46, D51, D54 until then. The numbers are
+kept so that no decision is ever renumbered.*
+
+- **Decision:** a separate test, Quant-Amp-ELO-Celo2, of a different quantum layer in ELO-Celo2's update
+  network. The eight inputs of the second hidden layer are loaded at once as the amplitudes of four qubits
+  (`[h0 … h7, 1, 0 × 7]`, normalised; the constant keeps the size of h and makes h = 0 a valid state), followed
+  by a Hadamard on each qubit, one R_Y per qubit (4 trainable values) and the ring of CNOTs; read-out as in
+  Quant-ELO-Celo2 (⟨Z⟩ × 4, ⟨ZZ⟩ × 4). The circuit is defined and executed by PennyLane 0.45.1
+  (`default.qubit`, JAX interface, back-propagation), not by a simulator written for the study, and is checked
+  against explicit 16 × 16 matrices. One meta-training run with the ELO authors' code at the pinned f6744c9 and
+  Quant-ELO-Celo2's command (only the optimizer class changes), then the evaluation on the four meta-training
+  tasks. The work stops there and the results go to the author.
+- **Why:** the author's hypothesis that the inputs should enter the circuit at once by amplitude, with a
+  Hadamard and a single layer of rotations; and the author's requirement that the circuit be run by PennyLane.
+- **Kept apart:** everything is in `experiments/quant_amp/` on branch `exp/quant-amp-pennylane`, with its own
+  Python environment (JAX 0.9, as the meta-training environment) and, on the PC, its own home
+  (`~/segstudy/metatrain-amp/`). `src/quantlo/`, `metatrain/`, the study's environment, the four arms, the report
+  and the article are not changed. The article does not mention this test.
+- **Same pinned ELO code as Quant-ELO-Celo2:** the run uses f6744c9, without the PES fix of 5af631c (D50), so
+  that the two quantum layers are meta-trained by the same code.
+- **Alternatives:** a new mode inside `src/quantlo/` (edits the files that produced the fourth arm); the study's
+  own JAX simulator with PennyLane only in tests, as for Quant-ELO-Celo2 (rejected by the author).
+- **Limits, to be stated with the result:** 4 trainable values in the circuit against 72 in the layer it
+  replaces (the network has 279 values, not 347), so the comparison is not matched in parameters; with the
+  loading fixed, the outputs are a fixed quadratic function of the normalised input turned by four angles; one
+  meta-training run, evaluated on the tasks it was trained on; simulation only (loading 16 amplitudes on
+  hardware needs a state-preparation circuit of its own).
+- **Evidence:** `docs/superpowers/specs/2026-12-01-quant-amp-pennylane-design.md`,
+  `docs/superpowers/plans/2026-12-01-quant-amp-pennylane.md`, `experiments/quant_amp/` (README, tests, records).
+- **Article:** none.
+
+## D54 · A fifth arm, Quant-Amp-ELO-Celo2: the amplitude-loading layer, executed by PennyLane
+
+- **Date / decided by:** 2026-12-02 · Leonardo Novak, after seeing the result of the test of D51 ("Rodar
+  segmentação"); the design was written by Claude and approved by him the same day
+- **Status:** accepted; recorded before the arm has any segmentation run, and before its code exists in the
+  study
+- **Decision:** the optimizer meta-trained in the test of D51 becomes the fifth arm of the study,
+  `quant_amp_elo_celo2`. It is built as the fourth arm was (D43): ELO-Celo2's recipe, setting by setting (D40:
+  gradient clipped element-wise and to a global norm of 1.0, bias-corrected accumulators, AdamW (0.9, 0.95) at
+  20 times the learning rate on one-axis parameters, weight decay 0.1), around the network whose second hidden
+  layer is the circuit of D51: the eight inputs and a constant loaded as the amplitudes of four qubits, a
+  Hadamard per qubit, one layer of four trainable R_Y rotations, the ring of CNOTs, eight expectation values.
+  The layer has 4 trainable values and the network 279 (ELO-Celo2 and Quant-ELO-Celo2: 72 and 347). **The
+  circuit is executed by PennyLane 0.45.1 (`default.qubit`) at training time**, in the study's environment
+  (JAX 0.12), where PennyLane becomes a run-time dependency. The arm runs the protocol unchanged: the
+  learning-rate screen on fold 0 with the rule of D10, five-fold cross-validation, one evaluation on the 5,000
+  test images. Its planned comparison is D55 and its weights are D56.
+- **Why:** the check of D51 is on the four tasks the optimizer was meta-trained on. It shows that the
+  meta-training worked (test accuracy 0.4922 before it, 0.6924 after) and says nothing about segmentation: for
+  Quant-ELO-Celo2 the same check was favourable (0.7031 against 0.6947 for ELO-Celo2) and its test micro Dice
+  was 0.0044 below ELO-Celo2's (D44, `docs/findings/2026-11-19-quant-elo-celo2-result.md`). The author wants the
+  answer on the task of the study, and may change the article depending on it.
+- **PennyLane under JAX 0.12, and the other arms:** PennyLane 0.45.1 calls `jax.core.is_concrete`, a name
+  that JAX 0.9 exports and JAX 0.12 does not; without it the layer cannot be traced by `jax.jit` in the study's
+  environment. `quantamp._jax_compat` gives `jax.core` that name back when it is missing, pointing at JAX's
+  own function (`jax._src.core.is_concrete`, still present and unchanged in 0.12.0.1), so both environments
+  run the same predicate. Evidence that the layer computes the same thing in both: its test against explicit
+  16 × 16 matrices passes under `jit` in each environment, and the updates computed from the weights differ by
+  at most 9.8 × 10⁻¹⁵ between them (D56). This is a change to `jax.core` for the whole process, so the fifth
+  arm's module, and with it PennyLane, is imported **only when that arm is built**: a process that trains
+  another arm, queues jobs or writes the report loads neither and has `jax.core` as JAX ships it (a test
+  checks this in a fresh process). PennyLane 0.45.1 declares another JAX version (0.7.1) for its `capture`
+  module, which the arm does not use.
+- **Stop rules, fixed now:** before any run on the server, the time and the peak memory of a real training
+  step are measured on the PC. The work stops and the author decides if PennyLane does not compile or run the
+  update of the largest kernel under `jax.jit` on the GPU, if the peak memory of a training step does not fit
+  the 12 GB, or if one run is projected above 6 hours (a Quant-ELO-Celo2 run took 216 minutes).
+- **Cost:** 9 to 11 training runs (five screen runs, up to two extensions by D10, four cross-validation runs,
+  since fold 0 is the selected screen run) and one test evaluation; Quant-ELO-Celo2 needed ten. The time of a
+  run is not known until the measurement above.
+- **The pairing by fold:** the review of the test of D51 found that importing the layer drew one number from
+  NumPy's global generator (PennyLane's device seeding itself). It is fixed, with a test. The study's own
+  generators are keyed by seed and fold, and the arm gets a test that a run of it starts from the same first
+  training loss as a run of another arm in the same fold.
+  On the server the check is made against the record: the 23 finished screen runs of the four arms, all on
+  fold 0, each in its own process, logged the same training loss and the same gradient norm at step 1
+  (1.5014457702636719 and 4.813657760620117, read from MLflow on 2026-12-02). **The first screen run of the
+  fifth arm must log these two numbers; if it does not, the screen is stopped and the cause is found before
+  any other run.**
+- **Alternatives rejected:** re-implementing the circuit in JAX for the study and checking it against PennyLane
+  (how Quant-ELO-Celo2 works, and faster to make run, but the author required the circuit to be executed by
+  PennyLane; if PennyLane cannot run the arm the work stops, it is not replaced); running the segmentation in
+  the meta-training environment (JAX 0.9), which would make the fifth arm differ from the other four in more
+  than the optimizer; a second meta-training run or a classical control meta-trained beside it (not asked;
+  their absence is a limit stated in D55).
+- **Evidence:** D51; `experiments/quant_amp/RESULT.md` and `runs/quant_amp_elo_celo2/record.json`; D43 (the
+  design this one follows); the design document of 2026-12-02 (in the author's working copy).
+- **Article:** none yet. Whether and how the arm enters the article is the author's decision after its result.
+
+## D55 · The comparison planned for Quant-Amp-ELO-Celo2, fixed before any run of the arm
+
+- **Date / decided by:** 2026-12-02 · Leonardo Novak chose it ("Contra o ELO-Celo2") between the two candidates
+  Claude put to him (against ELO-Celo2, or against Quant-ELO-Celo2)
+- **Status:** accepted; recorded before the arm's code exists in the study and before any of its segmentation
+  runs
+- **Decision:** the arm's planned comparison is **Quant-Amp-ELO-Celo2 − ELO-Celo2** on test micro Dice, paired
+  by fold: mean, standard deviation and 95% t-interval, computed as the study's primary comparison is (D12).
+  The paired bootstrap of the two fold ensembles is reported as secondary. **"A gain" means that the
+  fold-paired t-interval lies entirely above zero. Every other outcome is "no gain"**, including an interval
+  below zero, and is reported as plainly. If the two intervals disagree, the t-interval decides. This is the
+  rule of D44. Two more differences are tabulated beside it, as descriptions and not as planned comparisons:
+  Quant-Amp-ELO-Celo2 − Quant-ELO-Celo2 and Quant-Amp-ELO-Celo2 − AdamW. The primary comparison of the study
+  stays Celo2 − AdamW.
+- **Why:** the arm was designed after four arms had been scored on the test set, so what counts as a favourable
+  result has to be written down before the arm has any result. ELO-Celo2 is the network the layer modifies, so
+  the question is what the layer, with its meta-training, adds to it; and the same rule as D44 judges the two
+  quantum-layer variants by one yardstick.
+- **Limits known now** (to be stated with the result, whatever it is):
+  - *Not matched in parameters.* The layer has 4 trainable values where ELO-Celo2's and Quant-ELO-Celo2's have
+    72 (279 against 347 in the network).
+  - *No classical control meta-trained here.* The reference is ELO-Celo2 with the weights its authors
+    published. A difference between the two arms mixes the layer with everything that differs between this
+    meta-training run and theirs: the machine, the software versions, the run-to-run variation of meta-training,
+    and which checkpoint they published. It cannot say that the layer is the cause.
+  - *One meta-training run.* Its run-to-run variation is not measured. Its random stream was also not that of
+    Quant-ELO-Celo2's run (the import fixed in D54).
+  - *The test set is reused.* It will have been scored by five arms, the fifth designed knowing the first four
+    results. The study will report eight comparisons where one was planned at the start, without adjustment.
+  - *One circuit.* A result of "no gain" says that this circuit did not help, not that no circuit can.
+  - *The limits of the whole study:* one dataset, one model, one training budget, one seed per fold.
+- **Alternatives rejected:** Quant-Amp-ELO-Celo2 − Quant-ELO-Celo2 as the planned comparison (the author's
+  choice went to ELO-Celo2; this difference is reported beside it); AdamW as the reference (the question is
+  what the layer adds to ELO-Celo2); the bootstrap as the deciding interval (D12); deciding what a gain is
+  after seeing the scores.
+- **Evidence:** D12 (the statistics), D39 (how an added arm is reported), D44 (the rule reused), D54 (the
+  design); `src/segstudy/report.py` (`COMPARISONS`, once the arm is registered).
+- **Article:** none yet (D54).
+
+## D56 · The weights of Quant-Amp-ELO-Celo2: the averaged checkpoints of the one meta-training run
+
+- **Date / decided by:** 2026-12-02 · Claude, applying the rule of D45, which Leonardo Novak approved for the
+  test of D51
+- **Status:** accepted; taken before any segmentation run of the arm
+- **Decision:** the arm uses the averaged weights of the meta-training run `quant_amp_elo_celo2`:
+  `averaged.pickle` (SHA-256 `06614a4f61960c4aa4169da24cb8d1a48a78f90a8fd0ead9a5bfa3cb722054d1`), the plain mean
+  of the six checkpoints of outer steps 97,500 to 100,000 (100,000 outer steps, the ELO authors' code at
+  `f6744c9` and their command, 2026-12-01 to 2026-12-02 on the study's PC). The study reads them from a file in
+  its own format, converted without changing any value and pinned by its SHA-256 in `configs/coco_person.cfg`.
+  The last checkpoint alone (`last.pickle`, `c760aabc…8ed5`) is kept and not used.
+- **Why:** the rule fixed for Quant-ELO-Celo2 (D45) and reused for the test: the averaged file, unless its
+  loss is not finite or more than 2% above the last checkpoint's. In the evaluation on the four meta-training
+  tasks (2,000 steps, three seeds) the averaged file's training loss of the last 100 steps equals the last
+  one's to 0.02% (0.8939 against 0.8941) and its test loss is 0.3% above (0.9291 against 0.9264).
+- **Converted file:** `src/segstudy/optim/data/quant_amp_elo_celo2_theta.msgpack`, SHA-256
+  `bb0d80bb435a161e594701481d814df8dcbfef619690def39d3cf796e36d55f2`, written by
+  `python -m quantamp.checkpoint convert` from `averaged.pickle`; a test checks that the conversion keeps
+  every value.
+- **The two environments:** three consecutive updates of four tensors, computed in float64 from the pickle in
+  the meta-training environment (JAX 0.9, on the PC) and from the converted file in the study's (JAX 0.12, on
+  the Mac), differ by at most 9.8 × 10⁻¹⁵, against a tolerance of 10⁻⁹
+  (`experiments/quant_amp/runs/quant_amp_elo_celo2/crosscheck/RESULT.txt`). As for Quant-ELO-Celo2 (D45),
+  the float32 difference was not recorded: the tool runs in float64 only.
+- **Alternatives rejected:** the last checkpoint (not the rule); choosing the checkpoint by its score on the
+  study's data (that would tune the optimizer on the task it is supposed never to have seen); a second
+  meta-training run to pick the better one (one run was asked, and picking would bias the comparison of D55).
+- **Evidence:** `experiments/quant_amp/runs/quant_amp_elo_celo2/record.json` (the weights, their hashes, the
+  evaluation); `experiments/quant_amp/RESULT.md`.
+- **Article:** none yet (D54).

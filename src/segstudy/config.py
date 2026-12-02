@@ -24,8 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-# elo_celo2 was added after the primary result (D39); quant_elo_celo2 after that one (D43).
-ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
+# elo_celo2 was added after the primary result (D39); quant_elo_celo2 after that one (D43);
+# quant_amp_elo_celo2 after the four had been scored on the test set (D54).
+ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
 MATMUL_PRECISIONS = ("default", "high", "highest")
 
 # Value kinds: a Python type, "path", "optional_str", or ("list", item_type).
@@ -64,6 +65,13 @@ SCHEMA: dict[str, dict[str, Any]] = {
         "theta_sha256": str,
     },
     "optim.quant_elo_celo2": {  # ELO-Celo2's settings; only the network and its weights differ (D43)
+        "weight_decay": float,
+        "mult_1d": float,
+        "clip_norm": float,
+        "bias_correction": bool,
+        "theta_sha256": str,
+    },
+    "optim.quant_amp_elo_celo2": {  # ELO-Celo2's settings again; another quantum layer and its weights (D54)
         "weight_decay": float,
         "mult_1d": float,
         "clip_norm": float,

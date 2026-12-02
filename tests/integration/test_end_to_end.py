@@ -99,8 +99,8 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
     _git(clone, "push", "-q", "origin", "main", "protocol-v1")
 
     queue_and_run("prepare")
-    assert len(queue_and_run("screen")) == 8  # 4 arms × 2 LRs
-    assert len(queue_and_run("cv")) == 16  # 4 arms × folds 1–4
+    assert len(queue_and_run("screen")) == 10  # 5 arms × 2 LRs
+    assert len(queue_and_run("cv")) == 20  # 5 arms × folds 1–4
     assert len(queue_and_run("test", arm="celo2")) == 1 and len(queue_and_run("test", arm="adamw")) == 1
 
     # The study as it stood when the primary result was reported: ELO-Celo2 trained but not yet evaluated.
@@ -164,6 +164,48 @@ def test_the_whole_study_runs_and_reports(study, tmp_path):
             "quant_elo_celo2_ensemble - adamw_ensemble",
         ]
     assert (out4 / "curves.png").exists() and (out4 / "curves.pdf").exists()
+
+    # The fifth arm (D54): its test evaluation adds rows and changes none that existed.
+    assert len(queue_and_run("test", arm="quant_amp_elo_celo2")) == 1
+    out5 = tmp_path / "reports_five_arms"
+    sources5 = build_report(tracker, EXPERIMENT, out5)
+    assert list(sources5) == ["celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2"]
+    five_arms = {name: (out5 / name).read_text().splitlines() for name in tables}
+    assert five_arms["primary.csv"] == four_arms["primary.csv"]
+    for name in tables:
+        assert five_arms[name][: len(four_arms[name])] == four_arms[name], name
+    with (out5 / "added_arms.csv").open() as f:
+        added5 = list(csv.DictReader(f))
+    assert [r["comparison"] for r in added5[::9]] == [
+        "elo_celo2 - adamw",
+        "elo_celo2 - celo2",
+        "quant_elo_celo2 - elo_celo2",
+        "quant_elo_celo2 - adamw",
+        "quant_amp_elo_celo2 - elo_celo2",  # the planned comparison (D55)
+        "quant_amp_elo_celo2 - quant_elo_celo2",
+        "quant_amp_elo_celo2 - adamw",
+    ]
+    assert [float(r["second_test_dice_micro"]) for r in added5[36:41]] == [
+        pytest.approx(elo_children[f"fold{k}"].metrics["test/dice_micro"]) for k in range(5)
+    ]
+    with (out5 / "bootstrap.csv").open() as f:
+        assert [r["comparison"].split(",")[0] for r in csv.DictReader(f)][5:] == [
+            "quant_amp_elo_celo2_ensemble - elo_celo2_ensemble",
+            "quant_amp_elo_celo2_ensemble - quant_elo_celo2_ensemble",
+            "quant_amp_elo_celo2_ensemble - adamw_ensemble",
+        ]
+
+    # The pairing by fold (D22, D54): in fold k the fifth arm starts from the same weights and sees the same
+    # batches as every other arm, so the loss and the gradient norm of its first step, which are computed before
+    # any update, equal theirs to the last bit.
+    def first_step(arm, fold):
+        test_children = {c.name: c for c in tracker.children(sources5[arm]["test_run"])}
+        run = test_children[f"fold{fold}"].tags["source_run_id"]
+        return [tracker.metric_history(run, key)[0].value for key in ("train/loss", "train/grad_norm")]
+
+    for fold in range(5):
+        assert first_step("quant_amp_elo_celo2", fold) == first_step("elo_celo2", fold), fold
+        assert first_step("quant_amp_elo_celo2", fold) == first_step("adamw", fold), fold
     for name in (
         "primary.csv",
         "per_fold.csv",

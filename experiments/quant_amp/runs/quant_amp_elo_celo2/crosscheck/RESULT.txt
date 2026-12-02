@@ -1,0 +1,19 @@
+Cross-environment check of Quant-Amp-ELO-Celo2's weights (quantamp.crosscheck), 2026-12-02, code at 5541e39.
+
+Meta-training environment (training PC, ~/segstudy/metatrain-amp/.venv, Python 3.11, PennyLane 0.45.1):
+  python -m quantamp.crosscheck write runs/quant_amp_elo_celo2/weights/averaged.pickle crosscheck_jax09.npz
+  -> 3 updates of 4 tensors, JAX 0.9.0        (averaged.pickle sha256 06614a4f61960c4aa4169da24cb8d1a48a78f90a8fd0ead9a5bfa3cb722054d1)
+
+Study environment (Mac, Python 3.12, PennyLane 0.45.1 behind quantamp._jax_compat):
+  python -m quantamp.crosscheck write src/segstudy/optim/data/quant_amp_elo_celo2_theta.msgpack jax012.npz
+  -> 3 updates of 4 tensors, JAX 0.12.0.1     (msgpack sha256 bb0d80bb435a161e594701481d814df8dcbfef619690def39d3cf796e36d55f2)
+
+  python -m quantamp.crosscheck compare jax09.npz jax012.npz
+  -> largest absolute difference: 9.769962616701378e-15   (tolerance 1e-9; float64; largest update value 2.87)
+
+The first file was computed from the meta-training's pickle and the second from the study's converted file,
+so the comparison also covers the conversion. Different machines too (GPU on the PC, CPU on the Mac).
+
+The two .npz files are not committed (the repository ignores *.npz); they are in the author's archive.
+  jax09.npz   sha256 7840df0c3816e6f2115bfdb5ec049102283ed6452da66dc0ed6a983ae23f9b68
+  jax012.npz  sha256 b63c41957bbfde501c3a1d71e2d4208c66ed4af3b4b346213da95676adaba960

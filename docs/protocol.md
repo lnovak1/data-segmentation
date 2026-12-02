@@ -75,6 +75,21 @@ the 95% t-interval lies above zero, and every other outcome is "no gain". It is 
 with the arm's difference from AdamW. ELO-Celo2 was not meta-trained again here, so the comparison cannot
 attribute a difference to the layer alone (D44).
 
+**Third added arm** (D54, D55, D56): Quant-Amp-ELO-Celo2 is ELO-Celo2 with the second hidden layer of its update
+network replaced by another 4-qubit circuit: the eight inputs and a constant are loaded at once as amplitudes,
+followed by a Hadamard on each qubit, one layer of four trainable rotations and a ring of CNOTs. The layer has 4
+trainable values where the one it replaces has 72 (279 against 347 in the network), and the circuit is executed
+by PennyLane at every training step (`src/quantamp/`). The recipe around the network is ELO-Celo2's, unchanged.
+Its weights were meta-trained once, with the ELO authors' code and settings on the same four small image tasks
+(`experiments/quant_amp/`), and are a file of the repository, pinned by hash. It runs stages 1 to 3 unchanged,
+queued by arm (`segstudy submit screen --arm quant_amp_elo_celo2`, then `cv` and `test`). Its planned
+comparison, fixed before the arm had any run and after four arms had been scored, is Quant-Amp-ELO-Celo2 −
+ELO-Celo2 on test micro Dice, paired by fold, with the rule of the second added arm: "a gain" means that the 95%
+t-interval lies above zero, and every other outcome is "no gain". It is written to `added_arms.csv` with the
+arm's differences from Quant-ELO-Celo2 and from AdamW, which are descriptions and not planned comparisons. The
+comparison is not matched in trainable values and ELO-Celo2 was not meta-trained again here, so it cannot
+attribute a difference to the layer alone (D55).
+
 **One run** (D11, D22): 12,500 optimizer steps at batch 8, validation every 1,250 steps, the best of the 10
 checkpoints by validation micro Dice (ties to the earlier). Seed = fold index, the same for both arms.
 

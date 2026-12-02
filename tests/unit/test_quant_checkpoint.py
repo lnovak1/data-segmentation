@@ -172,6 +172,28 @@ def test_compare_passes_identical_files_and_names_the_key_that_differs(tmp_path)
         compare(a, c)
 
 
+def test_compare_refuses_values_that_are_not_finite(tmp_path):
+    """A NaN makes every difference NaN, and NaN is not "above the tolerance": the check must not pass on it."""
+    good, bad = tmp_path / "good.npz", tmp_path / "bad.npz"
+    np.savez(good, x=np.array([1.0, 2.0]))
+    np.savez(bad, x=np.array([1.0, np.nan]))
+    for a, b in ((good, bad), (bad, good), (bad, bad)):
+        with pytest.raises(SystemExit, match=r"x.*not finite"):
+            compare(a, b)
+    np.savez(bad, x=np.array([1.0, np.inf]))
+    with pytest.raises(SystemExit, match=r"x.*not finite"):
+        compare(bad, bad)
+
+
+def test_compare_refuses_tensors_of_different_shapes(tmp_path):
+    """Shapes that broadcast against each other, (3,) and (3, 1), would otherwise compare as equal."""
+    a, b = tmp_path / "a.npz", tmp_path / "b.npz"
+    np.savez(a, x=np.ones((3,)))
+    np.savez(b, x=np.ones((3, 1)))
+    with pytest.raises(SystemExit, match=r"x.*shape.*\(3,\).*\(3, 1\)"):
+        compare(a, b)
+
+
 def test_crosscheck_cli_writes_a_file_that_compares_equal_to_itself(tmp_path, capsys):
     theta, out = tmp_path / "t.msgpack", tmp_path / "ref.npz"
     save_theta(theta, THETA)

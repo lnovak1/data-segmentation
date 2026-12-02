@@ -14,15 +14,17 @@ their curves, and writes into ``out_dir``:
   folds, one colour per arm;
 * ``sources.json`` — every run id the report read.
 
-**Primary and added arms (D39, D43).** The comparison fixed before training is Celo2 − AdamW
-(:data:`PRIMARY`, D12); ``primary.csv`` holds it and nothing else, whatever other arms exist. ELO-Celo2 and,
-after it, Quant-ELO-Celo2 (:data:`ADDED`) joined after that result was known. An added arm enters the report
-only once its test evaluation has finished; then its rows are appended to the per-arm files, and
-``added_arms.csv`` gives the fold-paired differences of :data:`COMPARISONS` that it completes, computed
-exactly like the primary one: ELO-Celo2 from each primary arm; Quant-ELO-Celo2 from ELO-Celo2 (its planned
-comparison, D44) and from AdamW. ELO-Celo2's comparisons were not planned before the test set was first
-scored. Quant-ELO-Celo2's was fixed before the arm had any run, but after three arms had been scored. The
-article says both.
+**Primary and added arms (D39, D43, D54).** The comparison fixed before training is Celo2 − AdamW
+(:data:`PRIMARY`, D12); ``primary.csv`` holds it and nothing else, whatever other arms exist. ELO-Celo2,
+Quant-ELO-Celo2 and Quant-Amp-ELO-Celo2 (:data:`ADDED`, in that order) joined after that result was known. An
+added arm enters the report only once its test evaluation has finished; then its rows are appended to the
+per-arm files, and ``added_arms.csv`` gives the fold-paired differences of :data:`COMPARISONS` that it
+completes, computed exactly like the primary one: ELO-Celo2 from each primary arm; Quant-ELO-Celo2 from
+ELO-Celo2 (its planned comparison, D44) and from AdamW; Quant-Amp-ELO-Celo2 from ELO-Celo2 (its planned
+comparison, D55), from Quant-ELO-Celo2 and from AdamW (two descriptions, not planned comparisons).
+ELO-Celo2's comparisons were not planned before the test set was first scored. Quant-ELO-Celo2's was fixed
+before the arm had any run, but after three arms had been scored; Quant-Amp-ELO-Celo2's likewise, after four.
+The article says so for ELO-Celo2 and Quant-ELO-Celo2; the fifth arm is not in the article (D54).
 """
 
 from __future__ import annotations
@@ -45,23 +47,52 @@ from segstudy.tracking import RunInfo, Tracker
 
 METRICS = [f"test/{k}_{agg}" for agg in ("micro", "mean") for k in ("dice", "iou", "precision", "recall")]
 PRIMARY = ("celo2", "adamw")  # the comparison fixed before training (D12)
-ADDED = ("elo_celo2", "quant_elo_celo2")  # joined after the primary result (D39, D43), in this order
+# Joined after the primary result (D39, D43, D54), in this order.
+ADDED = ("elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
 # first − second, for the added arms. New pairs go at the end, so that the rows of earlier reports keep their
-# place. Quant-ELO-Celo2's planned comparison is the one with ELO-Celo2 (D44).
+# place. Quant-ELO-Celo2's planned comparison is the one with ELO-Celo2 (D44); so is Quant-Amp-ELO-Celo2's
+# (D55), whose differences from Quant-ELO-Celo2 and from AdamW are reported beside it as descriptions.
 COMPARISONS = (
     ("elo_celo2", "adamw"),
     ("elo_celo2", "celo2"),
     ("quant_elo_celo2", "elo_celo2"),
     ("quant_elo_celo2", "adamw"),
+    ("quant_amp_elo_celo2", "elo_celo2"),
+    ("quant_amp_elo_celo2", "quant_elo_celo2"),
+    ("quant_amp_elo_celo2", "adamw"),
 )
-LABELS = {"celo2": "Celo2", "adamw": "AdamW", "elo_celo2": "ELO-Celo2", "quant_elo_celo2": "Quant-ELO-Celo2"}
+LABELS = {
+    "celo2": "Celo2",
+    "adamw": "AdamW",
+    "elo_celo2": "ELO-Celo2",
+    "quant_elo_celo2": "Quant-ELO-Celo2",
+    "quant_amp_elo_celo2": "Quant-Amp-ELO-Celo2",
+}
 # Categorical slots 1 to 4 of the validated palette (light surface), fixed by arm: never cycled. Slots 3 and 4
 # have less than 3:1 contrast against the surface, so the figure always carries the legend and the end labels.
 # The palette is validated for any pair of its first three slots only. No slot passes as a fourth: yellow
 # (slot 4) is the one that keeps every pair apart for colour-blind readers, but beside AdamW's orange it is
 # below the floor for normal vision (ΔE 13.7, floor 15). The fourth line is therefore also dashed.
-COLORS = {"celo2": "#2a78d6", "adamw": "#eb6834", "elo_celo2": "#1baf7a", "quant_elo_celo2": "#eda100"}
-LINESTYLES = {"celo2": "-", "adamw": "-", "elo_celo2": "-", "quant_elo_celo2": (0, (5, 2))}
+# The fifth line takes slot 5, magenta. Of the palette's remaining slots it is the one that the validator
+# (all pairs, light surface, 2026-12-02) places farthest from the first four: for colour-blind readers its
+# closest neighbour is ELO-Celo2's green (ΔE 6.1, inside the band that is allowed only with a second
+# encoding), and for normal vision AdamW's orange (ΔE 12.9, below the floor of 15, as yellow is). So the fifth
+# line has its own dash pattern, different from the fourth's, and the figure keeps its legend and end labels.
+# With five lines the figure is at the limit of what one panel can carry.
+COLORS = {
+    "celo2": "#2a78d6",
+    "adamw": "#eb6834",
+    "elo_celo2": "#1baf7a",
+    "quant_elo_celo2": "#eda100",
+    "quant_amp_elo_celo2": "#e87ba4",
+}
+LINESTYLES = {
+    "celo2": "-",
+    "adamw": "-",
+    "elo_celo2": "-",
+    "quant_elo_celo2": (0, (5, 2)),
+    "quant_amp_elo_celo2": (0, (5, 2, 1, 2)),  # dash-dot
+}
 INK, MUTED, GRID = "#1f1f1e", "#6b6a63", "#e6e5e0"
 LABEL_GAP_PT = 12.0  # vertical distance between end labels that would otherwise overlap
 

@@ -1,0 +1,5 @@
+started        2026-12-01T14:47:22Z
+outer steps    200
+study commit   a6be66ef8edbb0d0370b00b3fbbc80a7c2d80e35 (clean)
+ELO commit     f6744c9acd19974467ae7eeb5e49ff339aebfe42
+python         /home/novak/segstudy/metatrain-amp/.venv/bin/python
