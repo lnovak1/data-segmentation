@@ -948,9 +948,15 @@ kept so that no decision is ever renumbered.*
   loss is not finite or more than 2% above the last checkpoint's. In the evaluation on the four meta-training
   tasks (2,000 steps, three seeds) the averaged file's training loss of the last 100 steps equals the last
   one's to 0.02% (0.8939 against 0.8941) and its test loss is 0.3% above (0.9291 against 0.9264).
-- **Converted file:** SHA-256 `TO BE ADDED WHEN THE FILE IS WRITTEN` (`src/segstudy/optim/data/quant_amp_elo_celo2_theta.msgpack`).
-- **The two environments:** `TO BE ADDED WHEN THE CHECK HAS RUN` (the updates computed from these weights in
-  the meta-training environment, JAX 0.9, and in the study's, JAX 0.12, in float64).
+- **Converted file:** `src/segstudy/optim/data/quant_amp_elo_celo2_theta.msgpack`, SHA-256
+  `bb0d80bb435a161e594701481d814df8dcbfef619690def39d3cf796e36d55f2`, written by
+  `python -m quantamp.checkpoint convert` from `averaged.pickle`; a test checks that the conversion keeps
+  every value.
+- **The two environments:** three consecutive updates of four tensors, computed in float64 from the pickle in
+  the meta-training environment (JAX 0.9, on the PC) and from the converted file in the study's (JAX 0.12, on
+  the Mac), differ by at most 9.8 × 10⁻¹⁵, against a tolerance of 10⁻⁹
+  (`experiments/quant_amp/runs/quant_amp_elo_celo2/crosscheck/RESULT.txt`). As for Quant-ELO-Celo2 (D45),
+  the float32 difference was not recorded: the tool runs in float64 only.
 - **Alternatives rejected:** the last checkpoint (not the rule); choosing the checkpoint by its score on the
   study's data (that would tune the optimizer on the task it is supposed never to have seen); a second
   meta-training run to pick the better one (one run was asked, and picking would bias the comparison of D55).
