@@ -23,7 +23,7 @@
  "run_seconds": 51756,
  "run_seconds_note": "the progress bar's total (14:22:36); it includes the compilation",
  "compilation_seconds_before_first_step": 91,
- "seconds_per_outer_step": 0.518,
+ "seconds_per_outer_step": 0.517,
  "interruptions": 0,
  "non_finite_losses": 0,
  "non_finite_note": "report.windows() read all 100,000 lines and refuses a value that is not finite",
@@ -57,13 +57,14 @@
   "chosen": "averaged",
   "chosen_by": "the study's rule: averaged, unless its loss is not finite or more than 2% above that of last",
   "averaged_over_last": {
-   "train_loss_last_100_steps": 1.0033,
-   "test_loss": 1.0069
+   "train_loss_last_100_steps": 0.9998,
+   "test_loss": 1.0028
   },
   "largest_change_of_a_value_between_steps_2_and_100000": {
    "q_theta": 0.165,
    "any_tensor": 0.305
-  }
+  },
+  "archive": "a copy outside the worktree: metatrain/runs/quant_amp_elo_celo2/archive/ of the author's working copy (not committed), with the full metrics log and SHA256SUMS"
  },
  "meta_training_loss": {
   "what": "the logged 'meta loss'",
@@ -80,34 +81,36 @@
  },
  "evaluation": {
   "what": "the package's benchmark mode (experiments/quant_amp/metatrain/eval_all.sh): each of the four meta-training tasks trained for 2000 steps, batch 64, seeds 0, 1, 2; means over tasks and seeds (the study's metatrain/eval_summary.py)",
-  "run_utc": "2026-12-02T08:54:55Z to 2026-12-02T09:15Z, 36 runs, all finite",
+  "study_commit": "3c2a179 (the meta-training's commit a6be66e plus records, report.py and the fix below; the layer's outputs are unchanged)",
+  "run_utc": "2026-12-02T09:32:28Z to 2026-12-02T09:52Z, 36 runs, all finite",
+  "seeds_are_paired_with_november": "yes: the training loss at step 0 (before any update) equals that of the archived runs of 2026-11 in 12 of 12 task/seed pairs",
   "averaged": {
-   "train_loss_last_100_steps": 0.89,
-   "train_loss_mean_over_2000_steps": 1.0954,
-   "test_loss": 0.9279,
-   "test_accuracy": 0.6929
+   "train_loss_last_100_steps": 0.8939,
+   "train_loss_mean_over_2000_steps": 1.0986,
+   "test_loss": 0.9291,
+   "test_accuracy": 0.6924
   },
   "last": {
-   "train_loss_last_100_steps": 0.8871,
-   "train_loss_mean_over_2000_steps": 1.0943,
-   "test_loss": 0.9216,
-   "test_accuracy": 0.6951
+   "train_loss_last_100_steps": 0.8941,
+   "train_loss_mean_over_2000_steps": 1.098,
+   "test_loss": 0.9264,
+   "test_accuracy": 0.6945
   },
   "untrained": {
-   "train_loss_last_100_steps": 2.0458,
-   "train_loss_mean_over_2000_steps": 1.9226,
-   "test_loss": 2.1384,
-   "test_accuracy": 0.4959
+   "train_loss_last_100_steps": 2.3613,
+   "train_loss_mean_over_2000_steps": 2.0095,
+   "test_loss": 2.4439,
+   "test_accuracy": 0.4922
   },
   "files": {
-   "eval.tar.gz": "06cc0c58d8320c257a00c93462bdaefa5d3eb79cc113ac84e02fbc47084a029c",
-   "eval_summary.json": "8dfab2ff66ceef11375fc34cfffb0fd564d07c45086f84c984c0bdbaf153f97e"
+   "eval.tar.gz": "4a8622ebb3b96a5ca2b40aa0d8598ddaffbbbf067eeb78cd108c9b0577410bd5",
+   "eval_summary.json": "b81c1bb563770bb00bc24f42af0729e7c2b010fc2077220d58ddfb1e54cc5126"
   },
   "test_accuracy_mean_of_tasks_by_seed": {
    "quant_amp_averaged": [
-    0.6926,
+    0.6954,
     0.6932,
-    0.6927
+    0.6884
    ],
    "quant_elo_celo2_averaged_archived": [
     0.7038,
@@ -122,18 +125,47 @@
   },
   "paired_by_seed": {
    "quant_amp_minus_quant_elo_celo2": [
-    -0.0112,
+    -0.0084,
     -0.0141,
-    -0.0054
+    -0.0097
    ],
    "quant_amp_minus_elo_celo2_published": [
-    -0.0054,
+    -0.0026,
     -0.0036,
-    0.0034
+    -0.0009
    ],
-   "mean_quant_amp_minus_quant_elo_celo2": -0.0103,
-   "mean_quant_amp_minus_elo_celo2_published": -0.0019
+   "mean_quant_amp_minus_quant_elo_celo2": -0.0107,
+   "mean_quant_amp_minus_elo_celo2_published": -0.0024,
+   "task_seed_cells_higher_than_quant_elo_celo2": 1,
+   "task_seed_cells_higher_than_elo_celo2_published": 6,
+   "task_seed_cells": 12
   },
-  "comparison_note": "the rows of Quant-ELO-Celo2 and of the published ELO-Celo2 were not run again: their means are the ones recorded in metatrain/runs/quant_elo_celo2/record.json, and their per-task and per-seed values were read from the archived runs of 2026-11 (quant_elo_celo2_eval_2026-11-17.tar.gz, sha256 91d50d12f806ccaef95048c432ed7045f98247766ef4ff56f5e0bd8f2aa7e16e; quant_elo_celo2_eval_floor_2026-11-19.tar.gz, sha256 683cd244bbec3a8c4649c3809c0951aa2489212238401b3efede37740b332c80), which ran in the first environment"
- }
+  "seeds_note": "the three seeds change the task's initial weights and its batches; each optimizer was meta-trained once, so the differences are between single sets of weights and the run-to-run variation of meta-training is not in them",
+  "comparison_note": "the rows of Quant-ELO-Celo2 and of the published ELO-Celo2 were not run again: their means are the ones recorded in metatrain/runs/quant_elo_celo2/record.json, and their per-task and per-seed values were read from the archived runs of 2026-11 (quant_elo_celo2_eval_2026-11-17.tar.gz, sha256 91d50d12f806ccaef95048c432ed7045f98247766ef4ff56f5e0bd8f2aa7e16e; quant_elo_celo2_eval_floor_2026-11-19.tar.gz, sha256 683cd244bbec3a8c4649c3809c0951aa2489212238401b3efede37740b332c80), which ran in the first environment",
+  "first_evaluation_not_paired": {
+   "what": "the evaluation of 2026-12-02T08:54Z at commit a6be66e. Its seeds were not the same inner problems as November's: PennyLane's device drew one number from NumPy's global generator when the layer was imported (fixed in 3c2a179 with a test). Kept for the record; not used.",
+   "file": "eval_first_unpaired.tar.gz",
+   "sha256": "06cc0c58d8320c257a00c93462bdaefa5d3eb79cc113ac84e02fbc47084a029c",
+   "averaged": {
+    "train_loss_last_100_steps": 0.89,
+    "train_loss_mean_over_2000_steps": 1.0954,
+    "test_loss": 0.9279,
+    "test_accuracy": 0.6929
+   },
+   "last": {
+    "train_loss_last_100_steps": 0.8871,
+    "train_loss_mean_over_2000_steps": 1.0943,
+    "test_loss": 0.9216,
+    "test_accuracy": 0.6951
+   },
+   "untrained": {
+    "train_loss_last_100_steps": 2.0458,
+    "train_loss_mean_over_2000_steps": 1.9226,
+    "test_loss": 2.1384,
+    "test_accuracy": 0.4959
+   }
+  }
+ },
+ "seconds_per_outer_step_note": "from the smoke run's progress bar, steps 20 to 200, without the compilation, as Quant-ELO-Celo2's 0.415 was measured; the whole run divided by its steps gives 0.518",
+ "meta_training_random_stream_note": "the same draw happened in the meta-training run (commit a6be66e): its seed 0 is not the random stream of Quant-ELO-Celo2's seed 0. The run is valid; it is one more difference between the two single runs."
 }
