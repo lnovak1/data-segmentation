@@ -4,6 +4,9 @@ PennyLane produces the results of this test, so it is checked the other way roun
 independent NumPy computation in float64, written from the circuit's description, is the reference.
 """
 
+import subprocess
+import sys
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -79,7 +82,9 @@ def test_zero_input_is_the_state_1000_and_is_finite():
     value, grads = jax.value_and_grad(lambda h, t: amplitude_layer(h, t).sum(), argnums=(0, 1))(
         jnp.zeros((2, 8)), jnp.asarray(THETA)
     )
-    np.testing.assert_allclose(np.asarray(amplitude_layer(jnp.zeros(8), jnp.asarray(THETA))), dense(np.zeros(8), THETA), atol=1e-6)
+    np.testing.assert_allclose(
+        np.asarray(amplitude_layer(jnp.zeros(8), jnp.asarray(THETA))), dense(np.zeros(8), THETA), atol=1e-6
+    )
     assert np.isfinite(value) and all(np.all(np.isfinite(g)) for g in grads)
 
 
@@ -121,3 +126,21 @@ def test_vmap_over_the_weights_equals_one_call_per_copy():
 def test_drawing_shows_the_gates_in_order():
     text = draw()
     assert all(s in text for s in ("|Ψ⟩", "H", "RY", "<Z>")) and text.index("H") < text.index("RY")
+
+
+def test_importing_and_running_the_layer_leaves_numpys_global_random_state_alone():
+    # The host program (ELO's trainer, the segmentation pipeline) draws its batches and initial weights from
+    # seeded generators. An import that consumes a number from NumPy's global generator shifts that stream, so
+    # "seed k" would no longer be the same problem as seed k of another optimizer.
+    code = """
+import jax.numpy as jnp  # the host has JAX loaded before it seeds its generators
+import numpy as np
+np.random.seed(123)
+keys, position = np.random.get_state()[1].copy(), np.random.get_state()[2]
+from quantamp.layer import amplitude_layer  # loads PennyLane and builds the device
+amplitude_layer(jnp.ones(8), jnp.zeros(4))
+state = np.random.get_state()
+assert (keys == state[1]).all() and position == state[2], "the global NumPy random state moved"
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-2000:]

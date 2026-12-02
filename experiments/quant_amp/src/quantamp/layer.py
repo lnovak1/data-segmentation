@@ -47,7 +47,11 @@ N_PARAMS = 4
 PARAM_SHAPES = {"q_theta": (N_QUBITS,)}
 RING = ((0, 1), (1, 2), (2, 3), (3, 0))  # (control, target) of the CNOTs; also the pairs of the ⟨ZZ⟩ read-out
 
-_DEVICE = qml.device("default.qubit", wires=N_QUBITS)
+# seed=0 gives the device its own generator, used only for sampled measurements, which this layer never makes.
+# Without it PennyLane seeds the device from NumPy's *global* generator, drawing one number from it at import.
+# That shifts the random stream of the host program (ELO's trainer, a training pipeline), so that its seed k
+# is no longer the same batches and initial weights as seed k of another optimizer.
+_DEVICE = qml.device("default.qubit", wires=N_QUBITS, seed=0)
 
 
 def load_amplitudes(h: jax.Array) -> jax.Array:
