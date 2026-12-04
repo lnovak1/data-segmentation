@@ -979,3 +979,32 @@ kept so that no decision is ever renumbered.*
 - **Evidence:** `experiments/quant_amp/runs/quant_amp_elo_celo2/record.json` (the weights, their hashes, the
   evaluation); `experiments/quant_amp/RESULT.md`.
 - **Article:** none yet (D54).
+
+## D57 · Quant-Amp-ELO-Celo2's learning rate: 1e-5
+
+- **Date / decided by:** 2026-12-04 · the rule of D10, applied by code (`segstudy submit cv`); recorded by Claude
+  for Leonardo Novak's review
+- **Status:** accepted
+- **Decision:** Quant-Amp-ELO-Celo2 runs the cross-validation, and so the test evaluation, at a peak learning
+  rate of 1e-5.
+- **Why:** on fold 0, 1e-5 has the highest best-checkpoint validation micro Dice of the rates tried, 0.8732. It
+  was the lowest rate of the grid, so D10's extension ran 3e-6 first. That run scored 0.8688, which leaves 1e-5
+  inside the tried range.
+- **Alternatives rejected:** by the rule, every other rate tried. None diverged.
+
+  | Rate | Best-checkpoint validation micro Dice |
+  |---|---|
+  | 3e-6 | 0.8688 |
+  | 3e-5 | 0.8618 |
+  | 1e-4 | 0.8298 |
+  | 3e-4 | 0.7787 |
+  | 1e-3 | 0.6295 |
+
+- **Evidence:**
+  - Findings note: `docs/findings/2026-12-04-quant-amp-elo-celo2-lr-screen.md`.
+  - MLflow experiment `coco-person`:
+    - screen parent `0c7fe4f19cef44fc9695341b649bf32a`;
+    - selected run `ed1e29154c3d46e5a68901833488720a`;
+    - extension run `6c6edabe562b478593356ed8bab05dfd`;
+    - the tags `lr_selected` and `selection_note` of the CV parent `d288875dbf214f649e06a7599a9e53b7`.
+- **Article:** none yet (D54).
