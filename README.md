@@ -56,8 +56,8 @@ experiments/quant_amp/      meta-training of Quant-Amp-ELO-Celo2 (own environmen
 server/                     the training server: Windows launcher and WSL start/stop scripts
 teaching/                   standalone single-file AdamW and Celo2 for class (only JAX needed)
 tests/                      unit/, integration/ (incl. an end-to-end study), parity/, teaching/
-tools/                      the smp 0.6.0 reference export for the parity test; the circuit figure
-docs/                       protocol, decisions, PC setup, dated findings, research notes
+tools/                      the smp 0.6.0 reference export for the parity test; the circuit figure; the Hugging Face upload folders
+docs/                       protocol, decisions, PC setup, dated findings, research notes, Hugging Face model cards
 reports/                    the study's tables and figures (from `segstudy report`)
 paper/                      the full article, its tables and figures, and the check of every number in it
 paper_6p/                   the six-page IEEE version, built from paper/ and the report, with its own check

@@ -1433,3 +1433,25 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Checks:** `paper_6p/analysis/check_numbers.py` 369 passed, 0 failed; the text ends on page 6.
 - **Article:** six-page version: Methods (data), Fig. 1 and its caption, Fig. 2, Section III-D, Table I,
   Results (cost), Discussion, Conclusion.
+
+## D61 · The meta-training archives of the two quantum-layer networks go to Hugging Face (2026-12-05)
+
+- **Date / decided by:** 2026-12-05 · the author ("we will do the same as authors does push to hugging face")
+- **Status:** accepted; not done yet
+- **Decision:** the meta-trained weights of Quant-ELO-Celo2 and Quant-Amp-ELO-Celo2 stay in the repository
+  (`src/segstudy/optim/data/*.msgpack`, a few kB each, the files the study ran). The full meta-training archives
+  (kept checkpoints, trainer state, the metrics log, the evaluation runs; about 100 MB compressed per network) are
+  published on Hugging Face, as the ELO authors publish ELO-Celo2's weights (`DiamondXL/elo-celo2`), with a model
+  card and their SHA-256, when the repository is opened.
+- **Why:** the archives are too large for git and are not needed to run the study; Hugging Face is where the
+  weights this study builds on already live.
+- **Done on 2026-12-05:** the kept checkpoints of Quant-Amp-ELO-Celo2 were on the PC only
+  (`~/segstudy/metatrain-amp/scratch/checkpoints/cixir6po_…/kept`, 201 files). They were archived there, as those
+  of Quant-ELO-Celo2 had been, into `quant_amp_elo_celo2_metatraining_2026-12-02.tar.gz` (SHA-256 `7731b451…8e1f`,
+  recorded in the run's `record.json`), now on the PC and on the Mac. `tools/stage_hf_release.py` builds one
+  upload folder per network in `release/huggingface/` (git-ignored): the weight file the study ran
+  (`theta.msgpack`, its pinned hash checked), the archives (each checked against the hash recorded when it was
+  made), the model card from `docs/huggingface/<name>.md` and a `SHA256SUMS`. Nothing was uploaded.
+- **Open before the release:** the licence of the weights and of the repository; the Hugging Face account; the
+  upload itself, which needs the author's own login.
+- **Article:** Data and Code Availability (the link is added when the Hugging Face repository exists).

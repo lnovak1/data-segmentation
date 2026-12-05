@@ -167,5 +167,12 @@
   }
  },
  "seconds_per_outer_step_note": "from the smoke run's progress bar, steps 20 to 200, without the compilation, as Quant-ELO-Celo2's 0.415 was measured; the whole run divided by its steps gives 0.518",
- "meta_training_random_stream_note": "the same draw happened in the meta-training run (commit a6be66e): its seed 0 is not the random stream of Quant-ELO-Celo2's seed 0. The run is valid; it is one more difference between the two single runs."
+ "meta_training_random_stream_note": "the same draw happened in the meta-training run (commit a6be66e): its seed 0 is not the random stream of Quant-ELO-Celo2's seed 0. The run is valid; it is one more difference between the two single runs.",
+ "release_archive": {
+  "file": "quant_amp_elo_celo2_metatraining_2026-12-02.tar.gz",
+  "made": "2026-12-05, on the training PC, from ~/segstudy/metatrain-amp (D61)",
+  "holds": "the 201 kept checkpoints, the checkpoint of step 100000, the final trainer state, the three weight files, starts.txt, the run log, the package versions (freeze.txt, base-freeze.txt, base-constraints.txt, added.txt) and setup.log",
+  "sha256": "7731b451f2c046c58786c6eeea555de7825d1d8995d1a1a9dd11d2f281308e1f",
+  "where": "training PC ~/segstudy/metatrain-amp/release/ and metatrain/runs/quant_amp_elo_celo2/archive/ of the author's working copy; to be published on Hugging Face (tools/stage_hf_release.py)"
+ }
 }
