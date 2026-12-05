@@ -105,6 +105,21 @@ The study used a peak learning rate of 1e-5 with a linear warm-up and a cosine d
 
 Check a download with `sha256sum -c SHA256SUMS`.
 
+## Citation
+
+Please credit this work as follows (the article of the study is in preparation; until it is published, cite
+this repository):
+
+```bibtex
+@misc{novak2026quantampelocelo2,
+  author       = {Leonardo Novak},
+  title        = {{Quant-Amp-ELO-Celo2}: meta-trained weights of a learned optimizer with an amplitude-loading quantum layer},
+  year         = {2026},
+  howpublished = {\url{https://huggingface.co/<<account>>/quant-amp-elo-celo2}},
+  note         = {Study: \url{https://github.com/lnovak1/data-segmentation}}
+}
+```
+
 ## Licence
 
-<<license>>.
+<<license_text>>

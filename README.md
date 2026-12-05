@@ -29,7 +29,10 @@ difference over the five folds with its 95% t-interval ([`reports/coco_person/`]
 A "gain" means an interval entirely above zero. The two quantum-layer variants, each meta-trained once by us,
 gave no gain over the published ELO-Celo2 weights. The meta-trained weights of both quantum-layer networks are
 in [`src/segstudy/optim/data/`](src/segstudy/optim/data/); their meta-training is in [`metatrain/`](metatrain/)
-and [`experiments/quant_amp/`](experiments/quant_amp/).
+and [`experiments/quant_amp/`](experiments/quant_amp/). Their full meta-training records (checkpoints, logs,
+evaluation runs) are on Hugging Face, under CC BY 4.0:
+[lnovak1/quant-elo-celo2](https://huggingface.co/lnovak1/quant-elo-celo2) and
+[lnovak1/quant-amp-elo-celo2](https://huggingface.co/lnovak1/quant-amp-elo-celo2).
 
 ## Repository map
 

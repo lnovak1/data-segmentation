@@ -49,6 +49,15 @@ def test_the_folder_holds_the_weights_the_archives_the_card_and_their_hashes(rel
     assert listed == {p.name: sha(p) for p in folder.iterdir() if p.name != "SHA256SUMS"}
 
 
+def test_the_card_states_the_licence_in_words(release, tmp_path):
+    release.card.write_text(release.card.read_text() + "## Licence\n\n<<license_text>>\n")
+    card = (stage(release, tmp_path / "out", account="someone", license="cc-by-4.0") / "README.md").read_text()
+    assert "license: cc-by-4.0" in card
+    assert "Creative Commons Attribution 4.0" in card and "credit" in card
+    other = (stage(release, tmp_path / "other", account="someone", license="mit") / "README.md").read_text()
+    assert "## Licence\n\nMIT" in other
+
+
 def test_an_archive_that_differs_from_its_recorded_hash_is_refused(release, tmp_path):
     (release.archive_dir / "run.tar.gz").write_bytes(b"changed")
     with pytest.raises(StageError, match=r"run\.tar\.gz"):

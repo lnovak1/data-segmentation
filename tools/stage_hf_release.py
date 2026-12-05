@@ -9,8 +9,8 @@ builds one folder per network, ready for ``hf upload``:
   ``configs/coco_person.cfg``;
 * the archives, each refused unless its SHA-256 is the one recorded in the archive folder's ``SHA256SUMS``
   (written when the archive was made);
-* ``README.md``: the model card, from ``docs/huggingface/<name>.md``, with the account, the licence and the table
-  of files and hashes filled in;
+* ``README.md``: the model card, from ``docs/huggingface/<name>.md``, with the account, the licence (its id and,
+  for the licences of :data:`LICENSE_TEXT`, its terms in words) and the table of files and hashes filled in;
 * ``SHA256SUMS`` of every file of the folder.
 
 Nothing is uploaded. The archives live outside git, in ``metatrain/runs/<arm>/archive/`` of the author's working
@@ -18,12 +18,12 @@ copy (and on the training PC), so this runs where they are.
 
 Usage (repository root)::
 
-    uv run python tools/stage_hf_release.py --account HF_ACCOUNT --license LICENSE
+    uv run python tools/stage_hf_release.py --account lnovak1 --license cc-by-4.0
     uv run python tools/stage_hf_release.py      # a preview, with the account and the licence left to fill in
 
 Then, after ``hf auth login``, the author uploads a folder::
 
-    uv run hf upload HF_ACCOUNT/quant-elo-celo2 release/huggingface/quant-elo-celo2 . --repo-type model
+    uv run hf upload lnovak1/quant-elo-celo2 release/huggingface/quant-elo-celo2 . --repo-type model --private
 """
 
 from __future__ import annotations
@@ -39,6 +39,17 @@ OUT_DIR = REPO / "release" / "huggingface"  # git-ignored
 CARDS = REPO / "docs" / "huggingface"
 WEIGHTS = REPO / "src" / "segstudy" / "optim" / "data"
 PREVIEW_ACCOUNT, PREVIEW_LICENSE = "HF-ACCOUNT", "TODO-LICENSE"
+# The licence in words, for the card's Licence section; a licence not listed here is named by its id.
+LICENSE_TEXT = {
+    "cc-by-4.0": (
+        "Creative Commons Attribution 4.0 International (CC BY 4.0, "
+        "https://creativecommons.org/licenses/by/4.0/): you may use, share and adapt these files for any purpose, "
+        "commercial included, provided you give appropriate credit (see Citation), link to the licence and say "
+        "whether you made changes."
+    ),
+    "apache-2.0": "Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).",
+    "mit": "MIT (https://opensource.org/licenses/MIT).",
+}
 
 
 class StageError(Exception):
@@ -138,7 +149,9 @@ def stage(release: Release, out_dir: Path, account: str, license: str) -> Path:
         + [f"| `{p.name}` | {_size(p.stat().st_size)} | `{hashes[p.name]}` |" for p in files]
     )
     card = release.card.read_text(encoding="utf-8")
-    card = card.replace("<<account>>", account).replace("<<license>>", license).replace("<<files>>", table)
+    words = LICENSE_TEXT.get(license, f"the {license} licence")
+    card = card.replace("<<account>>", account).replace("<<license_text>>", words).replace("<<license>>", license)
+    card = card.replace("<<files>>", table)
     if "<<" in card:
         raise StageError(f"{release.card.name}: a placeholder is left unfilled")
     (folder / "README.md").write_text(card, encoding="utf-8")

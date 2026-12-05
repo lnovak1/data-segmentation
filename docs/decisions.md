@@ -1452,6 +1452,18 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   upload folder per network in `release/huggingface/` (git-ignored): the weight file the study ran
   (`theta.msgpack`, its pinned hash checked), the archives (each checked against the hash recorded when it was
   made), the model card from `docs/huggingface/<name>.md` and a `SHA256SUMS`. Nothing was uploaded.
-- **Open before the release:** the licence of the weights and of the repository; the Hugging Face account; the
-  upload itself, which needs the author's own login.
+- **Account and licence (the author, 2026-12-05):** the account is `lnovak1` (repositories
+  `lnovak1/quant-elo-celo2` and `lnovak1/quant-amp-elo-celo2`). The licence: "license just have to mention myself
+  on using it but permisive", that is CC BY 4.0 (`cc-by-4.0`): use, sharing and adaptation for any purpose,
+  with credit to the author. MIT and Apache-2.0 only require keeping the notice in copies. Each card states the
+  licence in words and gives a citation to use; the published ELO-Celo2 weights inside the Quant-ELO-Celo2
+  archive keep their Apache-2.0 licence. The models are uploaded as private and made public with the repository.
+- **Uploaded (2026-12-05), private:** the author uploaded both folders with their own login.
+  `lnovak1/quant-elo-celo2` (commit `aacd7c9`) and `lnovak1/quant-amp-elo-celo2` (commit `0c3fc43`) each hold
+  every file of the staged folder, with the same SHA-256 (checked through the Hub's API against the local
+  `SHA256SUMS`), and carry `cc-by-4.0`. They become public with the GitHub repository. The README and the
+  six-page article's Data and Code Availability link them. The uploads through Hugging Face's Xet storage ran at
+  20 to 35 kB/s from this network (the connection itself uploads at 12 to 14 MB/s);
+  `HF_HUB_DISABLE_XET=1` was suggested as the way around it.
+- **Open:** making both repositories public with the GitHub repository; the licence of the code repository.
 - **Article:** Data and Code Availability (the link is added when the Hugging Face repository exists).
