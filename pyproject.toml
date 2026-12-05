@@ -1,7 +1,7 @@
 [project]
 name = "segstudy"
 version = "0.1.0"
-description = "Celo2 vs AdamW on COCO 2017 person segmentation: a reproducible optimizer study."
+description = "Learned optimizers (Celo2, ELO-Celo2 and two quantum-layer variants) against AdamW on COCO 2017 person segmentation: a reproducible study."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "Leonardo Novak" }]

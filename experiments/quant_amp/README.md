@@ -1,12 +1,14 @@
 # Quant-Amp-ELO-Celo2: amplitude loading, run by PennyLane
 
-An **exploratory test, kept apart from the study** (decision D51 in `docs/decisions.md`). It is not one of
-the study's four arms, it is not in the report, and the article does not mention it.
+It began as an **exploratory test, kept apart from the study** (decision D51 in `docs/decisions.md`). Since
+2026-12-02 its optimizer is **the fifth arm of the study** (`quant_amp_elo_celo2`, decisions D54 to D56): it went
+through the same screen, cross-validation and single test evaluation as the other four, it is in the report
+(`reports/coco_person/`) and in the six-page article (`paper_6p/`, D58), but not in the full article (`paper/`).
+Its test result: 0.0040 Dice below ELO-Celo2, 95% interval [−0.0064, −0.0017], so no gain (D58).
 
-**Since 2026-12-02 the optimizer of this test is also the fifth arm of the study** (`quant_amp_elo_celo2`, decisions D54 to D56): the
-package `quantamp` lives in the repository's `src/quantamp/`, used by this environment and by the study's, and the
-study's side is `src/segstudy/optim/quant_amp_elo_celo2.py`. This folder keeps the meta-training scripts, the
-records of the run and the result on the meta-training tasks.
+The package `quantamp` lives in the repository's `src/quantamp/`, used by this environment and by the study's,
+and the study's side is `src/segstudy/optim/quant_amp_elo_celo2.py`. This folder keeps the meta-training
+scripts, the records of the run and the result on the meta-training tasks.
 
 ## What it tests
 

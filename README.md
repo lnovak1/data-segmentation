@@ -1,13 +1,35 @@
-# Celo2 vs AdamW: a reproducible segmentation study
+# Learned optimizers against AdamW: a reproducible segmentation study
 
-Does the learned optimizer **Celo2** (Moudgil, Knyazev & Belilovsky, ICLR 2026) train a segmentation network
-better or worse than **AdamW**, everything else held fixed? This repository answers it on COCO 2017 person
-segmentation with a ResNet18-UNet in JAX, using held-out test data, 5-fold grouped cross-validation, a
-protocol frozen before training, and MLflow as the record of every result.
+Does a learned optimizer train a segmentation network better or worse than **AdamW**, everything else held
+fixed? This repository answers it for **Celo2** (Moudgil, Knyazev & Belilovsky, ICLR 2026), **ELO-Celo2**
+(Huang *et al.*, 2026) and two variants of ELO-Celo2 of our own with a simulated quantum layer in their update
+network, on COCO 2017 person segmentation with a ResNet18-UNet in JAX. It uses a held-out test set scored once
+per optimizer, 5-fold grouped cross-validation, a protocol frozen before training, and MLflow as the record of
+every result.
 
 - **Protocol** (data separation, stages, test lock, statistics): [`docs/protocol.md`](docs/protocol.md)
 - **Every decision and why** (and where it goes in the article): [`docs/decisions.md`](docs/decisions.md)
+- **The articles:** [`paper/`](paper/README.md) (full, 15 pages, first four optimizers) and
+  [`paper_6p/`](paper_6p/README.md) (six-page IEEE version, all five)
 - **The training PC** (Windows + WSL2 + RTX 5070): [`docs/setup_pc.md`](docs/setup_pc.md)
+
+## Results
+
+Test micro Dice on the 5,000 images of COCO `val2017`, mean ± SD of the five fold models, and the paired
+difference over the five folds with its 95% t-interval ([`reports/coco_person/`](reports/coco_person/)).
+
+| Optimizer | Learning rate | Test micro Dice | Planned comparison | Difference [95% interval] |
+|---|---|---|---|---|
+| AdamW | 1e-4 | 0.8648 ± 0.0022 | | |
+| Celo2 | 1e-5 | 0.8616 ± 0.0019 | Celo2 − AdamW (fixed before any training) | −0.0032 [−0.0058, −0.0005] |
+| ELO-Celo2 | 1e-5 | 0.8711 ± 0.0010 | added after the first result | +0.0063 [+0.0034, +0.0092] against AdamW |
+| Quant-ELO-Celo2 | 1e-5 | 0.8668 ± 0.0025 | − ELO-Celo2 (fixed before its runs) | −0.0044 [−0.0071, −0.0016] |
+| Quant-Amp-ELO-Celo2 | 1e-5 | 0.8671 ± 0.0024 | − ELO-Celo2 (fixed before its runs) | −0.0040 [−0.0064, −0.0017] |
+
+A "gain" means an interval entirely above zero. The two quantum-layer variants, each meta-trained once by us,
+gave no gain over the published ELO-Celo2 weights. The meta-trained weights of both quantum-layer networks are
+in [`src/segstudy/optim/data/`](src/segstudy/optim/data/); their meta-training is in [`metatrain/`](metatrain/)
+and [`experiments/quant_amp/`](experiments/quant_amp/).
 
 ## Repository map
 
@@ -35,8 +57,10 @@ server/                     the training server: Windows launcher and WSL start/
 teaching/                   standalone single-file AdamW and Celo2 for class (only JAX needed)
 tests/                      unit/, integration/ (incl. an end-to-end study), parity/, teaching/
 tools/                      the smp 0.6.0 reference export for the parity test; the circuit figure
-docs/                       protocol, decisions, PC setup, dated findings
-reports/                    the article's tables and figures (from `segstudy report`)
+docs/                       protocol, decisions, PC setup, dated findings, research notes
+reports/                    the study's tables and figures (from `segstudy report`)
+paper/                      the full article, its tables and figures, and the check of every number in it
+paper_6p/                   the six-page IEEE version, built from paper/ and the report, with its own check
 ```
 
 ## Quick start (development, on the Mac)
@@ -85,4 +109,4 @@ export SEGSTUDY_TRACKING_URI=http://<training-pc>.<tailnet>.ts.net:5000
 
 COCO 2017 annotations are CC BY 4.0; images remain under their Flickr terms. The repository commits only image
 ids and hashes; the images stay on the training PC. Cite Lin et al., *Microsoft COCO: Common Objects in
-Context*, ECCV 2014, and the Celo2 paper (arXiv 2602.19142).
+Context*, ECCV 2014, the Celo2 paper (arXiv 2602.19142) and the ELO paper (arXiv 2607.06772).
