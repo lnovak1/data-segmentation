@@ -109,5 +109,20 @@
       "holds": "the 12 evaluation runs of the untrained checkpoint (step 2) and the summary that includes them",
       "sha256": "683cd244bbec3a8c4649c3809c0951aa2489212238401b3efede37740b332c80"
     }
+  },
+  "what_the_meta_training_changed": {
+    "what": "metatrain/what_moved.py: checkpoints of outer steps 2 and 100000 from the archive; the output change is the mean absolute change of the 8 outputs of the layer over 20000 inputs |N(0,1)|, seed 0",
+    "largest_change": {
+      "angles": 0.11178112030029297,
+      "offsets": 0.23318847659025232,
+      "scales": 0.20888102194294333,
+      "classical_layers": 0.2889261320233345,
+      "rotation_at_h0": 0.6923887232405224
+    },
+    "output_change_when_reset_to_initial": {
+      "everything": 0.2996135950088501,
+      "angles only": 0.03878169134259224,
+      "scales and offsets": 0.2987852990627289
+    }
   }
 }

@@ -8,6 +8,12 @@ all,elo_celo2 same as adamw,2453
 all,elo_celo2 higher than celo2,1797
 all,celo2 higher than elo_celo2,738
 all,elo_celo2 same as celo2,2465
+all,quant_elo_celo2 higher than elo_celo2,994
+all,elo_celo2 higher than quant_elo_celo2,1551
+all,quant_elo_celo2 same as elo_celo2,2455
+all,quant_elo_celo2 higher than adamw,1696
+all,adamw higher than quant_elo_celo2,842
+all,quant_elo_celo2 same as adamw,2462
 person-free,empty in both,2094
 person-free,empty only in celo2,30
 person-free,empty only in adamw,65
@@ -21,8 +27,15 @@ person-free,elo_celo2 same as adamw,2228
 person-free,elo_celo2 higher than celo2,53
 person-free,celo2 higher than elo_celo2,21
 person-free,elo_celo2 same as celo2,2233
+person-free,quant_elo_celo2 higher than elo_celo2,35
+person-free,elo_celo2 higher than quant_elo_celo2,42
+person-free,quant_elo_celo2 same as elo_celo2,2230
+person-free,quant_elo_celo2 higher than adamw,35
+person-free,adamw higher than quant_elo_celo2,45
+person-free,quant_elo_celo2 same as adamw,2227
 with person,missed by both (tp = 0),238
 with person,missed by all three (tp = 0),220
+with person,missed by all four (tp = 0),215
 with person,celo2 has the higher Dice,1437
 with person,adamw has the higher Dice,1018
 with person,same Dice,238
@@ -32,8 +45,15 @@ with person,elo_celo2 same as adamw,225
 with person,elo_celo2 higher than celo2,1744
 with person,celo2 higher than elo_celo2,717
 with person,elo_celo2 same as celo2,232
+with person,quant_elo_celo2 higher than elo_celo2,959
+with person,elo_celo2 higher than quant_elo_celo2,1509
+with person,quant_elo_celo2 same as elo_celo2,225
+with person,quant_elo_celo2 higher than adamw,1661
+with person,adamw higher than quant_elo_celo2,797
+with person,quant_elo_celo2 same as adamw,235
 small person,missed by both (tp = 0),229
 small person,missed by all three (tp = 0),212
+small person,missed by all four (tp = 0),207
 small person,celo2 has the higher Dice,699
 small person,adamw has the higher Dice,437
 small person,same Dice,229
@@ -43,8 +63,15 @@ small person,elo_celo2 same as adamw,216
 small person,elo_celo2 higher than celo2,811
 small person,celo2 higher than elo_celo2,330
 small person,elo_celo2 same as celo2,224
+small person,quant_elo_celo2 higher than elo_celo2,441
+small person,elo_celo2 higher than quant_elo_celo2,708
+small person,quant_elo_celo2 same as elo_celo2,216
+small person,quant_elo_celo2 higher than adamw,792
+small person,adamw higher than quant_elo_celo2,347
+small person,quant_elo_celo2 same as adamw,226
 large person,missed by both (tp = 0),9
 large person,missed by all three (tp = 0),8
+large person,missed by all four (tp = 0),8
 large person,celo2 has the higher Dice,738
 large person,adamw has the higher Dice,581
 large person,same Dice,9
@@ -54,6 +81,12 @@ large person,elo_celo2 same as adamw,9
 large person,elo_celo2 higher than celo2,933
 large person,celo2 higher than elo_celo2,387
 large person,elo_celo2 same as celo2,8
+large person,quant_elo_celo2 higher than elo_celo2,518
+large person,elo_celo2 higher than quant_elo_celo2,801
+large person,quant_elo_celo2 same as elo_celo2,9
+large person,quant_elo_celo2 higher than adamw,869
+large person,adamw higher than quant_elo_celo2,450
+large person,quant_elo_celo2 same as adamw,9
 all,celo2 tp pixels,70094561
 all,celo2 fp pixels,9486054
 all,celo2 fn pixels,11218318
@@ -63,3 +96,6 @@ all,adamw fn pixels,10844142
 all,elo_celo2 tp pixels,70959969
 all,elo_celo2 fp pixels,9055064
 all,elo_celo2 fn pixels,10352910
+all,quant_elo_celo2 tp pixels,70572725
+all,quant_elo_celo2 fp pixels,9254064
+all,quant_elo_celo2 fn pixels,10740154

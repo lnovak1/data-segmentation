@@ -1,11 +1,13 @@
-% Celo2 and ELO-Celo2 versus AdamW for fine-tuning a U-Net: the article, in IEEE conference format.
+% AdamW, Celo2 and ELO-Celo2 for fine-tuning a U-Net, with a test of a quantum-layer variant: the article,
+% in IEEE conference format.
 %
 % Build (see README.md):  pdflatex main && bibtex main && pdflatex main && pdflatex main
 %                         or: tectonic main.tex
 %
 % Where the numbers come from:
 %   * tables/*.tex are written by analysis/tables.py from the result files; never edit them by hand.
-%   * figures/fig1_training.pdf is drawn by analysis/figures.py.
+%   * figures/fig1_training.pdf is drawn by analysis/figures.py, figures/fig_circuit.pdf by
+%     tools/draw_quant_circuit.py --layout article (from the list of gates the simulator runs).
 %   * every number typed in the text below is recomputed from the result files and compared with the
 %     text by analysis/check_numbers.py; run it after any change to the text or to the results.
 % The source is ASCII only. Text marked \placeholder{...} must be filled in by the author.
@@ -23,7 +25,7 @@
 % The title and the author that a PDF reader shows. They repeat \title and \author below, and the text check
 % compares the two copies. For a blind review, remove pdfauthor together with the author block.
 \hypersetup{
-  pdftitle={Celo2 and ELO-Celo2 Versus AdamW for Fine-Tuning a U-Net on COCO Person Segmentation},
+  pdftitle={AdamW, Celo2 and ELO-Celo2 for Fine-Tuning a U-Net on COCO Person Segmentation, With a Test of a Quantum-Layer Variant},
   pdfauthor={Leonardo Novak},
 }
 
@@ -33,9 +35,9 @@
 
 \begin{document}
 
-\title{Celo2 and ELO-Celo2 Versus AdamW\\
-for Fine-Tuning a U-Net\\
-on COCO Person Segmentation}
+\title{AdamW, Celo2 and ELO-Celo2 for Fine-Tuning\\
+a U-Net on COCO Person Segmentation,\\
+With a Test of a Quantum-Layer Variant}
 
 \author{\IEEEauthorblockN{Leonardo Novak}
 \IEEEauthorblockA{\placeholder{Graduate program or department}\\
@@ -47,92 +49,103 @@ on COCO Person Segmentation}
 
 \begin{abstract}
 Learned optimizers replace a hand-designed update rule with a small neural network that is trained on a set of
-tasks. Celo2 is a recent learned optimizer that was meta-trained on four small image-classification tasks, and
-ELO-Celo2 is the same update network with weights from a later meta-training method. Neither has been evaluated
-for fine-tuning a pretrained network or for dense prediction. We compare them with AdamW for fine-tuning a U-Net
-with an ImageNet-pretrained ResNet18 encoder on binary person segmentation in COCO 2017. The protocol was fixed
-before training for Celo2 and AdamW: a learning-rate screen on one fold, five-fold cross-validation, and a single
-evaluation on 5,000 held-out images. Celo2 reached a test micro Dice
-of 0.8616 $\pm$ 0.0019 and AdamW 0.8648 $\pm$ 0.0022 (mean $\pm$ standard deviation of five models). The paired
-difference was $-$0.0032 (95\% confidence interval [$-$0.0058, $-$0.0005]), with AdamW ahead on every fold.
-ELO-Celo2 was added after this result was known and followed the same protocol with the settings of its authors.
-It reached 0.8711 $\pm$ 0.0010 and was ahead on every fold of both: by $+$0.0063 over AdamW
-([$+$0.0034, $+$0.0092]) and by $+$0.0095 over Celo2 ([$+$0.0070, $+$0.0121]). Both learned optimizers trained
-without divergence at all six learning rates tried, and their best learning rate was ten times smaller than that
-of AdamW.
-One update took 83.1~ms for Celo2 and 91.7~ms for ELO-Celo2 against 2.3~ms for AdamW, which made a training run
-7.7\% and 8.2\% longer. In this setting a learned optimizer meta-trained on small classification tasks improved
-on a tuned AdamW, but only with the later weights and settings, and in a comparison that was not planned in
-advance.
+tasks. Celo2 and ELO-Celo2 are two recent learned optimizers that share the architecture of their update network, meta-trained on four
+small image-classification tasks; the papers that introduce them report no experiment on fine-tuning a
+pretrained network or on dense prediction. We report a comparison of AdamW, Celo2 and ELO-Celo2 for fine-tuning a
+U-Net with an ImageNet-pretrained ResNet18 encoder on binary person segmentation in COCO 2017, and a test of
+Quant-ELO-Celo2, our proposal, in which one hidden layer of the update network is replaced by a simulated
+four-qubit circuit built from angle rotations. Each optimizer went through the same protocol: a learning-rate screen on one
+fold, five-fold cross-validation, and a single evaluation on 5,000 held-out images. The comparison of Celo2 with
+AdamW was fixed before the first run reported here; the other two optimizers were added later, each with the
+earlier results known. The test micro Dice was 0.8648 $\pm$ 0.0022 for AdamW, 0.8616 $\pm$ 0.0019 for Celo2,
+0.8711 $\pm$ 0.0010 for ELO-Celo2 and 0.8668 $\pm$ 0.0025 for Quant-ELO-Celo2 (mean $\pm$ standard deviation of
+five models). Paired by fold, Celo2 was 0.0032 below AdamW (95\% confidence interval [$-$0.0058, $-$0.0005]) and
+ELO-Celo2 was 0.0063 above it ([$+$0.0034, $+$0.0092]). Quant-ELO-Celo2 was 0.0044 below ELO-Celo2
+([$-$0.0071, $-$0.0016]), the comparison planned for it, and its interval against AdamW included zero
+([$-$0.0011, $+$0.0051]). The three learned optimizers trained without divergence at all six learning rates
+tried, their best learning rate was ten times smaller than that of AdamW, and they made a training run 7.7\%,
+8.2\% and 26.7\% longer under the deterministic GPU operations used here, which lengthen every step. In this
+setting, the position of a learned optimizer relative to AdamW with a screened learning rate depended on its
+weights and settings, and the quantum-layer variant gave no gain over the network it modifies. Its
+meta-training changed mainly how the inputs are encoded as rotation angles and left the free rotation angles
+near their random values, which suggests where a further study of quantum layers in ELO-Celo2 could start.
+These observations come from one dataset, one model and one training budget, and the variant from a single
+meta-training run.
 \end{abstract}
 
 \begin{IEEEkeywords}
-learned optimizers, meta-learning, optimization, semantic segmentation, U-Net, hyperparameter tuning,
-reproducibility
+learned optimizers, meta-learning, optimization, semantic segmentation, U-Net, parameterized quantum
+circuits, reproducibility
 \end{IEEEkeywords}
 
 % ======================================================================================================
 \section{Introduction}
 
-Almost every deep network is trained with an update rule that a person designed. Adam~\cite{kingma2015adam} and
-its variant with decoupled weight decay, AdamW~\cite{loshchilov2019adamw}, are the usual choice for fine-tuning
-pretrained vision models. Learned optimizers take another route: the update rule is itself a small neural
+Adam~\cite{kingma2015adam} and its variant with decoupled weight decay, AdamW~\cite{loshchilov2019adamw}, are update rules designed by hand, and AdamW is the baseline of this study. Learned optimizers take another route: the update rule is itself a small neural
 network whose weights are found by meta-training on a set of
-tasks~\cite{andrychowicz2016learning}. Their practical obstacles have been cost and generalization. VeLO was
-meta-trained with about four thousand TPU-months of compute~\cite{metz2022velo}, and a learned optimizer is
-useful only if it works on tasks far from those it was meta-trained on.
+tasks~\cite{andrychowicz2016learning}. Two obstacles to their adoption named in this literature are the cost of meta-training and failures to generalize beyond the tasks of meta-training~\cite{moudgil2026celo2}. VeLO, for example, was meta-trained with about four thousand TPU-months of compute~\cite{metz2022velo}.
 
-Celo2~\cite{moudgil2026celo2} is a recent learned optimizer that addresses both obstacles. Its update network
-is a multilayer perceptron with two hidden layers of eight units. It was meta-trained in 4.5 GPU-hours on four
-small image-classification tasks, and its authors report that it transfers to language models with up to
+Celo2~\cite{moudgil2026celo2} is a recent learned optimizer whose authors set out to address both. Its update network
+is a multilayer perceptron with two hidden layers of eight units. Its authors report that it was meta-trained in 4.5 GPU-hours on four small image-classification tasks and that it transfers to language models with up to
 1.3~billion parameters, to a vision transformer on ImageNet and to reinforcement learning. The code and the
-weights are public~\cite{moudgil2026celo2code}. That evaluation, however, contains no convolutional
-network, no fine-tuning of a pretrained model and no dense-prediction task, and it comes from the authors of the
-optimizer. ELO~\cite{huang2026elo} is a later meta-training method from the same group. Applied to the Celo2
-architecture it gives ELO-Celo2, which its authors report to improve on Celo2 and on AdamW when a ResNet-50 and
-a vision transformer are trained on ImageNet from scratch. Results in optimizer
-research depend on the tuning protocol~\cite{choi2019empirical,schmidt2021descending,dahl2023algoperf} and on
-sources of variance that a single run hides~\cite{bouthillier2021variance}, so an independent test under a
-protocol fixed in advance is worth having.
+weights are public~\cite{moudgil2026celo2code}. ELO~\cite{huang2026elo} is a later meta-training method; the two papers have one author in common. Applied to the Celo2 architecture it gives ELO-Celo2, which its authors report to improve on Celo2
+and on AdamW when a ResNet-50 and a vision transformer are trained on ImageNet from scratch. The evaluations in
+the two papers contain no fine-tuning of a pretrained model and no dense-prediction task, and they come from
+the authors of the optimizers. Rankings of optimizers can change with the tuning protocol~\cite{choi2019empirical,schmidt2021descending,dahl2023algoperf} and with sources of variance that a single run does not show~\cite{bouthillier2021variance}, so a test by a third party, on a
+task of another kind, may add useful information.
 
-This paper reports such a test. We fine-tune a U-Net~\cite{ronneberger2015unet} with an ImageNet-pretrained
-ResNet18 encoder~\cite{he2016resnet} for binary person segmentation on COCO~2017~\cite{lin2014coco}, once with
-Celo2 and once with AdamW, and change nothing but the optimizer. The data split, the learning-rate screen, the
+In this paper we fine-tune a U-Net~\cite{ronneberger2015unet} with an ImageNet-pretrained
+ResNet18 encoder~\cite{he2016resnet} for binary person segmentation on COCO~2017~\cite{lin2014coco} with AdamW,
+Celo2 and ELO-Celo2, changing nothing but the optimizer. In the same setting we also propose and test
+Quant-ELO-Celo2, in which a small parameterized quantum circuit built from angle rotations, simulated exactly,
+replaces one hidden layer of the update network of ELO-Celo2. We meta-trained it once, following the recipe of
+the ELO authors, and compare it with ELO-Celo2 as released by its authors.
+
+The study grew in three steps, and the text keeps them apart. The data split, the learning-rate screen, the
 training budget, the checkpoint rule, the metrics and the statistics were frozen in a tagged commit of the code
-repository before the first training run reported here, and the test set was evaluated once. After that
-comparison was complete we ran ELO-Celo2 through the same protocol. The contributions
-are:
+repository for Celo2 and AdamW before the first training run reported here, and the test set was evaluated once.
+After that comparison was complete we ran ELO-Celo2 through the same protocol. Quant-ELO-Celo2 came last: its
+design and the comparison that would count for it were written down before any of its segmentation runs and
+before its meta-trained weights existed, with the results of the other three optimizers known. The paper offers:
 \begin{itemize}
-\item an independent comparison of Celo2 and AdamW on a task outside the evaluation of the
-Celo2 authors, with the learning rate of both optimizers screened on the same grid under the same budget; to
-our knowledge it is the first published evaluation of Celo2 for fine-tuning a pretrained network and for
-segmentation;
-\item the same protocol applied to ELO-Celo2, reported as an added arm whose comparisons were not planned
-before the test set was first scored;
+\item a comparison of AdamW, Celo2 and ELO-Celo2 on a task outside the evaluations of the authors of the two
+learned optimizers, with the learning rate of every optimizer screened on the same grid under the same budget;
+we are not aware of a published evaluation of either learned optimizer for fine-tuning a pretrained network or
+for segmentation;
+\item a proposal, Quant-ELO-Celo2, in which the inputs of a hidden layer of the update network enter a
+four-qubit circuit as rotation angles; its meta-training with the code and settings of the ELO authors; its
+result under the same protocol, reported whatever its sign; and an analysis of which of its trainable values
+the meta-training changed, as a starting point for further study of quantum layers in ELO-Celo2;
 \item measurements beyond final accuracy: the validation score along training, the time and memory cost of an
 optimizer update, wall-clock time, and an exploratory breakdown by the size of the person in the image.
 \end{itemize}
 
-The planned comparison shows a small and consistent deficit for Celo2: its test micro Dice is 0.0032 below that
-of AdamW, with AdamW ahead on all five folds. The added arm shows the opposite for ELO-Celo2: its test micro Dice
-is 0.0063 above that of AdamW and 0.0095 above that of Celo2, and it is ahead on all five folds of both. The two
-learned optimizers trained stably over a range of 2.5 decades of learning rate and cost 7.7\% and 8.2\% more
-wall-clock time.
+In summary, the comparison fixed in advance gave a small deficit for Celo2: its test micro Dice
+was 0.0032 below that of AdamW, with AdamW ahead on all five folds and an interval that excludes zero by a
+narrow margin. ELO-Celo2 was 0.0063 above AdamW and 0.0095
+above Celo2, ahead on all five folds of both. Quant-ELO-Celo2 was 0.0044 below ELO-Celo2, behind on all five
+folds, and its difference from AdamW in micro Dice was within the variation between folds. The three
+learned optimizers finished every run without a non-finite loss over a range of 2.5 decades of learning rate,
+as AdamW did over two, and cost 7.7\%, 8.2\% and 26.7\%
+more wall-clock time under the deterministic GPU operations used in all runs. Sections~\ref{sec:discussion} and~\ref{sec:limitations} discuss how far these
+observations can be read.
 
 % ======================================================================================================
 \section{Related Work}
 
 \subsection{Learned Optimizers}
 Andrychowicz \emph{et al.}~\cite{andrychowicz2016learning} trained a recurrent network to output parameter
-updates and showed that it can outperform hand-designed rules on the tasks it was trained for. Later work
+updates and reported that it outperformed hand-designed rules on the tasks it was trained for. Later work
 scaled the idea up: VeLO~\cite{metz2022velo} was meta-trained on a wide variety of tasks at a very large
 compute cost, and persistent evolution strategies~\cite{vicol2021pes} gave an unbiased estimate of the
-meta-gradient from truncated training runs. Celo~\cite{moudgil2025celo} showed that a carefully designed learned
-optimizer can be meta-trained on a small compute budget and still generalize. Celo2~\cite{moudgil2026celo2}
+meta-gradient from truncated training runs. The authors of Celo~\cite{moudgil2025celo} report that a carefully designed learned optimizer can be meta-trained on a small compute budget and still generalize. Celo2~\cite{moudgil2026celo2}
 continues that line. It was meta-trained with persistent evolution strategies on four multilayer-perceptron
 classifiers of $8 \times 8$ images, and it was evaluated by its authors on GPT-style language models, a
-ViT-Base on ImageNet and a reinforcement-learning agent on Atari. Its authors list as limitations the time and
-memory overhead of the update and the fact that the learning-rate schedule is not learned.
+ViT-Base on ImageNet and a reinforcement-learning agent on Atari. Its authors report a time and memory overhead
+for the update, and they leave the learning-rate schedule to the user. Kristiansen
+\emph{et al.}~\cite{kristiansen2024narrowing} took another route for pretrained models: a learned optimizer
+specialized to one training setting, which combines the update directions of hand-designed optimizers layer by
+layer.
 
 ELO~\cite{huang2026elo} changes how such an optimizer is meta-trained and leaves its architecture alone. It
 stores states of the training runs used for meta-training and resumes from them, so that more of the
@@ -140,29 +153,60 @@ meta-training budget is spent late in long runs, and it supervises the learned r
 optimizer early in meta-training. For the Celo2 architecture that optimizer is Muon~\cite{jordan2024muon}; the
 result is ELO-Celo2. Its authors train a ResNet-50 and a ViT-B/16 on ImageNet from scratch and report top-1
 accuracies of 75.81\%, 75.76\% and 76.11\% for AdamW, Celo2 and ELO-Celo2 with the ResNet-50, and of 74.03\%,
-75.86\% and 76.42\% with the ViT-B/16. That ResNet-50 is, to our knowledge, the only convolutional network on
-which Celo2 or ELO-Celo2 has been evaluated before this study.
+75.86\% and 76.42\% with the ViT-B/16. The Celo2 of that comparison is a baseline that the ELO authors
+meta-trained themselves, not the weights released with Celo2, and the learning rate, the weight decay and the
+data augmentation were chosen for each optimizer. That ResNet-50 is the only convolutional network on which we
+found Celo2 or ELO-Celo2 evaluated.
 
 \subsection{Hand-Designed Optimizers and Orthogonalized Updates}
-Adam~\cite{kingma2015adam} scales each gradient entry by a running estimate of its second moment, and
-AdamW~\cite{loshchilov2019adamw} decouples the weight decay from that scaling. A linear warm-up followed by a
-cosine decay~\cite{loshchilov2017sgdr} is the common learning-rate schedule. Adafactor~\cite{shazeer2018adafactor}
+Adam~\cite{kingma2015adam} divides a running mean of each gradient entry by the square root of a running
+estimate of its second moment, and AdamW~\cite{loshchilov2019adamw} decouples the weight decay from that scaling. A linear
+warm-up~\cite{goyal2017warmup} followed by a
+cosine decay~\cite{loshchilov2017sgdr} is the learning-rate schedule of this study and of the evaluations of the Celo2 authors~\cite{moudgil2026celo2}. Adafactor~\cite{shazeer2018adafactor}
 stores the second moment of a matrix as the outer product of a row and a column statistic; Celo2 uses such
-factored statistics as input features. Muon~\cite{jordan2024muon} replaces the momentum of each weight matrix
+factored statistics as input features of a small per-parameter perceptron of the kind studied by Metz
+\emph{et al.}~\cite{metz2022practical}. Muon~\cite{jordan2024muon} replaces the momentum of each weight matrix
 by an approximately orthogonal matrix obtained with a few Newton--Schulz iterations, and it has been scaled to
 large language models~\cite{liu2025muon}. Celo2 applies the same Newton--Schulz iteration to the output of its
-learned network, so its update is a learned direction made approximately orthogonal.
+learned network, so its update is a learned direction made approximately orthogonal. For fine-tuning, Qu
+\emph{et al.}~\cite{qu2026muon} report that switching to Muon a model that was pretrained with Adam can
+degrade its performance.
 
 \subsection{Comparing Optimizers}
 Choi \emph{et al.}~\cite{choi2019empirical} showed that the ranking of optimizers can be reversed by the choice
 of the hyperparameter search space. Schmidt \emph{et al.}~\cite{schmidt2021descending} compared fifteen
 optimizers on eight problems and found that trying several optimizers with their default settings works about
 as well as tuning the hyperparameters of a single one. The AlgoPerf benchmark~\cite{dahl2023algoperf} fixes workloads, budgets and tuning rules
-for that reason. Bouthillier \emph{et al.}~\cite{bouthillier2021variance} quantified how data sampling,
+for that reason. On that benchmark Rezk \emph{et al.}~\cite{rezk2023velo} evaluated VeLO independently of its
+authors and found that it needed problem-specific tuning and did not outperform its competitors throughout,
+which is the closest precedent of the present study that we know of. Bouthillier
+\emph{et al.}~\cite{bouthillier2021variance} quantified how data sampling,
 initialization and data order contribute to the variance of a benchmark result. For cross-validation, Bengio and
-Grandvalet~\cite{bengio2004variance} proved that no unbiased estimator of the variance of the $k$-fold estimate
-exists, because the errors measured on the folds are correlated; we return to this point in
+Grandvalet~\cite{bengio2004variance} proved that no universal unbiased estimator of the variance of the $k$-fold
+estimate exists, because the errors measured on the folds are correlated, and Nadeau and
+Bengio~\cite{nadeau2003inference} showed that a variance estimate that ignores the overlap between training
+sets is too small; we return to this point in
 Section~\ref{sec:limitations}.
+
+\subsection{Parameterized Quantum Circuits in Learned Models}
+A parameterized quantum circuit is a sequence of gates whose rotation angles are trained like the weights of a
+network~\cite{cerezo2021variational}. Loading the input several times, in alternation with trainable gates,
+increases what a small circuit can represent~\cite{perezsalinas2020reuploading}. Two difficulties are
+documented. Gradients can vanish as circuits grow~\cite{mcclean2018barren}. And in a large benchmark of small
+classification tasks, standard classical models did better overall than the quantum classifiers
+tested~\cite{bowles2024better}, which is a reason to compare any such model with its classical counterpart.
+
+The learned optimizers of the first part of this section, Celo2 and ELO-Celo2 among them, are entirely
+classical: their update network is a small perceptron. Quantum circuits and learned optimizers have been
+combined in other lines of work, by other authors, and there the model being optimized is itself a quantum
+circuit. Chen \emph{et al.}~\cite{chen2025qlstm} meta-train a quantum long short-term memory network to
+optimize the parameters of the quantum approximate optimization algorithm (QAOA), and Lin
+\emph{et al.}~\cite{lin2025quantumsequence} train quantum sequence models that produce initial parameters for
+it. Two further studies use a circuit in the training of a classical network, without learning the update rule:
+Liu \emph{et al.}~\cite{liu2024quantumtrain} generate the weights of a classical network from the measurements
+of a circuit, and Pamuk \emph{et al.}~\cite{pamuk2025superpositional} add perturbations computed with a small
+circuit to the gradient update when fine-tuning a language model. The circuits of all four studies are
+simulated, as ours is, so neither those studies nor this one bears on a speed-up from quantum hardware.
 
 % ======================================================================================================
 \section{Methods}
@@ -177,8 +221,8 @@ negatives.
 The test set is the whole of COCO \texttt{val2017} (5,000 images). The cross-validation pool is a sample of
 20,000 of the 118,287 images of \texttt{train2017}, drawn with a fixed seed and stratified by three person-area
 bins in the proportions of \texttt{train2017}: no person, small person and large person, where the last two are
-separated by the median fraction of the image covered by people (10.13\%). A subset was used to keep the
-study within a few tens of GPU-hours on a single consumer GPU.
+separated by the median fraction of the image covered by people (10.13\%). A subset was used to keep a
+training run to a few hours on a single consumer GPU.
 
 \begin{table}[!t]
 \caption{Images per set and person-area bin}
@@ -189,9 +233,11 @@ study within a few tens of GPU-hours on a single consumer GPU.
 \input{tables/data_split}
 \end{table}
 
-Near-duplicate photographs and photographs from one shoot were linked by their perceptual
-hashes~\cite{zauner2010phash}, by the similarity of their ImageNet-pretrained ResNet18 features, and by the
-proximity of the Flickr photo identifiers recorded in COCO, which Flickr assigns in upload order. The 141 pool
+Photographs that are near duplicates or likely to come from one shoot were linked in three ways: by their perceptual
+hashes~\cite{zauner2010phash} (a Hamming distance of at most 8), by the similarity of their ImageNet-pretrained
+ResNet18 features (a cosine of at least 0.95), and by the proximity of the Flickr photo identifiers recorded in
+COCO, which Flickr assigns in upload order (identifiers at most 2,000,000 apart, together with a feature cosine
+of at least 0.85). The 141 pool
 images linked to a test image, directly or through other images, were removed, which left 19,859 images
 (Table~\ref{tab:data}). The pool was divided into five folds with the stratified group $k$-fold procedure of
 scikit-learn~\cite{pedregosa2011sklearn}, with the person-area bin as the stratum and with linked images kept
@@ -201,7 +247,7 @@ SHA-256 hash in every training run.
 
 \subsection{Preprocessing and Augmentation}
 The long side of an image is resized to 512 pixels with area averaging (bilinearly if the image is
-smaller) and the image is padded to
+smaller), its mask with nearest-neighbor sampling, and the image is padded to
 $512 \times 512$; padded pixels are ignored in the loss and in the metrics. Inputs are normalized with the
 ImageNet channel means and standard deviations. Training images are augmented with a horizontal flip, a random
 rescaling by a factor between 0.75 and 1.25 followed by a random $512 \times 512$ crop (a smaller image is
@@ -214,15 +260,19 @@ person when its probability is at least 0.5.
 The model is a U-Net~\cite{ronneberger2015unet} whose encoder is a ResNet18~\cite{he2016resnet} pretrained on
 ImageNet~\cite{russakovsky2015imagenet}. It reproduces in Flax~\cite{heek2020flax} the U-Net of the
 \emph{Segmentation Models PyTorch} library~\cite{Iakubovskii:2019}; with the same weights, the outputs of the
-two implementations differ by at most $10^{-4}$. The decoder has five blocks of 256, 128, 64, 32 and 16
+two implementations in inference mode differ by at most $10^{-4}$. The decoder has five blocks of 256, 128, 64, 32 and 16
 channels. Each block doubles the resolution by nearest-neighbor interpolation, concatenates the encoder
 feature map of that resolution (the last block has none) and applies two $3 \times 3$ convolutions, each
 followed by batch normalization~\cite{ioffe2015batchnorm} and a ReLU. A $3 \times 3$ convolution maps the 16
 channels to one logit per pixel. The model has 14,328,209 trainable parameters: 11,176,512 in the pretrained
-encoder and 3,151,697 in the decoder and the head, which are initialized at random. All of them are trained.
+encoder and 3,151,697 in the decoder and the head, which are initialized at random as in that library (Kaiming
+uniform for the decoder, Xavier uniform for the head). All of them are trained. Every batch-normalization
+layer, in the encoder as well, uses the statistics of the batch of 8 during training and its running averages
+at evaluation.
 
 \subsection{Loss}
-The loss is the sum of the binary cross-entropy and the soft Dice loss~\cite{milletari2016vnet}. With $p_i$
+The loss is the sum of the binary cross-entropy and a soft Dice loss, a variant of that
+of~\cite{milletari2016vnet} without squares in the denominator and with a smoothing term of one. With $p_i$
 the predicted probability and $y_i \in \{0, 1\}$ the label of pixel $i$, and with all sums running over the
 $n$ non-ignored pixels of the batch,
 \begin{multline}
@@ -233,8 +283,8 @@ $n$ non-ignored pixels of the batch,
 
 \subsection{Optimizers}
 \label{sec:optimizers}
-All optimizers use the same learning-rate schedule, a linear warm-up followed by a cosine
-decay~\cite{loshchilov2017sgdr}. With peak learning rate $\eta$, $T = 12{,}500$ steps and a warm-up of
+All optimizers use the same learning-rate schedule, a linear warm-up~\cite{goyal2017warmup} followed by a
+cosine decay~\cite{loshchilov2017sgdr}. With peak learning rate $\eta$, $T = 12{,}500$ steps and a warm-up of
 $W = 625$ steps (5\%),
 \begin{equation}
 \eta_t =
@@ -255,6 +305,9 @@ its square, a parameter vector $\theta$ is updated as
 \theta_t = \theta_{t-1} - \eta_t \Bigl( \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon} + \lambda \, \theta_{t-1} \Bigr).
 \label{eq:adamw}
 \end{equation}
+This is the form implemented in Optax~\cite{deepmind2020jax}, which we use: the decay is multiplied by the
+full learning rate $\eta_t$ of~\eqref{eq:schedule}. In~\cite{loshchilov2019adamw} it is multiplied by the
+schedule factor $\eta_t / \eta$ only, so our $\lambda = 0.1$ corresponds to $\eta \lambda$ in their notation.
 
 \subsubsection{Celo2}
 We use the reference implementation of the Celo2 authors and their released
@@ -272,33 +325,94 @@ U_t &= O_t / \rms(O_t), \label{eq:celo2-rms} \\
 \Theta_t &= \Theta_{t-1} - \eta_t \bigl( U_t + \lambda \, \Theta_{t-1} \bigr), \label{eq:celo2-step}
 \end{align}
 where $f_\phi$ is the meta-trained perceptron (two hidden layers of eight units, ReLU), applied to each entry
-independently, and $\ns$ denotes five Newton--Schulz iterations $X \leftarrow a X + (b A + c A^2) X$ with
+independently. The perceptron has three outputs per entry; $D_t$ is the first, and the other two do not enter
+the update in the released configuration, so 18 of its 347 weights have no effect. The symbol $\ns$ denotes five Newton--Schulz iterations $X \leftarrow a X + (b A + c A^2) X$ with
 $A = X X^{\top}$ and $(a, b, c) = (3.4445, -4.7750, 2.0315)$, as in Muon~\cite{jordan2024muon}; $\epsilon = 10^{-8}$ here as well. The weights
 $\phi$ are frozen. The norm, the iteration and the root mean square act on the last two axes. A Flax
 convolution kernel has the shape $k_h \times k_w \times c_{\mathrm{in}} \times c_{\mathrm{out}}$, so each of
 its $k_h k_w$ spatial positions is treated as one $c_{\mathrm{in}} \times c_{\mathrm{out}}$ matrix. Because of
 \eqref{eq:celo2-rms}, the entries of every such matrix of $U_t$ have a root mean square of one whatever the
-gradient is: the size of a Celo2 step is set by $\eta_t$ alone.
+gradient is: apart from the weight decay, the size of a Celo2 step is set by $\eta_t$ alone.
 
 Parameters with one axis (the scales and shifts of batch normalization and the bias of the head, 11,585
-parameters in 61 tensors) are updated by AdamW with $\beta = (0.9, 0.95)$ and the same schedule and weight
-decay, as in the usage example of the authors. The optional multiplier of the Celo2 update is left at its
-default of one. The Celo2 authors searched the learning rate over $[10^{-5}, 10^{-3}]$ in their experiments.
+parameters in 61 tensors) are updated by AdamW with $\beta = (0.9, 0.95)$ and the same weight decay, as in the
+usage example of the authors. That example multiplies the learning rate of the AdamW branch by a factor that it
+leaves open; the code it points to, where the branch covers the embeddings of a language model, sets the factor
+to 20 by default. We set it to one, so in the Celo2 arm the one-axis parameters follow the
+schedule~\eqref{eq:schedule} with the peak $\eta$ of the arm. The learning-rate screen
+(Section~\ref{sec:protocol}) selected $\eta$ with this factor in place; the factor itself was not tuned. The
+optional multiplier of the Celo2 update is left at its default of one. The Celo2 authors searched the learning rate over $[10^{-5}, 10^{-3}]$ in their experiments.
 
 \subsubsection{ELO-Celo2}
 \label{sec:elo}
 ELO-Celo2~\cite{huang2026elo} keeps the update \eqref{eq:celo2-mlp}--\eqref{eq:celo2-step} and replaces the
 weights $\phi$. We use the weights released by its authors~\cite{huang2026elocode} with the same reference
 implementation of the update: the copy of that implementation in the ELO code is identical to the one we use.
-The weights are published under the tensor names of a PyTorch port, and we mapped the 19 tensors (347 weights)
-back by name, without transposing them, as the conversion script of that port does in the other direction. The
-settings are those of the evaluation commands of the ELO authors. They differ from the Celo2 arm in three
-points. First, the gradient of all parameters is clipped to a global Euclidean norm of at most 1.0 before
+The weights are published under the tensor names of a PyTorch port~\cite{janson2025pylo}, and we mapped the 19
+tensors (347 weights) back by name, without transposing them, as the conversion script of that port does in the
+other direction. Three settings are taken from the evaluation commands of the ELO authors, which train a
+ViT-B/16 and a GPT-2; they are the three points in which this arm differs from the Celo2 arm. First, the gradient of all parameters is clipped to a global Euclidean norm of at most 1.0 before
 anything else is computed from it. Second, the accumulators are corrected for the bias of their zero
 initialization, as in Adam, before they enter the feature vector $x_t$. Third, the parameters with one axis are
 updated by the same AdamW rule at 20 times the learning rate, $20\,\eta_t$. The schedule, the weight decay and
 everything else are those of the Celo2 arm. A difference between ELO-Celo2 and Celo2 in this study is therefore
-the joint effect of the weights and of these three settings.
+the joint effect of the weights and of these three settings. The weights differ by more than the ELO method:
+the Celo2 arm uses the weights released with Celo2, whereas the ELO authors compare with a Celo2 baseline they
+meta-trained themselves.
+
+\subsubsection{Quant-ELO-Celo2}
+\label{sec:quant}
+The fourth optimizer is our proposal (Q-ELO-Celo2 in the tables). It keeps the update
+\eqref{eq:celo2-mlp}--\eqref{eq:celo2-step} and every setting of the ELO-Celo2 arm; only the network $f_\phi$
+differs. In $f_\phi$ the second hidden layer, which maps 8 values to 8 values with 72 weights and a ReLU, is
+replaced by a circuit on four qubits with 72 trainable values, so the network keeps its 347 values. The first
+layer (30 features to 8 values, ReLU) and the output layer (8 values to 3) are unchanged.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig_circuit.pdf}
+\caption{The quantum layer of Quant-ELO-Celo2: one of its three rounds. The inputs $h_0, \dots, h_7$ are the
+outputs of the first layer of the update network for one parameter entry; every round has its own scales $s_j$,
+offsets $c_j$ and angles $\theta_j$. After the third round the layer outputs the eight expectation values on
+the right, each in $[-1, 1]$. The figure is drawn from the list of gates that the simulator executes.}
+\label{fig:circuit}
+\end{figure*}
+
+The circuit (Fig.~\ref{fig:circuit}) acts on the eight outputs $h_0, \dots, h_7$ of the first layer. It has
+three rounds, each with its own trainable values, so the inputs are loaded three
+times~\cite{perezsalinas2020reuploading}. A round has two blocks. A block applies to each qubit a rotation
+$R_Y(a_j)$, with $R_Y(\varphi) = \exp(-i \varphi Y / 2)$, by an encoded input, $a_j = \pi \tanh(s_j h_j + c_j)$ with a trainable scale $s_j$ and offset $c_j$,
+then a rotation $R_Y(\theta_j)$ by a trainable angle, and then four CNOT gates in a ring. The first block of a
+round encodes $h_0, \dots, h_3$ and the second $h_4, \dots, h_7$. After the third round the layer outputs
+eight expectation values: $\langle Z \rangle$ of each qubit and $\langle Z Z \rangle$ of each pair of
+neighbors on the ring. A round has 8 scales, 8 offsets and 8 angles, which gives the 72 trainable values. The
+hyperbolic tangent keeps every encoded angle within $[-\pi, \pi]$ whatever the size of the input.
+
+The circuit is therefore built from angle rotations: each input enters as the angle of a rotation (angle
+encoding), each qubit then turns by a trainable angle, and the CNOT gates entangle the qubits. Two rotations
+about the same axis add up, $R_Y(\theta_j) R_Y(a_j) = R_Y(a_j + \theta_j)$, so within a block the trainable
+angle shifts the encoded angle, as the offset $c_j$ does inside the hyperbolic tangent.
+
+The circuit is simulated exactly inside the update function, on the same GPU as the rest of training. With
+$R_Y$ rotations and CNOT gates only, whose matrices are real, the state of the four qubits is a vector of 16
+real amplitudes per parameter entry. There is no sampling noise and no quantum hardware. The arm therefore tests a function
+class, and it makes no statement about the speed of a quantum computer. The simulator was checked against
+PennyLane~\cite{bergholm2018pennylane} and against explicit gate matrices.
+
+A circuit cannot reuse the weights of the layer it replaces, so this network was meta-trained once for the
+study, the whole of it from a random initialization (the angles uniform in $[-\pi, \pi]$, the offsets at
+zero), with the code and the ELO-Celo2 command of the ELO authors~\cite{huang2026elocode}, unchanged except for
+the network: 100,000 outer steps on the same four classification tasks of $8 \times 8$ images, with Muon as the
+expert optimizer, on the GPU of this study, in 11.6~hours. The hyperparameters of that command are those its
+authors chose for the classical network; they were not tuned again for the circuit. As the ELO authors do, we
+use the mean of the checkpoints of the last 2,500 outer steps, which are six, saved every 500 steps. Before any
+segmentation run, that file was compared with the published ELO-Celo2 weights
+on the four meta-training tasks, each trained for 2,000 steps with three seeds: the mean test accuracy was 0.703
+with the quantum-layer network and 0.695 with the published weights. By task the two differed in both
+directions, from MNIST (0.894 against 0.907, in the same order) to SVHN (0.652 against 0.616). A check made after the segmentation
+runs gave 0.166 for the same network before meta-training, where chance is 0.10. On average over the tasks both
+were meta-trained on, and over these 2,000 steps, the two networks appeared to be optimizers of similar
+quality (three seeds, no interval).
 
 \subsection{Protocol}
 \label{sec:protocol}
@@ -320,11 +434,15 @@ of that optimizer had finished. The evaluation code refuses a second evaluation 
 \emph{fold ensemble} of an optimizer averages the probability maps of its five models, stored with 8 bits, and
 thresholds the mean at one half.
 
-\emph{Added arm.} The protocol above was fixed for Celo2 and AdamW, and their test evaluation was complete
-before ELO-Celo2 was considered. ELO-Celo2 then went through the same three stages: the same grid and selection
+\emph{Added optimizers.} The protocol above was fixed for Celo2 and AdamW, and their test evaluation was complete
+before ELO-Celo2 was considered. Before the protocol, one pilot run of each of the two had been made on another
+dataset with an earlier version of the code; it is not reported here. ELO-Celo2 then went through the same three stages: the same grid and selection
 rule, the same folds, seeds and budget, and one evaluation of its five models on the test set. Its settings
 (Section~\ref{sec:elo}) were fixed before its first run, with the test results of the other two optimizers
-already known, and were not changed afterwards.
+already known, and were not changed afterwards. Quant-ELO-Celo2 followed in the same way after the test results
+of the three others were known. Its circuit, its meta-training procedure and the comparison that would count
+for it (Section~\ref{sec:statistics}) were recorded while its meta-training was running, before its weights
+existed, and its weights were selected before any segmentation run (Section~\ref{sec:quant}).
 
 \subsection{Metrics}
 For each image the numbers of true-positive (TP), false-positive (FP) and false-negative (FN) pixels are
@@ -342,8 +460,11 @@ intersection over union (IoU), precision and recall are
 Each metric is reported in two forms. The \emph{micro} form applies \eqref{eq:metrics} to the counts summed
 over all images of the set. The \emph{macro} form averages the per-image values, where a metric whose
 denominator is zero is set to one: an image without a person scores a Dice of one if nothing is predicted and
-zero otherwise. Micro Dice is the selection criterion and the primary metric. Per-image averaging gives every image the same
-weight whatever the size of its object~\cite{maierhein2024metrics}, so the macro metrics are more sensitive to
+zero otherwise. By the same rule the recall of an image without a person is one, and the precision of an image
+on which nothing is predicted is one, which raises these two macro averages. Micro Dice is the selection
+criterion and the primary metric, as fixed in the protocol. Per-image averaging, the aggregation recommended
+in~\cite{maierhein2024metrics}, gives every image the same
+weight whatever the size of its object, so macro Dice, IoU and precision are more sensitive to
 small people and to the 46\% of the test images that contain no person.
 
 \subsection{Statistical Analysis}
@@ -358,19 +479,31 @@ $k = 0, \dots, 4$. We report its mean $\bar{d}$, its standard deviation $s_d$ an
 The secondary quantities are the mean and standard deviation of every metric over the five models of an
 optimizer, the cross-validated validation scores, and the difference in micro Dice between the two fold
 ensembles with a 95\% percentile interval from a paired bootstrap over the test
-images~\cite{efron1993bootstrap} (10,000 resamples, fixed seed). No significance test is reported: with five
-pairs it would have little power, and the size of the difference is the quantity of interest.
+images~\cite{efron1993bootstrap} (10,000 resamples, fixed seed). No $p$-value is reported. The
+interval~\eqref{eq:interval} corresponds to a paired $t$-test at the 5\% level and assumes that the $d_k$ are
+roughly normal; a rank test with five pairs cannot reach that level, and the size of the difference is the
+quantity of interest.
 
-For the added arm we report the same quantities for its two differences, ELO-Celo2 minus AdamW and ELO-Celo2
+For ELO-Celo2 we report the same quantities for its two differences, ELO-Celo2 minus AdamW and ELO-Celo2
 minus Celo2, computed in the same way. These two comparisons were not planned before the test set was first
-scored. They are reported apart from the primary one, and their intervals are not adjusted for the number of
-comparisons.
+scored. They are reported apart from the primary one.
+
+For Quant-ELO-Celo2 one comparison was fixed before any of its segmentation runs: its difference from ELO-Celo2, computed in
+the same way, with the rule that only an interval \eqref{eq:interval} lying entirely above zero would be
+reported as a gain. Its difference from AdamW is reported beside it and was not part of that rule. By then the
+test set had been scored for three optimizers, and the variant was designed with those results known. The
+paper thus reports five comparisons where one was planned at the start, and none of the intervals is adjusted
+for that number.
 
 Three analyses were added after the results were known and are labeled exploratory where they appear: the
 validation score by step with its paired differences (Section~\ref{sec:convergence}), the statistics of the
-training loss and of the update size (Sections~\ref{sec:convergence} and~\ref{sec:discussion}), and the
-breakdown of the ensemble results by person-area bin (Section~\ref{sec:strata}). They cover the three
-optimizers.
+training loss, of the update size and of the gradient norm (Sections~\ref{sec:convergence}
+and~\ref{sec:discussion}), and the
+breakdown of the ensemble results by person-area bin (Section~\ref{sec:strata}). The paired differences of the
+best validation scores, with intervals computed as in~\eqref{eq:interval}, were also added afterwards: the
+protocol lists the validation scores only. These analyses cover the four
+optimizers; in the tables Quant-ELO-Celo2 appears with its planned comparison only, and its other differences
+are given in the text.
 
 \subsection{Implementation and Cost Measurement}
 The study is implemented in JAX~0.12~\cite{bradbury2018jax} with Flax~\cite{heek2020flax} and
@@ -378,7 +511,7 @@ Optax~0.2.8~\cite{deepmind2020jax}, and tracked with MLflow~\cite{zaharia2018mlf
 GeForce RTX~5070 with 12~GB of memory, 32-bit floating point and deterministic GPU operations. Each run records
 the commit of the code and the hashes of its configuration and of the manifest.
 
-The cost of an update was measured in isolation, for the three optimizers in one job: the compiled update
+The cost of an update was measured in isolation, for the four optimizers in one job: the compiled update
 function of each optimizer was applied to
 the parameters of the model 200 times after 20 warm-up calls, and the time per call, the size of the optimizer
 state and the peak device memory were recorded. The duration of a training run is the time from its start to
@@ -390,66 +523,75 @@ its end and includes compilation, the ten validations and the writing of checkpo
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig1_training.pdf}
-\caption{Training behavior of the three optimizers (circles: Celo2; squares: AdamW; triangles: ELO-Celo2). (a) Learning-rate screen on
-fold~0: best validation micro Dice at each peak learning rate; the number marks the best value of each
-optimizer. (b) Validation micro Dice at each of the ten validations. (c) Training loss \eqref{eq:loss} averaged
+\caption{Training behavior of the four optimizers (circles: Celo2; squares: AdamW; triangles: ELO-Celo2;
+diamonds and a dashed line: Quant-ELO-Celo2). (a) Learning-rate screen on
+fold~0: best validation micro Dice at each peak learning rate; the numbers mark the best values of AdamW,
+ELO-Celo2 and Celo2 (that of Quant-ELO-Celo2 is in Table~\ref{tab:screen}). (b) Validation micro Dice at each of the ten validations. (c) Training loss \eqref{eq:loss} averaged
 over the 1,250 steps before each validation, on a logarithmic axis. In (b) and (c) the line is the mean of the
 five fold runs and the band is $\pm 1$ standard deviation.}
 \label{fig:training}
 \end{figure*}
 
 \subsection{Learning-Rate Screen}
-All seventeen runs of the screens finished without a non-finite loss (Table~\ref{tab:screen},
-Fig.~\ref{fig:training}a). The best learning rate of AdamW, $10^{-4}$, lay inside the grid. Those of Celo2 and
-of ELO-Celo2 lay at its lower edge, $10^{-5}$, so $3 \times 10^{-6}$ was added for each; it scored lower both
-times, and $10^{-5}$ was kept. The two learned optimizers therefore received six runs each and AdamW five. Their
+All 23 runs of the screens finished without a non-finite loss (Table~\ref{tab:screen},
+Fig.~\ref{fig:training}a). The best learning rate of AdamW, $10^{-4}$, lay inside the grid. Those of the three
+learned optimizers lay at its lower edge, $10^{-5}$, so $3 \times 10^{-6}$ was added for each; it scored lower
+every time, and $10^{-5}$ was kept. The learned optimizers therefore received six runs each and AdamW five. Their
 best learning rate is one decade below that of AdamW and at the lower end of the range searched by the Celo2
 authors.
 
-The score of Celo2 fell steadily above its best learning rate, from 0.8679 at $10^{-5}$ to 0.7668 at
-$10^{-3}$, but training never diverged. ELO-Celo2 scored higher than Celo2 at the four lowest learning rates and
+The score of Celo2 fell steadily above its best learning rate, from 0.8679 at $10^{-5}$ to 0.7668 at $10^{-3}$, but no run ended in a non-finite loss. ELO-Celo2 scored higher than Celo2 at the four lowest learning rates and
 lower at the two highest; at $10^{-3}$, where its one-axis parameters are updated at $2 \times 10^{-2}$, it
 scored 0.6642. Around its optimum Celo2 was the most sensitive of the three: a learning
 rate three times smaller or larger than the best cost it 0.009 and 0.024 Dice, against 0.004 and 0.015 for
-AdamW and 0.007 and 0.009 for ELO-Celo2. These are single runs on one fold.
+AdamW and 0.007 and 0.009 for ELO-Celo2. Quant-ELO-Celo2 followed the curve of ELO-Celo2 from below: it scored
+lower at each of the six learning rates, by 0.0014 at the lowest and by 0.0281 at the highest, and lost 0.004
+and 0.018 at a learning rate three times smaller or larger than its best. These are single runs on one fold.
 
 \begin{table}[!t]
 \caption{Learning-rate screen: best validation micro Dice on fold 0 (selected value in bold)}
 \label{tab:screen}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \input{tables/lr_screen}
 \end{table}
 
-\subsection{Test Accuracy: Celo2 Versus AdamW}
+\subsection{Test Accuracy: Celo2 and AdamW, the Comparison Fixed in Advance}
 \label{sec:primary}
 Tables~\ref{tab:folds} and~\ref{tab:differences} give the primary result. The test micro Dice of Celo2 was $0.8616 \pm 0.0019$ and that
 of AdamW $0.8648 \pm 0.0022$ (mean $\pm$ standard deviation of five models). AdamW was ahead on all five folds,
 by 0.0014 to 0.0065. The mean paired difference \eqref{eq:interval} was $\bar{d} = -0.0032$ with
 $s_d = 0.0021$ and a 95\% interval of $[-0.0058, -0.0005]$. In terms of the Dice error, $1 - \text{Dice}$,
-Celo2 was 2.4\% worse (0.1384 against 0.1352).
+Celo2 was 2.4\% worse (0.1384 against 0.1352). The margin is narrow. Computed on four folds, the interval still
+excludes zero without fold~0, whose validation score selected the learning rates ($-0.0024$,
+$[-0.0043, -0.0004]$), and it includes zero without fold~3 or without fold~4.
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Micro Dice per fold: best validation checkpoint and its test score}
 \label{tab:folds}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{5pt}
 \input{tables/per_fold}\\[3pt]
-\parbox{\columnwidth}{\footnotesize $^{\dagger}$The validation score of fold 0 selected the learning rates.}
-\end{table}
+\parbox{\textwidth}{\footnotesize $^{\dagger}$The validation score of fold 0 selected the learning rates.
+Q-ELO-Celo2: Quant-ELO-Celo2.}
+\end{table*}
 
-\begin{table}[!t]
+\begin{table*}[!t]
 \caption{Paired differences in test micro Dice per fold, first optimizer minus second}
 \label{tab:differences}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{5pt}
 \input{tables/paired_differences}\\[3pt]
-\parbox{\columnwidth}{\footnotesize Primary: the comparison fixed before training. Added: not planned before
-the test set was first scored. CI: confidence interval of the mean difference, \eqref{eq:interval}.}
-\end{table}
+\parbox{\textwidth}{\footnotesize Primary: the comparison fixed before any training. Added: not planned before
+the test set was first scored. $^{\ddagger}$Fixed before the first run of Quant-ELO-Celo2, with the results of
+the other three optimizers known. CI: confidence interval of the mean difference, \eqref{eq:interval}; none is
+adjusted for the number of comparisons. With a Bonferroni adjustment for five comparisons, only the two
+intervals of ELO-Celo2 would exclude zero. Differences are computed from the unrounded scores, so an entry may
+differ by 0.0001 from the difference of two entries of Table~\ref{tab:folds}.}
+\end{table*}
 
 The other metrics agree (Table~\ref{tab:metrics}). Between these two optimizers, AdamW had the higher mean in
 seven of the eight metrics; the
@@ -459,26 +601,30 @@ per-image form than in the pooled one: 0.0101 in macro Dice and 0.0128 in macro 
 On the validation folds the two optimizers were closer (Table~\ref{tab:folds}): the best validation micro Dice
 averaged $0.8659 \pm 0.0041$ for Celo2 and $0.8667 \pm 0.0045$ for AdamW, a paired difference of $-0.0008$
 with a 95\% interval of $[-0.0039, +0.0024]$ computed as in \eqref{eq:interval}; Celo2 was ahead on fold~3.
-These scores are the maxima of ten validations and are therefore optimistic for every optimizer.
+These scores are the maxima of ten validations and are therefore optimistic for every optimizer. From
+validation to test the mean score of Celo2 fell by 0.0043 and those of the other three optimizers by 0.0012 to
+0.0019; the study does not explain this difference.
 
 The fold ensembles reached a micro Dice of 0.8713 (Celo2) and 0.8732 (AdamW). The difference of $-0.0019$ has
-a bootstrap 95\% interval of $[-0.0039, +0.00002]$, which touches zero. Ensembling the five models raised the
-micro Dice by 0.0097 for Celo2 and by 0.0084 for AdamW, about three times the difference between the
-two optimizers.
+a bootstrap 95\% interval of $[-0.0039, +0.0000]$, which reaches zero. For this pair the interval over test
+images therefore does not exclude zero, and the interval over folds, the one the protocol uses, does. Ensembling
+the five models raised the
+micro Dice by 0.0097 for Celo2 and by 0.0084 for AdamW, about three times the 0.0032 between the single models
+of the two optimizers.
 
 \begin{table*}[!t]
 \caption{Test metrics of the five models of each optimizer and of their ensembles}
 \label{tab:metrics}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{5pt}
+\setlength{\tabcolsep}{4pt}
 \input{tables/test_metrics}
 \end{table*}
 
-\subsection{Test Accuracy: ELO-Celo2, the Added Arm}
+\subsection{Test Accuracy: ELO-Celo2, Added After the First Result}
 \label{sec:added}
 ELO-Celo2 reached a test micro Dice of $0.8711 \pm 0.0010$, the highest mean and the smallest spread of the
-three (Table~\ref{tab:folds}). It was ahead of AdamW on all five folds, by 0.0043 to 0.0101, with a mean paired
+four optimizers (Table~\ref{tab:folds}). It was ahead of AdamW on all five folds, by 0.0043 to 0.0101, with a mean paired
 difference of $+0.0063$, $s_d = 0.0023$ and a 95\% interval of $[+0.0034, +0.0092]$
 (Table~\ref{tab:differences}). It was ahead of Celo2 on all five folds as well, by 0.0066 to 0.0116, with a mean
 of $+0.0095$, $s_d = 0.0021$ and an interval of $[+0.0070, +0.0121]$. Its lowest fold, 0.8696, lies above the
@@ -486,14 +632,40 @@ highest fold of AdamW, 0.8666. In terms of the Dice error, ELO-Celo2 was 4.7\% b
 against 0.1352).
 
 ELO-Celo2 had the highest mean in all eight metrics (Table~\ref{tab:metrics}). On the validation folds its best
-micro Dice averaged $0.8730 \pm 0.0044$, and it was ahead of both other optimizers on every fold: the paired
+micro Dice averaged $0.8730 \pm 0.0044$, and it was ahead of AdamW and of Celo2 on every fold: the paired
 difference was $+0.0064$ against AdamW (95\% interval $[+0.0053, +0.0074]$) and $+0.0071$ against Celo2
 ($[+0.0046, +0.0096]$). Its fold ensemble reached a micro Dice of 0.8797, which is $+0.0065$ above the AdamW
 ensemble (bootstrap 95\% interval $[+0.0048, +0.0082]$) and $+0.0084$ above the Celo2 ensemble
 ($[+0.0065, +0.0103]$). Ensembling raised its micro Dice by 0.0086.
 
 These comparisons were made after the primary result was known (Section~\ref{sec:protocol}), and they compare
-ELO-Celo2 as its authors configure it, weights and settings together, with the other two optimizers.
+ELO-Celo2 with its released weights and the three settings of its authors (Section~\ref{sec:elo}), together,
+with the other two optimizers.
+
+\subsection{Test Accuracy: Quant-ELO-Celo2, the Quantum-Layer Variant}
+\label{sec:quantresult}
+Quant-ELO-Celo2 reached a test micro Dice of $0.8668 \pm 0.0025$ (Table~\ref{tab:folds}). In the comparison
+planned for it, it was behind ELO-Celo2 on all five folds, by 0.0011 to 0.0070, with a mean paired difference of
+$-0.0044$, $s_d = 0.0022$ and a 95\% interval of $[-0.0071, -0.0016]$ (Table~\ref{tab:differences}). The
+interval lies below zero, so by the rule fixed before its runs (Section~\ref{sec:statistics}) the variant gave
+no gain; within this study the variant, which differs in the layer and in its meta-training run, scored lower. In terms of
+the Dice error, Quant-ELO-Celo2 was 3.4\% worse than ELO-Celo2 (0.1332 against 0.1289).
+
+Against AdamW its mean paired difference was $+0.0020$ with $s_d = 0.0025$ and a 95\% interval of
+$[-0.0011, +0.0051]$, which includes zero. It was ahead of AdamW on all five folds, but by less than 0.0005 on
+three of them. Its mean was the second highest of the four optimizers in all eight metrics
+(Table~\ref{tab:metrics}). In macro Dice, by the same computation, its paired difference from AdamW was
+$+0.0057$ with a 95\% interval of $[+0.0039, +0.0074]$, so what follows about micro Dice does not extend to the
+per-image form.
+
+On the validation folds its best micro Dice averaged $0.8680 \pm 0.0044$, with a paired difference of
+$-0.0050$ against ELO-Celo2 (95\% interval $[-0.0068, -0.0033]$) and of $+0.0013$ against AdamW
+($[-0.0005, +0.0032]$). Its fold ensemble reached a micro Dice of 0.8759, which is 0.0038 below the ELO-Celo2
+ensemble (bootstrap 95\% interval of the difference $[-0.0056, -0.0021]$) and 0.0027 above the AdamW ensemble
+($[+0.0010, +0.0044]$). For the difference from AdamW the two intervals disagree: the bootstrap over test
+images excludes zero and the interval over folds does not. The interval over folds is the one the protocol
+uses, and we read the two optimizers as not distinguished in micro Dice. Ensembling raised its micro Dice by
+0.0092.
 
 \subsection{Convergence}
 \label{sec:convergence}
@@ -503,14 +675,22 @@ largest at steps 2,500 and 3,750 (0.022 and 0.023), with Celo2 ahead on all five
 at step 8,750, still with Celo2 ahead on all five folds, and from step 10,000 on the two means differed by at
 most 0.001. At the last two validations AdamW was ahead on four folds. The first
 validation with a micro Dice of at least 0.85 was that of step 6,250 or 7,500 for Celo2 and that of step 7,500
-or 8,750 for AdamW; in every fold Celo2 reached it 1,250 or 2,500 steps earlier. For a target of 0.86 the order was mixed: Celo2 was earlier
+or 8,750 for AdamW; in every fold Celo2 reached it one or two validations (1,250 or 2,500 steps) earlier. For a target of 0.86 the order was mixed: Celo2 was earlier
 on two folds, AdamW on one, and two were tied.
 
-ELO-Celo2 had the highest mean validation micro Dice at all ten validations. It was ahead of AdamW on all five
+ELO-Celo2 had a higher mean validation micro Dice than AdamW and Celo2 at all ten validations. It was ahead of AdamW on all five
 folds at every one of them, by 0.029 at steps 2,500 and 3,750 and by 0.007 at the last validation. It was
 ahead of Celo2 by 0.016 at the first validation and by 0.006 to 0.008 at the others, on all five folds except
 for one fold at step 5,000. It first reached a validation micro Dice of 0.85 at step 3,750, 5,000 or 6,250 and
 one of 0.86 at step 6,250, 7,500 or 8,750, in every fold earlier than AdamW.
+
+Quant-ELO-Celo2 stayed close to ELO-Celo2 early in training and fell behind later. The two means differed by 0.003 at the first validation and by less than 0.001 at the next two, and at step
+3,750 Quant-ELO-Celo2 was ahead on four folds.
+From step 8,750 on it was behind on all five folds, by 0.004 to 0.005. It first reached a validation micro Dice
+of 0.85 at the same validation as ELO-Celo2 in every fold. Against AdamW, a difference that
+Table~\ref{tab:convergence} does not show, it was ahead on all five folds until
+step 10,000, by 0.029 at steps 2,500 and 3,750, and by 0.002 at the last validation, where it was ahead on four
+folds.
 
 \begin{table*}[!t]
 \caption{Validation micro Dice by training step: mean (standard deviation) over five folds, and the mean paired
@@ -518,7 +698,7 @@ difference with the number of folds on which the first optimizer was ahead (expl
 \label{tab:convergence}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{5pt}
+\setlength{\tabcolsep}{3.5pt}
 \input{tables/convergence}
 \end{table*}
 
@@ -534,42 +714,60 @@ above that of AdamW over the first 1,250 steps on every fold (0.970 against 0.73
 from step 2,501 on; over the last 1,250 steps it averaged 0.1942. Its best checkpoint was the last one on one
 fold and the one before it on four.
 
+The training loss of Quant-ELO-Celo2 lay between those of the two other learned optimizers: above that of
+ELO-Celo2 and below that of Celo2 in every window of 1,250 steps on every fold. Over the last 1,250 steps it
+averaged 0.2057. Its best checkpoint was the last one on four folds and the one before it on one.
+
 \subsection{Cost}
-One update of the 14.3~million parameters took $83.1 \pm 4.6$~ms with Celo2, $91.7 \pm 8.1$~ms with ELO-Celo2
-and $2.3 \pm 0.5$~ms with AdamW, ratios of 36 and 39 to AdamW (Table~\ref{tab:cost}). The optimizer state of the
-two learned optimizers has the same size, twice that of AdamW (219.6 against 109.3~MiB,
-that is 4.0 and 2.0 times the memory of the parameters), and the peak memory of their update is 3.1 and 3.4
-times as large. In a training run this overhead is diluted by the forward and backward passes: a Celo2 run took
-$183.7 \pm 0.2$~min, an ELO-Celo2 run $184.6 \pm 0.6$~min and an AdamW run $170.6 \pm 1.0$~min, that is 7.7\%
-and 8.2\% more, or 63 and 67~ms per step. The 29 training runs
-of the study took 87.0~GPU-hours.
+\label{sec:cost}
+One update of the 14.3~million parameters took $90.0 \pm 5.9$~ms with Celo2, $91.0 \pm 5.9$~ms with ELO-Celo2,
+$245.4 \pm 2.9$~ms with Quant-ELO-Celo2 and $2.4 \pm 0.4$~ms with AdamW, ratios of 38, 38 and 102 to AdamW
+(Table~\ref{tab:cost}). The optimizer state of the three learned optimizers has the same size, twice that of
+AdamW (219.6 against 109.3~MiB,
+that is 4.0 and 2.0 times the memory of the parameters), and the peak memory of their update is 3.1, 3.4 and 3.7
+times as large. The simulated circuit keeps no state between steps; it adds 154~ms to an update, which is then 2.7 times that of
+ELO-Celo2. In a training run the update is one part of each step: a Celo2 run took
+$183.7 \pm 0.2$~min, an ELO-Celo2 run $184.6 \pm 0.6$~min, a Quant-ELO-Celo2 run $216.2 \pm 0.5$~min and an
+AdamW run $170.6 \pm 1.0$~min, that is 7.7\%, 8.2\% and 26.7\% more, or 63, 67 and 219~ms per step. The 39
+training runs of the study took 123.0~GPU-hours; the meta-training of Quant-ELO-Celo2 took 11.6~hours more.
+
+Two things qualify these figures. First, the time added to a step of a run is smaller than the difference
+between the isolated updates (63 against 88~ms for Celo2). The benchmark applies the compiled update alone to
+fixed random gradients, and we did not identify the cause, so the ratios to AdamW are the least certain numbers
+of this section. Second, the percentages depend on the deterministic GPU operations used in all runs, which
+lengthen the forward and backward passes: in a measurement made before the study, on the same GPU and model, a
+full AdamW step took 704~ms with them and 116~ms without. The percentages are therefore specific to this setting, and the milliseconds added per step are reported beside them for that reason.
 
 \begin{table}[!t]
-\caption{Cost of the three optimizers on one RTX 5070 (mean $\pm$ standard deviation)}
+\caption{Cost of the four optimizers on one RTX 5070 (mean $\pm$ standard deviation)}
 \label{tab:cost}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
+\setlength{\tabcolsep}{3pt}
 \input{tables/cost}\\[3pt]
-\parbox{\columnwidth}{\footnotesize Update: 200 calls of the compiled update function alone. Training run:
-12,500 steps with ten validations. The parameters occupy 54.7~MiB.}
+\parbox{\columnwidth}{\footnotesize Update: 200 calls of the compiled update function alone. Run: a training
+run of 12,500 steps with ten validations. The parameters occupy 54.7~MiB.}
 \end{table}
 
 \subsection{Exploratory Analysis by Person Size}
 \label{sec:strata}
 Tables~\ref{tab:strata} and~\ref{tab:stratadiff} split the test images by the person-area bin of
 Section~\ref{sec:data} and compare
-the three fold ensembles. The bins are computed here from the masks at the evaluation resolution, so the counts
-of the two person bins differ by five images from those of Table~\ref{tab:data}. This breakdown was not part
-of the protocol, and its intervals are not adjusted for the number of comparisons.
+the four fold ensembles. The bins are computed here as a fraction of the non-ignored pixels, which leaves crowd
+regions out of the denominator, so the counts
+of the two person bins differ by five images from those of Table~\ref{tab:data}. A bin is defined by the
+fraction of the image that people cover and not by the size of each person; ``small person'' and ``small
+people'' below are shorthand for the lower bin. This breakdown was not part
+of the protocol, and its intervals are not adjusted for the number of comparisons. They are bootstrap intervals
+over the test images for one ensemble per optimizer, so they do not contain the variation between training runs.
 
 Celo2 and AdamW differ in opposite directions on different kinds of image. On the 1,365 images with a small
 person the Celo2 ensemble had the higher micro Dice, 0.7822 against 0.7731 ($+0.0091$, 95\% interval
 $[+0.0049, +0.0138]$), and the higher Dice on 699 images against 437. On the 1,328 images with a large person
 the AdamW ensemble was ahead by 0.0024 ($[-0.0045, -0.0004]$ for Celo2 minus AdamW). On the 2,307 images
 without a person the AdamW ensemble predicted an empty mask more often, on 93.6\% of the images against 92.1\%.
-Pixels of large people dominate the pooled counts, which explains the sign of the micro difference. The
-person-free images explain the sign of the macro difference: over the 2,693 images with a person the mean
+Pixels of large people dominate the pooled counts, which is consistent with the sign of the micro difference.
+The person-free images account for the sign of the macro difference: over the 2,693 images with a person the mean
 per-image Dice of the Celo2 ensemble was the higher one ($+0.0030$, $[+0.0003, +0.0056]$). Both ensembles missed the person
 entirely on 238 images, 229 of them with a small person.
 
@@ -578,15 +776,22 @@ per-image Dice. Against AdamW its gain was larger on small people than on large 
 ($[+0.0149, +0.0245]$) against $+0.0053$ ($[+0.0036, +0.0070]$), and it had the higher Dice on 885 of the
 small-person images against 264. On the images without a person it predicted an empty mask on 93.5\% of the
 images, as often as AdamW (difference $-0.0013$, $[-0.0087, +0.0061]$) and more often than Celo2. In this
-breakdown ELO-Celo2 thus has the advantage of Celo2 on small people without its additional false alarms. All
-three ensembles missed the person entirely on 220 images, 212 of them with a small person.
+breakdown ELO-Celo2 showed the advantage of Celo2 on small people without its additional false alarms.
+
+The Quant-ELO-Celo2 ensemble was behind the ELO-Celo2 ensemble in every bin that contains people, in micro Dice
+and in mean per-image Dice, by 0.0048 in micro Dice on small people (interval of the difference
+$[-0.0084, -0.0011]$) and by 0.0029
+on large ones ($[-0.0046, -0.0013]$); it had the higher Dice on 959 of the images with a person against 1,509.
+On the images without a person it predicted an empty mask on 93.2\% of the images (difference from ELO-Celo2
+$-0.0030$, $[-0.0104, +0.0043]$). Its deficit appears spread over the kinds of image rather than confined to
+one of them. All four ensembles missed the person entirely on 215 images, 207 of them with a small person.
 
 \begin{table*}[!t]
 \caption{Fold ensembles on the test set by person-area bin (exploratory)}
 \label{tab:strata}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{5pt}
+\setlength{\tabcolsep}{4.5pt}
 \input{tables/strata}\\[3pt]
 \parbox{\textwidth}{\footnotesize On an image without a person the per-image Dice is one if the predicted mask
 is empty and zero otherwise, and the micro Dice is not informative.}
@@ -598,7 +803,7 @@ bootstrap 95\% intervals (exploratory)}
 \label{tab:stratadiff}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{5pt}
+\setlength{\tabcolsep}{3.5pt}
 \input{tables/strata_differences}
 \end{table*}
 
@@ -607,57 +812,101 @@ bootstrap 95\% intervals (exploratory)}
 \label{sec:discussion}
 
 \subsection{Interpretation}
-\emph{A small, consistent deficit.} Under a protocol fixed in advance, AdamW with a screened learning rate was
+\emph{A small deficit.} Under a protocol fixed in advance, AdamW with a screened learning rate was
 0.0032 Dice (0.3 percentage points) ahead of Celo2 on the test set, on every fold. The difference is small in absolute terms: it
 is about one and a half times the standard deviation between the five models of one optimizer, and a third of
-what ensembling five models adds. For a practitioner choosing an optimizer for this kind of fine-tuning, the
-result gives no reason to replace AdamW with Celo2; it also shows that the cost of doing so would be modest.
+what ensembling five models adds. Of the four intervals that exclude zero, this one does so by the narrowest
+margin: it would include zero if it were a fifth wider. It also holds for Celo2 as configured here, with the one-axis parameters
+at the learning rate of the kernels (Section~\ref{sec:optimizers}). For this kind of fine-tuning the result
+gives no indication that replacing AdamW with Celo2 would help; in micro Dice the cost of doing so was small,
+and in macro Dice it was 0.0101.
 
-\emph{The added arm.} ELO-Celo2 was 0.0063 Dice (0.6 percentage points) ahead of AdamW on the test set, on
+\emph{ELO-Celo2.} ELO-Celo2 was 0.0063 Dice (0.6 percentage points) ahead of AdamW on the test set, on
 every fold: about twice the size of the deficit of Celo2, in the other direction, and about three quarters of
 what ensembling five models adds. Three things limit what this shows. The comparison was added after the
 primary result was known, so it is not a confirmatory result of the protocol. ELO-Celo2 differs from Celo2 in
 its weights and in three settings, and the study does not separate them. And the result comes from one
 dataset, one architecture and one budget. Within these limits it agrees with what the ELO authors report for
-training from scratch, where ELO-Celo2 is ahead of AdamW by 0.3 percentage points of accuracy with a ResNet-50,
-and it extends that observation to the fine-tuning of a pretrained convolutional network for segmentation.
+training from scratch, where ELO-Celo2 is ahead of AdamW by 0.3 percentage points of accuracy with a ResNet-50
+(there with the learning rate, the weight decay and the data augmentation chosen for each optimizer),
+and it may extend that observation to the fine-tuning of a pretrained convolutional network for segmentation.
 
-\emph{Transfer.} Both learned optimizers were meta-trained on four small perceptron classifiers. Here they
+\emph{The quantum-layer variant.} Quant-ELO-Celo2 was 0.0044 Dice below ELO-Celo2 on the test set, on every
+fold, and its difference from AdamW in micro Dice was within the variation between folds. Under the rule fixed
+for it, this
+is a result of no gain. It should be read narrowly. On the four tasks used for meta-training, the meta-trained
+quantum-layer network optimized about as well on average as the published ELO-Celo2 weights over 2,000 steps
+(Section~\ref{sec:quant}), and the gap was observed on a task neither had seen, in runs about six times as
+long; whether it reflects how the circuit generalizes, the longer horizon, or only the
+difference between two meta-training runs, cannot be told from one run of each.
+
+\emph{Where a further study of the quantum layer could start.} The variant is a first point in a space of
+circuits, and its one meta-training run indicates which of its parts changed. The network ended close to its random
+initial values: the
+largest change of an angle over meta-training was 0.11~rad, on an initial range of $\pm\pi$, that of an offset,
+which adds to the same rotation inside the encoding, 0.23, and that of a scale 0.21, while the same
+network before meta-training stayed near chance on the meta-training tasks. In this run the layer changed mostly through the encoding of the inputs as angles. With the inputs drawn at random, putting the trainable angles back to their
+initial values changed the outputs of the layer by 0.04 on average, and putting back the scales and offsets
+changed them by 0.30, as much as the whole meta-training (0.30). Because a trainable angle only adds to the
+encoded angle before it, these angles can play much the same role as the offsets in this layout. These observations suggest three directions: trainable rotations that do not merely add to the encoded angles (placed after the
+entangling gates, or about another axis); a classical network meta-trained in the same run, to separate the
+layer from the run; and a comparison on the meta-training tasks over horizons as long as those of the
+segmentation runs, since Quant-ELO-Celo2 was behind ELO-Celo2 on all five folds only from step 8,750 on
+(Table~\ref{tab:convergence}). Finally, the simulated circuit made an
+update 2.7 times as expensive. The result says that this circuit, meta-trained in this way, did not help here;
+it does not say that no circuit could, and it says nothing about quantum hardware.
+
+\emph{Transfer.} The three learned optimizers were meta-trained on four small perceptron classifiers. Here they
 trained a convolutional
 encoder-decoder with batch normalization, a pretrained encoder and a dense loss, over 2.5 decades of learning
-rate, without a diverged run: Celo2 to within 0.4\% of the Dice of a tuned AdamW, and ELO-Celo2 to 0.7\% above
-it. That supports the claim of their
-authors that these optimizers generalize far beyond their meta-training tasks. With the weights of Celo2 the
-learned rule did not, in this setting, deliver
-an improvement over the hand-designed baseline; with those of ELO-Celo2 and its settings it did.
+rate, without a non-finite loss. At their best learning rate they came close to AdamW with a screened learning
+rate: Celo2 to within 0.4\% of its Dice, and ELO-Celo2 to 0.7\% above
+it. Away from that rate their validation score fell, to 0.77, 0.66 and 0.64 at $10^{-3}$
+(Table~\ref{tab:screen}). That is consistent with the claim of their
+authors that these optimizers generalize far beyond their meta-training tasks. What transferred is the whole
+update, the learned network together with the fixed orthogonalization and normalization
+of~\eqref{eq:celo2-ns} and~\eqref{eq:celo2-rms}, which the study does not separate
+(Section~\ref{sec:limitations}). With the weights of Celo2 the
+learned rule did not, in this setting, score above the hand-designed baseline; with those of ELO-Celo2 and its
+settings it did.
 
 \emph{Learning-rate scale.} The best learning rate of Celo2 was ten times smaller than that of AdamW. The two
 values are not on the same scale. By \eqref{eq:celo2-rms} the entries of the Celo2 direction have a root mean
-square of one, whereas those of the AdamW direction in \eqref{eq:adamw} are smaller. Measured as the Euclidean
+square of one, whereas those of the AdamW direction in \eqref{eq:adamw} are in practice smaller. Measured as the Euclidean
 norm of the applied update, averaged over all steps, the AdamW steps were 2.1 times larger than the Celo2 steps
 (0.0400 against 0.0189), which corresponds to a root mean square of about 0.2 per entry for the AdamW
 direction; Liu \emph{et al.}~\cite{liu2025muon} report a similar range for AdamW when they scale Muon to match
 it. The norm of the Celo2 update differed between the five folds by less than 0.002\% in every window of
-1,250 steps, as expected from \eqref{eq:celo2-rms}. The update of ELO-Celo2 had almost the same norm as that of
-Celo2 (0.0191), although its one-axis parameters move 20 times faster: they are 0.08\% of the parameters. A user
-who moves from AdamW to either learned optimizer should therefore expect to lower the learning rate,
+1,250 steps, as expected from \eqref{eq:celo2-rms}. The updates of ELO-Celo2 and of Quant-ELO-Celo2 had almost
+the same norm as that of Celo2 (0.0191 for both), although their one-axis parameters move 20 times faster: they
+are 0.08\% of the parameters. A user
+who moves from AdamW to one of these learned optimizers may therefore need to lower the learning rate,
 and a search range taken from experiments on other architectures may not contain the best value: ours lay at
 the lower end of the range of the Celo2 authors.
 
-\emph{What differs between the two learned optimizers.} The study cannot attribute the gain of ELO-Celo2 over
-Celo2 to one cause. One of the three settings was certainly active: the global norm of the gradient, averaged
+\emph{What differs between the learned optimizers.} The study cannot attribute the gain of ELO-Celo2 over
+Celo2 to one cause. One of the three settings was active throughout: the global norm of the gradient, averaged
 over each window of 1,250 steps and over the folds, was between 3.3 and 5.0 during the ELO-Celo2 runs, so the
-clipping at 1.0 rescaled the gradient throughout training. How much the clipping, the bias correction and the
+clipping at 1.0 rescaled the gradient in every one of these windows. Because the features are normalized and
+\eqref{eq:celo2-ns} and~\eqref{eq:celo2-rms} discard the scale of the direction, such a rescaling leaves the
+size of the kernel update unchanged and can only turn its direction. How much the clipping, the bias correction and the
 faster one-axis parameters each contribute was not measured. An arm with the ELO-Celo2 weights under the Celo2
-settings would separate the weights from the settings.
+settings would separate the weights from the settings. In the same way, the difference between Quant-ELO-Celo2
+and ELO-Celo2 joins the layer with the meta-training run; a classical network meta-trained in the same run as
+the quantum-layer one would separate them.
 
 \emph{Speed early in training.} Celo2 had the higher mean validation Dice until step 10,000, by more than 0.01
-between steps 2,500 and 6,250, and reached a Dice of 0.85 between 1,250 and 2,500 steps earlier. This observation has a caveat: both learning rates were
+between steps 2,500 and 6,250, and reached a Dice of 0.85 one or two validations earlier. The lead is on
+validation only: over the first 2,500 steps the training loss of Celo2 was the higher one
+(Section~\ref{sec:convergence}), so it is not a lead in fitting the training batches. There is a second
+caveat: both learning rates were
 selected for the score at the end of a 12,500-step schedule, not for speed, and the cosine schedule is tied to
 that budget. Whether Celo2 would keep its lead under a shorter budget was not tested.
 
-\emph{Cost.} A Celo2 update costs 36 times an AdamW update, yet a run was only 7.7\% longer, because a step of
-this model at $512 \times 512$ is dominated by the forward and backward passes. The Celo2 authors report about 1.3
+\emph{Cost.} A Celo2 update costs 38 times an AdamW update, yet a run was only 7.7\% longer, because a step of
+this model at $512 \times 512$ is dominated by the forward and backward passes, the more so under the
+deterministic GPU operations used here: without them the same milliseconds per step would be a larger share
+(Section~\ref{sec:cost}). The Celo2 authors report about 1.3
 times the run time of Adam in their experiments. The overhead depends on the ratio between the number of
 parameters, which sets the cost of the update, and the cost of a gradient; it will be higher for models with
 many parameters and cheap gradients.
@@ -675,28 +924,49 @@ before any conclusion is drawn from it.
 the training data. The result should not be extended to other tasks, to training from scratch or to longer
 budgets.
 
-\emph{Tuning.} Only the learning rate was tuned, on one fold and with one seed per value. The weight decay, the
-momentum coefficients of both optimizers, the warm-up length and the Celo2 settings (orthogonalization on, update
-multiplier one) were fixed. Because the
-weight decay is multiplied by the learning rate, its effective strength was ten times smaller for the two
-learned optimizers than for AdamW. No
+\emph{Tuning.} Only the learning rate was tuned, on a grid with steps of half a decade, on one fold and with one
+seed per value; the best value of an optimizer may lie between two points of the grid. The weight decay, the
+momentum coefficients of the optimizers, the warm-up length, the data augmentation and the Celo2 settings
+(orthogonalization on, update
+multiplier one, learning-rate factor of the one-axis parameters one) were fixed. With that factor at one, the
+batch-normalization parameters of the Celo2 arm trained at a tenth of the learning rate they had in the AdamW
+arm and at a twentieth of the one they had in the two ELO arms; the effect of this choice on the comparison of
+Celo2 with AdamW was not measured. Because the
+weight decay is multiplied by the learning rate, its effective strength on the convolution kernels was ten
+times smaller for the
+learned optimizers than for AdamW; on the one-axis parameters of the two ELO arms it was twice that of AdamW. No
 Muon arm and no arm with the base variant of Celo2 were run, so the study cannot say which component of Celo2
 is responsible for its behavior.
 
-\emph{Added arm.} The comparisons with ELO-Celo2 were not planned before the test set was first scored, and
-three comparisons are now reported where one was planned. Its settings were taken from its authors and not
+\emph{Added optimizers.} Only the comparison of Celo2 with AdamW was planned before the test set was first
+scored; five comparisons are now reported, on one test set, without adjustment. The settings of ELO-Celo2 were
+taken from its authors and not
 tuned here, but they were chosen with the primary result known. Its weights and its settings are confounded
 (Section~\ref{sec:elo}). The weight file is the one its authors publish; their paper evaluates an average of
 the last checkpoints of meta-training, and the published file does not say whether it is that average. The
 names of its tensors were mapped by the rule of the authors' conversion script, which we could not verify
 against a second file.
 
+\emph{Quantum-layer variant.} Quant-ELO-Celo2 was meta-trained once; the variation between meta-training runs
+was not measured, and ELO-Celo2 was not meta-trained again on our machine, so the comparison between the two
+also contains the difference between our run and that of the ELO authors (hardware, software versions,
+checkpoint published). The hyperparameters of the meta-training were those chosen by the ELO authors for the
+classical network. One circuit was tried, chosen before any result, with one number of qubits and of
+rounds. The circuit is simulated; its cost here is the cost of the simulation. The check of the meta-trained
+weights against the published ones used three seeds and 2,000 steps, and gives no interval. The
+meta-training used the code base released by the ELO authors (commit \texttt{f6744c9}). A later commit of that
+code (\texttt{5af631c}) restores the perturbation accumulator of the gradient estimator when an inner task
+restarts from a stored state; whether this change has any impact on the meta-trained network remains to be
+tested.
+
 \emph{Statistics.} There is one run per fold and optimizer, and the seed is tied to the fold, so the variance
 due to initialization and data order is not separated from the variance due to the training set. The five
 models of an optimizer share three quarters of their training images pairwise and are scored on the same test
 set, so the five differences are not independent and the interval \eqref{eq:interval} is likely too
-narrow~\cite{bengio2004variance}; it describes the variation over training folds and seeds for this test set,
-not over test sets. The validation score of fold~0 selected the learning rates, which favors neither optimizer
+narrow~\cite{nadeau2003inference,bengio2004variance}; it describes the variation over training folds and seeds
+for this test set,
+not over test sets. This matters most for the primary comparison, whose interval excludes zero by the
+narrowest margin. The validation score of fold~0 selected the learning rates, which favors no optimizer
 in particular but makes that score optimistic.
 
 \emph{Data.} Similar photographs that the linking of Section~\ref{sec:data} did not catch may remain on both
@@ -704,32 +974,47 @@ sides of a split, and the ImageNet images used to pretrain the encoder were not 
 raise the scores of every optimizer; it does not favor one of them.
 
 \emph{Measurement.} Metrics are computed at $512 \times 512$, not at the original resolution. Run durations
-include compilation, validation and checkpointing, and deterministic GPU operations slow all optimizers down.
-The update cost comes from one benchmark job. An earlier job with Celo2 and AdamW alone gave 76.8 and 2.0~ms,
-8\% and 14\% less, so the update times carry an uncertainty of that order from one job to another.
+include compilation, validation and checkpointing, and deterministic GPU operations slow every step down, which
+lowers every percentage of added time (Section~\ref{sec:cost}).
+The update cost comes from one benchmark job. Two earlier jobs, with fewer optimizers, gave 76.8 and 83.1~ms
+for the Celo2 update, 15\% and 8\% less, so the update times carry an uncertainty of that order from one job to
+another, and they exceed the time that an update adds to a step of a run.
 
 % ======================================================================================================
 \section{Conclusion}
-We compared the learned optimizer Celo2 with AdamW for fine-tuning a ResNet18 U-Net on COCO person
-segmentation, under a protocol fixed before training and with a test set evaluated once. AdamW was ahead by 0.0032 test micro Dice (95\% interval of the paired difference
-$[-0.0058, -0.0005]$), on all five folds. Celo2 trained stably at every learning rate tried, was ahead on the
+We compared AdamW, Celo2 and ELO-Celo2 for fine-tuning a ResNet18 U-Net on COCO person segmentation, and
+tested a variant of ELO-Celo2 with a simulated quantum layer, all under one protocol and with the test set
+evaluated once per optimizer. In the comparison fixed before the first run reported here, AdamW was ahead of
+Celo2 by 0.0032 test
+micro Dice (95\% interval of the paired difference
+$[-0.0058, -0.0005]$), on all five folds. Celo2 finished every run without a non-finite loss at every learning
+rate tried, was ahead on the
 validation folds for most of training, needed a learning rate ten times smaller than AdamW, and made a
-run 7.7\% longer. ELO-Celo2, the same update rule with later weights and the settings of its authors, was then
+run 7.7\% longer. ELO-Celo2, the same update rule with later weights and three settings of its authors, was then
 run through the same protocol. It was ahead of AdamW by 0.0063 ($[+0.0034, +0.0092]$) and of Celo2 by 0.0095
-($[+0.0070, +0.0121]$), on all five folds of both, at 8.2\% more time per run than AdamW. A learned optimizer
-meta-trained on small classification tasks thus transferred to a
-convolutional segmentation model, and in its later version it surpassed a tuned hand-designed baseline. That
-second finding comes from a comparison added after the first was known, and it does not separate the new
-weights from the new settings. An arm with the ELO-Celo2 weights under the Celo2 settings, a confirmation on
+($[+0.0070, +0.0121]$), on all five folds of both, at 8.2\% more time per run than AdamW. Quant-ELO-Celo2 was
+behind ELO-Celo2 by 0.0044 ($[-0.0071, -0.0016]$), at 26.7\% more time per run than AdamW: the variant,
+meta-trained once, gave no gain here. The three time figures hold under the deterministic GPU operations of
+this study, which lengthen every step. Taken together, the observations suggest that these learned updates,
+meta-trained on small
+classification tasks, can transfer to a convolutional segmentation model, and that with the later weights and
+settings one of them scored above a hand-designed baseline with a screened learning rate. That last observation
+comes from a
+comparison added after the first was known, and it does not separate the new
+weights from the new settings. For the quantum layer, the one meta-training run changed mainly the encoding of the inputs as rotation angles and hardly the free angles, so circuits whose trainable rotations do not merely add to the
+encoded angles, a classical network meta-trained beside the quantum-layer one and several meta-training runs
+are next steps that these observations suggest. An arm with the ELO-Celo2 weights under the Celo2 settings, a Celo2
+arm with the learning-rate factor of 20 for its one-axis parameters, a confirmation on
 further datasets and architectures planned in advance, shorter budgets, several seeds per fold and a Muon
-baseline are the natural next steps.
+baseline are possible next steps.
 
 \section*{Data and Code Availability}
 COCO~2017 is public. The study protocol is the tag \texttt{protocol-v1} of the code repository; the manifest of
 the split has the SHA-256 hash \texttt{662d5ce837c8...}, and the encoder weights, the Celo2 weights, the
-ELO-Celo2 weights~\cite{huang2026elocode} and the Celo2
-code (commit \texttt{bb7fd56} of~\cite{moudgil2026celo2code}) are pinned by hash. The code, the manifest and the
-result tables behind every number of this paper are available \placeholder{at URL / from the author on
+ELO-Celo2 weights~\cite{huang2026elocode}, the Quant-ELO-Celo2 weights meta-trained for this study and the Celo2
+code (commit \texttt{bb7fd56} of~\cite{moudgil2026celo2code}) are pinned by hash; the meta-training used the
+ELO code at commit \texttt{f6744c9} of~\cite{huang2026elocode}. The code, the manifest, those
+weights and the result tables behind every number of this paper are available \placeholder{at URL / from the author on
 request}.
 
 \section*{Acknowledgment}

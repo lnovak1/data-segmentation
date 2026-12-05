@@ -213,3 +213,19 @@ All from the source and the paper [V].
 - Our Celo2 config uses `rmsmult` = 1. Since the 1-D Adam branch shares the lr, the 0.2 multiplier would change the ratio of matrix lr to 1-D lr, which the lr sweep does not cover. State this as well.
 
 **Future work:** add a Muon arm (one isolated file; lr inherited from AdamW through the 0.2·√max(A,B) rule, with a small screen of about 3 lr) and a Celo2-base arm.
+
+## Addendum 2026-11-21: the value of `mult_1d` in the authors' own example
+
+Read on 2026-11-21, after the review of the article (D48). [V]
+
+- The README of `amoudgl/celo2` at commit `bb7fd56` (section "Usage") writes
+  `scaled_lr_schedule = lambda step: mult_1d * lr_schedule(step)` and gives `mult_1d` no value.
+- The same section links one example: `pretraining/optimizer.py`, lines 287-309, of `amoudgl/batch-size`
+  (branch `celo2`). There the function is declared `def celo2(ckpt_path, learning_rate, weight_decay = 0.1,
+  mult_1d: float = 20.0)`, and the call site carries the comment "mult_1d is used to scale the learning rate
+  for the 1D params that are updated by AdamW, default in celo2 is 20.0".
+- In that example the AdamW branch is given to the parameters whose path contains `embed` (the embeddings of a
+  language model); every other parameter goes to Celo2. It has no batch normalization.
+- So the only value the Celo2 authors give for the factor is 20, for embeddings; the ELO authors use 20 as well
+  (D40). The study's Celo2 arm uses 1 (D13). The article states this and lists it among the settings that were
+  not tuned.

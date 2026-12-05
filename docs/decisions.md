@@ -175,7 +175,7 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 ## D13 · Shared optimization settings
 
 - **Date / decided by:** 2026-11-07 · Leonardo Novak, with Claude
-- **Status:** accepted
+- **Status:** accepted; the reason given for `mult_1d` = 1 is corrected by D48 (the decision itself stands)
 - **Decision:** Weight decay 0.1 in both arms; linear warm-up over 5% of the steps, then cosine decay to 0;
   AdamW with β = (0.9, 0.999), ε = 1e-8; Celo2 on parameters with ≥ 2 dimensions and AdamW β = (0.9, 0.95) at
   `mult_1d` = 1 on 1-D parameters; BatchNorm statistics never optimised; float32, matmul precision "highest".
@@ -817,11 +817,190 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   selected a peak learning rate of 1e-5, the rate it selected for Celo2 and ELO-Celo2. It was the lowest rate
   of the grid, so 3e-6 was also run, as the rule requires, and scored lower."
 
-## D51 · An exploratory test, kept apart from the study: amplitude loading run by PennyLane (2026-12-01)
+## D47 · The article reports four optimizers: a comparison of three and a test of Quant-ELO-Celo2
 
-*Numbering: D47 to D53, except this one, are decisions about the article. They are in the author's working
-copy with the article and are committed with it, so this log reads D46, D51, D54 until then. The numbers are
-kept so that no decision is ever renumbered.*
+- **Date / decided by:** 2026-11-19 · Leonardo Novak (the framing and the tone); Claude (how it is carried out)
+- **Status:** accepted; supersedes the framing of D42 (D38 and D42 stay as the record of the earlier drafts)
+- **Decision:** the article is a comparison of AdamW, Celo2 and ELO-Celo2 on a segmentation setting that the
+  papers of the two learned optimizers do not cover (fine-tuning a pretrained U-Net on COCO person
+  segmentation), together with a test of the new variant Quant-ELO-Celo2 (D43). Title: "AdamW, Celo2 and
+  ELO-Celo2 for Fine-Tuning a U-Net on COCO Person Segmentation, With a Test of a Quantum-Layer Variant". The
+  text avoids an assertive tone: results are stated as observations of this setting, with their limits beside
+  them, and no claim of novelty or of generality is made. Quant-ELO-Celo2 is in every table and figure, has
+  its own Methods subsection with the circuit figure and its own Results subsection, and its result is
+  reported as "no gain" under the rule of D44.
+- **What is kept from the earlier framing:** the order in which the comparisons were fixed is stated wherever
+  a comparison is reported. Celo2 − AdamW is the only one fixed before any training ("primary"); ELO-Celo2's
+  two were not planned ("added"); Quant-ELO-Celo2 − ELO-Celo2 was fixed before that arm had any run, with three
+  arms already scored ("planned for the fourth optimizer"); Quant-ELO-Celo2 − AdamW is "added". The article
+  says that five comparisons are reported where one was planned and that no interval is adjusted.
+- **Why:** the author asked for the article to be, at its centre, a comparison of the three optimizers with a
+  test of the new approach, written without assertive claims. The record of what was planned when is what
+  lets a reader weigh each comparison, so it cannot be dropped with the old title.
+- **Consequences for the numbers:**
+  - The update costs of the cost table come from a third benchmark job (2026-11-19, MLflow run `5ac40d1a`,
+    the four optimizers together): 89.993 ms for Celo2, 2.395 ms for AdamW, 91.002 ms for ELO-Celo2 and
+    245.354 ms for Quant-ELO-Celo2. The job of 2026-11-16 (`d2951e82`, three optimizers) had given 83.060 ms for
+    Celo2, 2.332 ms for AdamW and 91.732 ms for ELO-Celo2, and the first (D42) 76.813 ms for Celo2 and 2.005 ms
+    for AdamW. The article quotes the two earlier Celo2 figures as a measure of how much one job differs from
+    another.
+  - The tables by training step and by person size show, for the fourth optimizer, its planned comparison
+    only; its difference from AdamW is in the table of paired differences and in the text.
+  - In the tables the fourth optimizer is abbreviated "Q-ELO-Celo2".
+- **Alternatives rejected:** keeping the title of D42 and adding the variant as a third "added arm" (the
+  author's central idea is the comparison of the three and the test of the new one); presenting the four
+  optimizers as one planned four-way comparison (it was not planned so); leaving the negative result of the
+  variant out (D44 commits to reporting it whatever its sign).
+- **Evidence:** `paper/main.tex`; `paper/analysis/check_numbers.py` (section "the fourth arm,
+  Quant-ELO-Celo2"); `reports/coco_person/`; `docs/findings/2026-11-19-quant-elo-celo2-result.md`.
+- **Article:** the whole article.
+
+## D48 · Corrections to the article after its review: wording, declared settings, no new result
+
+- **Date / decided by:** 2026-11-21 · Leonardo Novak (asked for the corrections); Claude (how they are carried out)
+- **Status:** accepted
+- **Context:** the article was reviewed on 2026-11-20 and 2026-11-21 (`review/artigo-otimizadores-coco-person/
+  REVIEW.md`: 19 reviewers by segment, 11 sceptical verifiers). The review found no wrong number in a table or
+  in the text and no critical problem. It found 2 major and 29 minor points: statements that said more than the
+  records support, and settings the article did not declare.
+- **Decision:** the article is corrected in its text only. No run was made, no result file changed, and no
+  number already in the article changed. The corrections:
+  - **The one-axis learning-rate factor (`mult_1d`).** The article said the one-axis parameters of the Celo2 arm
+    follow "the same schedule ... as in the usage example of the authors". That example leaves the factor open;
+    the code it links (`amoudgl/batch-size`, branch `celo2`, `pretraining/optimizer.py`) declares
+    `mult_1d: float = 20.0`, where the AdamW branch covers the embeddings of a language model, and the ELO
+    authors use 20 (D40). The study's value of 1 (D13) is therefore the study's own choice and was not tuned.
+    The article now says so in Methods, lists the factor among the fixed settings in Limitations (with its
+    consequence: the batch-normalization parameters of the Celo2 arm trained at a tenth of the rate of the AdamW
+    arm and a twentieth of that of the ELO arms), and names a Celo2 arm with the factor at 20 among the next
+    steps. The author's point is kept in the text: the peak learning rate of every optimizer was screened, and
+    the screen selected it with this factor in place. This corrects the "Why" of D13 ("following the Celo2
+    authors' recommended use"), not its decision.
+  - **Run time.** The percentages of added time (7.7%, 8.2%, 26.7%) are now stated, wherever they appear, as
+    measured under deterministic GPU operations, which lengthen every step: the record of 2026-10-28 gives a
+    full AdamW step of 704 ms with them and 116 ms without (`docs/findings/2026-10-27-dataset-and-source-
+    facts.md`, section 7). The article also says that the time an update adds to a step of a run (63 ms for
+    Celo2) is smaller than the difference between the isolated updates (88 ms), that the cause was not
+    identified, and that the milliseconds per step are the figures to carry to another setting.
+  - **Order of events.** "Fixed before training" becomes "before the first run reported here"; the unreported
+    pilot on another dataset (D14) is mentioned; the rule for Quant-ELO-Celo2 (D44) is said to have been
+    recorded while its meta-training was running, before its weights existed and before any of its segmentation
+    runs; the floor of 0.166 is said to come from a check made after the segmentation runs.
+  - **Statistics.** The reason for reporting no p-value is the one of `docs/protocol.md` (the interval is a
+    paired t-test at 5%; a rank test with five pairs cannot reach that level). The primary interval is said to
+    exclude zero by the narrowest margin of the four that do, with its values on four folds; the bootstrap limit
+    is printed as +0.0000; the paired differences of the validation scores and the gradient norm are listed
+    among the analyses added afterwards.
+  - **Quant-ELO-Celo2.** The two sentences that attributed the result to the layer now speak of the variant as
+    meta-trained once with the recipe of the ELO authors, which was not tuned for the circuit. The check on the
+    meta-training tasks is given by task and for its 2,000 steps; the change of the offsets and of the scales is
+    given beside that of the angles; the statement "not distinguished from AdamW" is limited to micro Dice, with
+    the macro Dice difference beside it.
+  - **Smaller points:** "tuned AdamW" becomes "AdamW with a screened learning rate"; "trained stably" becomes
+    "without a non-finite loss"; the weight decay of the one-axis parameters of the ELO arms is twice that of
+    AdamW; the network has three outputs of which one is used (18 of 347 weights without effect); three, not
+    all, settings of ELO-Celo2 come from its authors, and their Celo2 baseline is their own meta-training run;
+    the thresholds of the links between similar photographs, batch normalization, the initialization, the
+    macro convention for precision and recall, the definition of the person-area bins of the exploratory tables
+    (the earlier text gave the wrong cause for the five-image difference) and what their intervals contain are
+    stated; seven references are added (`paper/README.md`, "References").
+- **Why:** each correction makes the text say what the records show. None of them depends on a new measurement.
+- **Not done, left as follow-ups (none changes a reported number):** a Celo2 arm with `mult_1d` = 20; a new
+  measurement of the step time with and without deterministic operations for the four optimizers; a two-level
+  bootstrap over folds and images from the per-image counts of the 20 models (they are MLflow artifacts); the
+  breakdown by person-area bin on the five single models; the review's points that were refuted or left
+  uncertain (`REVIEW.md`, section 7).
+- **Alternatives rejected:** leaving the attribution of `mult_1d` = 1 to the Celo2 authors (their own example
+  says 20); removing the run-time percentages (they are correct for the declared configuration, and the
+  milliseconds per step are given beside them); adding the numbers of the reviewers' own scripts that no file
+  of the repository supports (only numbers that `check_numbers.py` can recompute or find in a record were added).
+- **Evidence:** `review/artigo-otimizadores-coco-person/` (report, candidates, verdicts);
+  `docs/research/2026-10-17-celo2-facts-and-bibliography.md` (addendum of 2026-11-21);
+  `paper/analysis/check_numbers.py`, section "corrections after the review (D48)" (477 checks, all passing);
+  build of 2026-11-21 (14 pages, no overfull line).
+- **Article:** Abstract, Introduction, Related Work, Methods (data, model, loss, optimizers, protocol, metrics,
+  statistics), Results, Discussion, Limitations, Conclusion, Data and Code Availability.
+
+## D49 · Quant-ELO-Celo2 is presented as the study's proposal, built from angle rotations, and as a starting point
+
+- **Date / decided by:** 2026-11-22 · Leonardo Novak (the framing); Claude (the analysis and the wording)
+- **Status:** accepted; refines the framing of D47 for the fourth optimizer (its result and its rule, D44, are
+  unchanged)
+- **Decision:** the article calls Quant-ELO-Celo2 "our proposal" (it was "a variant built for this study") and
+  describes it as a circuit built from angle rotations: every input enters as the angle of an R_Y rotation
+  (angle encoding), every qubit then turns by a trainable angle, and CNOT gates entangle the qubits. The result
+  is still reported as "no gain" under D44, and the article presents the variant as a first point from which a
+  further study of quantum layers in ELO-Celo2 can start, with three directions that the data point to.
+- **What the data show (`metatrain/what_moved.py`, written into `metatrain/runs/quant_elo_celo2/record.json`,
+  field `what_the_meta_training_changed`):** between outer steps 2 and 100,000 the trainable angles moved by at
+  most 0.11 rad, the offsets by 0.23 and the scales by 0.21. Putting the angles back to their initial values
+  changes the outputs of the layer by 0.04 on average; putting back the scales and offsets changes them by 0.30,
+  as much as the whole meta-training (0.30). Within a block the trainable rotation of a qubit is the next gate
+  after its encoded rotation, so R_Y(theta) R_Y(a) = R_Y(a + theta): the trainable angle only shifts the encoded
+  angle, as the offset does inside the tanh. The meta-training therefore changed the encoding of the inputs as
+  angles, not the free angles.
+- **Directions stated in the article:** trainable rotations that do not merely add to the encoded angles (after
+  the entangling gates, or about another axis); a classical network meta-trained in the same run; a comparison
+  on the meta-training tasks over horizons as long as the segmentation runs (the gap to ELO-Celo2 is on all five
+  folds only from step 8,750 on).
+- **Why:** the author designed the arm (D43) and wants it read as the study's proposal and as the start of a
+  line of work. The analysis gives that framing something concrete to rest on without claiming a gain.
+- **Alternatives rejected:** calling the variant an improvement or a novelty (the result is no gain, and the
+  related-work search was limited, as the article says); leaving out the analysis of what moved (it is what
+  makes the "starting point" concrete).
+- **Related work:** the paragraph on quantum circuits in learned optimizers was rewritten the same day: each
+  cited study is described as its abstract describes it, Quantum-Train (Liu et al., arXiv:2405.11304) is added as
+  the closest use of a circuit in training a classical network, and the paragraph opens by saying that Celo2 and
+  ELO-Celo2 are classical and that the quantum studies are other authors' work. At the author's request the
+  sentence saying that no published study places a circuit inside a per-parameter learned update rule for a
+  classical network was removed: the article makes no statement about novelty.
+- **Evidence:** `metatrain/what_moved.py`; `record.json`; `src/quantlo/layer.py` (`gate_sequence`);
+  `paper/analysis/check_numbers.py` (483 checks, all passing).
+- **Article:** Abstract, Introduction (contributions), Methods (Quant-ELO-Celo2), Discussion (a new paragraph,
+  "Where a further study of the quantum layer could start"), Conclusion.
+
+
+## D50 · Every reference checked against its original source (2026-11-23)
+
+- **Decision:** each of the 51 references was checked against its original source (arXiv page or PDF, the
+  publisher or proceedings page, Crossref, or the GitHub repository at the cited commit), both for its
+  bibliographic data and for every sentence of the article that cites it. All 51 exist. Four entries cited a
+  preprint of work that has since been published and were corrected: PyLO (MLSys 2026), Quantum-Train (Quantum
+  Mach. Intell. 7(2):80, 2025), Rezk et al. (PMLR 239:65-83, NeurIPS 2023 ICBINB workshop) and Metz et al.,
+  practical tradeoffs (PMLR 199:142-164, CoLLAs 2022). Two sentences were corrected: Adam divides a running mean
+  of the gradient by the square root of the second moment (not "scales each gradient entry"), and the AdamW
+  equation is now said to be Optax's form, in which the decay is multiplied by the full learning rate, so the
+  study's lambda = 0.1 is eta * lambda in the notation of Loshchilov and Hutter. Quantum-Train, also simulated
+  only, joins the list of simulated circuits in the related work.
+- **Why:** the author asked that every reference be checked to exist and to say what the article says it says.
+- **Left as is:** the PyLO claim (tensor names) rests on its repository, now given in the entry's note; the
+  study's perceptual hash is a simplified DCT hash, not exactly Zauner's pHash, but the article does not claim
+  they are identical; optional DOIs were not added (IEEEtran does not print them).
+- **Found after the check (ELO commit 5af631c):** the ELO repository received commit 5af631c on 2026-11-15,
+  "Restore PES accumulator on buffer warm-restart", in `src/truncated_pes_custom_elo.py`. When an inner task
+  ends it is restarted either from scratch or, with probability 1 - `thred`, from a state saved in its buffer
+  (`src/lopt_truncated_step_elo.py`, `reset_fn`). At the pinned f6744c9 (D40) the estimator `TruncatedPES_ELO`,
+  the one the run used, restarts the PES perturbation accumulator from the new perturbation alone in both cases,
+  although the code that returns `reset_slot` says the estimator should restore the accumulator of that slot;
+  5af631c adds that restoration. In our meta-training (`thred=0.5`, `buffer_size=1`, the authors' README command)
+  warm restarts happened throughout: 41% of the 400,000 logged inner steps lie beyond the 2,000-step horizon,
+  which only a warm restart can reach (maximum 19,473; `quant_elo_celo2_metrics.jsonl.gz`). For those trajectories
+  the estimate ignored the perturbations under which the restored state was reached, so it was not the unbiased
+  PES estimate there. Public history: the restoration was in the first public release (2026-06-11, 2cacb03 of
+  2026-06-18), was removed on 2026-06-20 (1b530fe, "slim ... to the shared/used path"), was absent from the
+  2026-10-10 sync from the authors' development repository (b8215c1, f6744c9) and came back on 2026-11-15. The
+  ELO-Celo2 weights on Hugging Face were last updated on 2026-10-10 (soup of run cob2ceuv); which code trained
+  that run is not public. If it lacked the restoration too, both networks share the estimator; if not, the
+  Quant-ELO-Celo2 versus ELO-Celo2 comparison also contains this difference.
+- **What was done about it (author's decision, 2026-11-23):** the run is kept, since it used the same code base
+  as the ELO authors' article. A note in Limitations (Quantum-layer variant) names both commits and says that
+  whether the fix has any impact on the meta-trained network remains to be tested; a meta-training after the fix
+  is the planned test. No new run now.
+- **Evidence:** `review/artigo-otimizadores-coco-person/REFERENCIAS.md` and `referencias/result_*.json`;
+  `paper/analysis/check_numbers.py` (483 checks, all passing).
+- **Article:** Related Work, Methods (AdamW), Limitations (Quantum-layer variant), References.
+
+## D51 · An exploratory test, kept apart from the study: amplitude loading run by PennyLane (2026-12-01)
 
 - **Decision:** a separate test, Quant-Amp-ELO-Celo2, of a different quantum layer in ELO-Celo2's update
   network. The eight inputs of the second hidden layer are loaded at once as the amplitudes of four qubits
@@ -851,6 +1030,104 @@ kept so that no decision is ever renumbered.*
   `docs/superpowers/plans/2026-12-01-quant-amp-pennylane.md`, `experiments/quant_amp/` (README, tests, records).
 - **Article:** none.
 
+## D52 · A six-page version of the article, beside the full one (2026-12-01)
+
+- **Decision:** the article to submit has at most six pages in the IEEE conference format (the author's
+  instruction of 2026-12-01: "para o paper deve no maximo conter 6 paginas padrao ieee"), and Quant-ELO-Celo2
+  stays in it ("tem q envolver o quant-elocelo2"). The six-page version is a new folder, `paper_6p/`; the full
+  article (`paper/`, 15 pages, and its copy `paper_revised/`) is not touched and remains the complete record
+  of the study. Scope, title and numbers are the same: the comparison of AdamW, Celo2 and ELO-Celo2 and the test
+  of Quant-ELO-Celo2, with the order in which the comparisons were fixed stated in the abstract, the
+  introduction, the protocol and the table.
+- **What the six pages keep:** the four test results with their paired differences and intervals, in one table
+  (one row per optimizer; the difference from AdamW and the difference from the optimizer it was derived from);
+  the full description of the quantum layer with its figure, its meta-training and the check on the
+  meta-training tasks; the Celo2 update equations and the settings in which the arms differ (including the
+  learning-rate factor of the one-axis parameters, D48); the learning-rate screen and the validation curves as
+  one single-column figure; update and run times; the discussion of the quantum layer (which trainable values
+  the meta-training changed, the three directions for further study); the limitations on scope, tuning, added
+  comparisons, the single meta-training run, the ELO commits f6744c9 / 5af631c (D50) and the dependence between
+  folds.
+- **What was left out (it stays in the full article):** the tables of the data split, of the screen, per fold,
+  of all eight metrics, by training step, of cost and by person size (nine tables become one); the training-loss
+  panel; the exploratory analysis by person size; the bootstrap intervals of the fold ensembles; the validation
+  scores per optimizer; the equations of the loss, of the schedule, of AdamW and of the metrics; the details of
+  preprocessing, of the linking of similar photographs and of the model; most of the related work; 27 of the 51
+  references (24 remain).
+- **Why:** the page limit. The cuts remove detail and secondary analyses, not results: every comparison the
+  full article reports is still reported, with its label (fixed in advance, planned for the fourth optimizer, or
+  added).
+- **Alternatives considered:** (a) leave Quant-ELO-Celo2 as one paragraph, which gives the three-optimizer
+  comparison more room: rejected, it is the study's proposal and the author asked for it to stay; (b) two
+  six-page papers, one per part: not asked for.
+- **How the numbers stay checked:** `paper_6p/analysis/check_numbers.py` runs every check of the full article on
+  the short text and adds one rule: every number typed in the short text must stand inside a sentence fragment
+  that was rebuilt from the result files (`paper_6p/analysis/coverage.py`, unit-tested in
+  `tests/unit/test_short_paper_coverage.py`). Shortened sentences are listed as parts of the full article's
+  fragments, so their numbers are recomputed too. The table, the two figures and `refs.bib` are written by
+  `paper_6p/analysis/build.py` from the same result files and from `paper/refs.bib` (entries copied unchanged,
+  as checked in D50). The check also reads the build log and fails above six pages.
+- **Evidence:** on 2026-12-01: 6 pages (Tectonic 0.17), 323 checks passed and 0 failed, no line wider than its
+  column; a mutation test changed each of the 208 numbers of the text in turn and the check reported all 208.
+  About a tenth of the last column is free (76 of 668 points), for the author's affiliation, acknowledgment
+  and code address. The references take 1.1 columns, from the foot of the first column of page 6.
+- **Open:** whether the venue's limit counts the references and which venue it is. The text is built for
+  the stricter reading (they count). On 2026-12-01 the author said they may not count; if that is confirmed,
+  about 1.2 columns (0.6 page) of text can come back and the page check must stop at the references. The six
+  placeholders of the full article are still to be filled in. The exploratory test of D51 is not in either
+  version.
+- **Article:** the whole of `paper_6p/main.tex`.
+
+## D53 · No general statement without a source or a result of the study (2026-12-01)
+
+- **Decision:** a sentence of the article states something as a fact only if (a) a cited source says it, and
+  then the sentence says who reports it, or (b) a result file of the study shows it, or (c) it follows from an
+  equation of the text. Statements about the field as a whole ("almost every", "the usual choice", "the common
+  schedule", "the closest precedent") are removed or reduced to what the study itself does. Readings of a
+  single meta-training run are worded as readings of one run ("indicates", "in this run", "suggest").
+- **Why:** the author read the first sentences of the Introduction ("Almost every deep network is trained with
+  an update rule that a person designed. Adam and AdamW are the usual choice for fine-tuning pretrained vision
+  models") as too affirmative, with no proof behind them, and asked for the article to be revised for
+  statements of that kind.
+- **What changed (both versions unless noted):**
+  - Introduction: the two opening generalizations became "Adam and AdamW are update rules designed by hand,
+    and AdamW is the baseline of this study"; the two obstacles of learned optimizers are now attributed
+    ("named in this literature", citing the Celo2 paper, whose abstract names both); "addresses both obstacles"
+    became "whose authors set out to address both"; the 4.5 GPU-hours are reported as the authors' figure;
+    "from the same group" became "the two papers have one author in common" (E. Belilovsky, the only fact the
+    author lists support); "Results in optimizer research depend on the tuning protocol" became "Rankings of
+    optimizers can change with the tuning protocol"; in the full article "a learned optimizer is useful only
+    if it works on tasks far from those it was meta-trained on" was removed.
+  - Abstract: "share one update network" became "share the architecture of their update network" (the two have
+    different weights).
+  - Related Work: "the closest precedent" became "the closest precedent ... that we know of"; "a large
+    benchmark" lost its adjective (short version); in the full article two "showed that" became "reported
+    that" / "the authors report", and "the common learning-rate schedule" became the schedule "of this study
+    and of the evaluations of the Celo2 authors".
+  - Methods: the step size of Celo2 is set by the learning rate "apart from the weight decay"; photographs
+    "from one shoot" became "likely to come from one shoot" (the links are proxies).
+  - Results: "training never diverged" removed (short) or replaced by "no run ended in a non-finite loss"
+    (full); "the layer swap, together with the new meta-training, lowered the score" became "the variant, which
+    differs in the layer and in its meta-training run, scored lower"; "this overhead is diluted by the forward
+    and backward passes" became "the update is one part of each step"; "the milliseconds added per step are
+    the figures to carry to another setting" was removed, and the short version now gives the measurement
+    behind "which lengthen every step" (704 ms against 116 ms for a full AdamW step).
+  - Discussion and Conclusion: "shows which of its parts were used", "What changed the layer was",
+    "largely duplicate", "Three directions follow from the data" and "the next steps that the data point to"
+    were reworded as readings of one run.
+- **Checked and kept:** "the two papers contain no fine-tuning of a pretrained model and no dense-prediction
+  task" (their evaluation lists, `docs/research/2026-10-17-celo2-facts-and-bibliography.md` and
+  `docs/research/2026-11-14-celo-family-characteristics.md`); "ELO-Celo2 ... its authors report to improve on
+  Celo2 and on AdamW" on both networks (76.11 against 75.76 and 75.81 with the ResNet-50, 76.42 against 75.86
+  and 74.03 with the ViT-B/16, the table copied from the ELO paper); the statements of Choi et al., Rezk et
+  al., Bowles et al. and Nadeau and Bengio, which are attributed and were checked in D50.
+- **Evidence:** the arXiv abstracts of the two papers, read again on 2026-12-01 (arXiv:2602.19142,
+  arXiv:2607.06772). After the changes: short version 6 pages, 324 checks passed, 0 failed (about 40 points
+  of the last column free); full article 15 pages, 483 checks passed, 0 failed; `paper_revised/` identical to
+  `paper/`.
+- **Limit:** the full article was revised in the sentences it shares with the short version and swept by
+  keyword for the rest; it did not get a second sentence-by-sentence reading.
+- **Article:** Abstract, Introduction, Related Work, Methods, Results, Discussion, Conclusion.
 ## D54 · A fifth arm, Quant-Amp-ELO-Celo2: the amplitude-loading layer, executed by PennyLane
 
 - **Date / decided by:** 2026-12-02 · Leonardo Novak, after seeing the result of the test of D51 ("Rodar
@@ -1008,3 +1285,151 @@ kept so that no decision is ever renumbered.*
     - extension run `6c6edabe562b478593356ed8bab05dfd`;
     - the tags `lr_selected` and `selection_note` of the CV parent `d288875dbf214f649e06a7599a9e53b7`.
 - **Article:** none yet (D54).
+
+## D58 · Quant-Amp-ELO-Celo2's result, and the six-page article with both quantum layers (2026-12-05)
+
+- **Date / decided by:** 2026-12-04 and 2026-12-05 · Leonardo Novak (the restart of fold 1, "Recomeçar do passo
+  0"; the article, "adicione ao artigo os 2 casos que fizemos ... max de 6 paginas"; the page rule, "References
+  don't count"); recorded by Claude
+- **Status:** accepted
+- **The result (D55's rule, applied as written):** Quant-Amp-ELO-Celo2 − ELO-Celo2 in test micro Dice, paired by
+  fold: −0.0040, s_d = 0.0019, 95% t-interval [−0.0064, −0.0017], behind on all five folds. The interval lies
+  below zero: **no gain**. Beside it, not planned: −Quant-ELO-Celo2 +0.0003 [−0.0008, +0.0014] (three folds
+  above, two below); −AdamW +0.0023 [−0.0006, +0.0052]. Test micro Dice 0.8671 ± 0.0024 (five models). With a
+  Bonferroni adjustment for the eight comparisons now reported, only the two intervals of ELO-Celo2 exclude
+  zero.
+- **Fold 1 run again from step 0:** the author stopped the training server on 2026-12-04 at 11:41 UTC to update
+  the GPU driver (621.24 → 621.47). The worker resumed fold 1 (`ea52fa2a`) from its checkpoint at step 1,635, as
+  the study allows; the author chose to run the fold again from step 0 instead, so that one run has one driver.
+  `ea52fa2a` was cancelled (KILLED, tags `superseded_by` and `cancel_reason`), and `segstudy submit cv` queued
+  `c24f6663`, which ran from step 0 at the same commit. The data of the article skip a run tagged
+  `superseded_by` (`paper/analysis/fetch_mlflow.py`).
+- **The driver changed nothing that was measured:** the four earlier optimizers ran on driver 617.14, the fifth's
+  screen and its first fold 1 on 621.24, its other runs on 621.47. In every fold, its step-1 training loss and
+  gradient norm equal those of the other four arms bit for bit (fold 0 on 621.24, folds 1 to 4 on 621.47), and
+  the new fold 1 equals the cancelled one in loss and gradient norm at all 1,760 steps both logged and in the
+  validation of step 1,250.
+- **The six-page article (`paper_6p/`) reports both quantum layers:** a subsection for Quant-Amp-ELO-Celo2 (its
+  circuit as an equation, its meta-training and the check on the meta-training tasks), a fifth row in Table I
+  (mark c: fixed before its first run), the screen, the test result with D55's comparison and the two beside it,
+  its run time (its update was not part of the benchmark of the other four), the discussion and the limits
+  (parameters not matched, a single meta-training run, the later driver). The title becomes "... With Tests of
+  Two Quantum-Layer Variants". The full article (`paper/`) is not changed and does not report the fifth
+  optimizer; its scripts read only their four arms (`check_numbers.training_runs`), and its 483 checks pass.
+- **The page rule:** the six pages count the text, not the references (the author, 2026-12-05; D52 had kept the
+  stricter reading until this was known). `paper_6p/analysis/check_numbers.py` reads the page of the label
+  `text:end`, set after the last paragraph. Today the text ends on page 6 and the references on page 7.
+- **Checks:** every new number of the short text is rebuilt from `reports/coco_person/`,
+  `paper/analysis/data/training_runs.csv`, `experiments/quant_amp/runs/quant_amp_elo_celo2/record.json` and
+  `metatrain/runs/quant_elo_celo2/record.json` (`check_fifth_arm`); 369 checks pass. Four numbers were changed
+  one at a time and each change was reported.
+- **Alternatives rejected:** keeping the resumed fold 1 (the study's own path; the author preferred one driver per
+  run); updating the full article as well (not asked; it remains the record of the first four); cutting about
+  one column of text to fit the references in six pages (not needed under the venue's rule).
+- **Evidence:** MLflow experiment `coco-person`, CV parent `d288875dbf214f649e06a7599a9e53b7`, test run
+  `5753506e4b3c4a949a7f9bae4bcdd2d5`; `reports/coco_person/added_arms.csv`; `paper_6p/README.md`.
+- **Article:** six-page version: Title, Abstract, Introduction, Methods (new subsection, order of the
+  comparisons), Table I, Results, Discussion, Limitations, Conclusion.
+
+## D59 · Corrections to the six-page article after its deep review (2026-12-05)
+
+- **Date / decided by:** 2026-12-05 · the author asked for the deep review after D58 ("depois invoque a revisao
+  profunda"); the corrections were made by Claude and are for Leonardo Novak's review
+- **Status:** accepted, pending the author's reading
+- **Review:** `review/artigo-6p-quant-amp/REVIEW.md` (8 reviewers, 4 sceptical verifiers). No number was wrong; no
+  Critical problem. Two Major problems were confirmed, and about twenty Minor ones.
+- **Corrected (Major):**
+  - the abstract attributed the result to the layer ("Neither quantum layer gave a gain over the network it
+    modifies"); it now says that neither variant, each meta-trained once by us from a random initialization, gave
+    a gain over the published ELO-Celo2 (the limit fixed in D44 and D55);
+  - the discussion said that the network "ended close to its random initial values" and gave the additive layout
+    as the cause of the small change of the angles. Only the angles stayed close; the offsets moved the rotation
+    at h = 0 by up to 0.69 rad (`metatrain/runs/quant_elo_celo2/record.json`); and the four angles of
+    Quant-Amp-ELO-Celo2, which add to no encoded angle, also moved little (0.165 rad). The layout is now a
+    hypothesis, and the conclusion makes the next steps conditional on it.
+- **Corrected (Minor):** Quant-Amp-ELO-Celo2 no longer "took a step in the first direction" (it was designed for
+  another idea and changes several things at once); the common gap of the two variants is tied to what they
+  share, without claiming a cause, and their +0.0003 is labelled not planned, with no equivalence margin; "near
+  chance" replaced by the number and the divergence on CIFAR-10; the count of planned comparisons (one at the
+  start, one before each variant); the fold-0 run of the cross-validation is the screen run, validated (not
+  trained) on fold 0; the scope of the interval (training folds and seeds, not test sets); the later GPU driver
+  where the cost appears, and the fold-1 repeat (1,760 identical steps); "within the variation between folds"
+  replaced by the intervals; "three learned optimizers" → four, with the citation of the authors' claim; the
+  counts and s_d of the fifth arm against AdamW and Quant-ELO-Celo2; the justification of the quadratic form;
+  "72 weights" → 72 values (64 weights, 8 biases), and f_φ's three outputs; the simulator's tolerance (10⁻⁵ in the
+  tests); the commits that fixed each variant's design before its runs (0c467bc, 271f2c4); Fig. 1's caption
+  (each round has its own values); the structure of the amplitude circuit (the Hadamard gates only shift the
+  angles; the CNOT ring only selects the parities read; three outputs depend on one angle each).
+- **Cut to stay within six pages of text:** the per-fold sensitivity sentence of the primary result, the lowest
+  ELO-Celo2 fold, the early lead of Celo2 over AdamW in validation, the size of the applied update, the
+  "twice the deficit" remark; the introduction and the conclusion were shortened. All remain in the full article.
+- **Not done (suggestions left to the author):** the convergence of Quant-Amp-ELO-Celo2 in the text; the
+  Nadeau–Bengio-corrected intervals; the meta-training horizon (inner trajectories up to about 19,000 steps); the
+  schedule from 0 to 0, padding, the element-wise clip and the decay's coupling to the learning rate.
+- **Checks:** `paper_6p/analysis/check_numbers.py` 369 passed, 0 failed (new `check_revised_sentences`); the text
+  ends on page 6, the references on page 7.
+- **Article:** six-page version: Abstract, Introduction, Methods, Table I note, Fig. 1 caption, Results,
+  Discussion, Limitations, Conclusion, Data and Code Availability.
+
+## D60 · Fig. 1 shows both quantum layers; figure text at 8 pt; the data-cleaning steps in the six-page article (2026-12-05)
+
+- **Date / decided by:** 2026-12-05 · the author: Quant-Amp-ELO-Celo2 had no figure ("onde esta a imagem do
+  segundo quant-amp?"); the two circuits go side by side at a smaller size ("e se diminuirmos as 2 imagens para
+  caber? uma ao lado da outra?"); the figures must follow IEEE's rules ("veja se nao foge do padrao ieee"); the
+  article must say how the data were prepared (the ~20,000-image sample, the removal of images close to the test
+  set). Done by Claude, for the author's review.
+- **Status:** accepted, pending the author's reading
+- **Fig. 1:** (a) one round of Quant-ELO-Celo2, (b) Quant-Amp-ELO-Celo2, side by side across the two columns.
+  Neither panel is placed by hand: (a) walks `quantlo.layer.gate_sequence()` (as `tools/draw_quant_circuit.py`
+  does); (b) walks the operations and measurements of the tape PennyLane builds from `quantamp.layer.circuit`,
+  and the build stops if that tape is not the state loading, the Hadamard gates, the R_Y rotations, the CNOT ring
+  and the eight read-outs. A box shows the angle of its R_Y rotation (the caption says so) in place of the full
+  `R_Y(a_j)`, so the text fits at print size. The figure is now drawn at its print size and included at 100 %
+  of the text width (it was drawn at 7 pt and shrunk to 85 %, about 6 pt in print); it is also shorter than
+  before (1.56 in against about 2.0 in).
+- **IEEE's figure rules:** the IEEE Author Center asks for figure text of about 9 to 10 pt
+  (journals.ieeeauthorcenter.ieee.org, "File Formatting"); older Transactions guides use 8 pt. Both figures now
+  use 8 pt for every text, the size of IEEEtran's captions (Fig. 2's text was 6.8 to 7.5 pt). 9 to 10 pt would
+  not fit Fig. 2's two panels in one column or Fig. 1's two circuits in the page width without dropping content.
+  Fonts are embedded as TrueType (Type 0 in the PDF), no Type 3, as IEEE requires.
+- **Data:** Section III-A of the six-page article now gives the three linking criteria of near duplicates and
+  same-shoot photographs (perceptual hash, Hamming distance ≤ 8; ResNet18 feature cosine ≥ 0.95; Flickr
+  identifiers ≤ 2,000,000 apart with cosine ≥ 0.85), the removal of the 141 pool images linked to a test image,
+  and the stratified group k-fold of scikit-learn; it already gave the 20,000-image stratified sample and the
+  19,859 images left. The wording is the full article's, so the numbers are checked against it.
+- **Fig. 2 (b):** the author found its lines hard to read ("fig 2 nao esta muito legivel as linhas"). The five
+  mean curves lay within about 0.008 Dice of one another on an axis of 0.1, with five overlapping bands. Panel (b)
+  now shows, at each validation, each optimizer's validation micro Dice minus ELO-Celo2's in the same fold, mean
+  over the five folds (the pairing of the study's comparisons), without bands; ELO-Celo2 is the line at zero. The
+  absolute values are in the text and in Table I; the full article keeps the absolute curves.
+- **Memory in Table I:** the author asked where the memory of each optimizer is ("where is the memory usage of
+  each?") and then to add it to Table I ("or add it to table 1"). Table I now has the optimizer state and the peak
+  device memory of one update, in MiB, rounded to whole MiB, from the cost benchmark of the full article
+  (`paper/analysis/out/cost.csv`). Quant-Amp-ELO-Celo2 was not part of that benchmark and shows "--"; the
+  note says so. Its state (219.6 MB) and a whole-step peak were measured only before its runs, without the
+  study's deterministic settings (`docs/findings/2026-12-02-quant-amp-elo-celo2-cost.md`), so they are not
+  put beside the others. The cost paragraph says that the learned optimizers' state is twice AdamW's.
+- **Macro Dice column removed from Table I:** with the memory columns the table was 58 pt wider than the page.
+  The macro Dice is a secondary metric (D12); every selection, comparison and interval uses the micro Dice. Its
+  definition (Methods) and the one result sentence (0.0101 for Celo2 against AdamW) stay; the full article keeps
+  the macro values of every optimizer.
+- **Cut to stay within six pages of text:** "The paper thus reports eight comparisons where one was planned at
+  the start, and none of the intervals is adjusted for that number." The Limitations say the same; the checker's
+  copy of that sentence was removed and the Limitations sentence is still checked. Also cut: the sentence on what the two variants share as where an explanation
+  could be sought; "Quant-Amp-ELO-Celo2 does not test it either…"; the conclusion's sentence on the open
+  question of the angles (the discussion keeps it). All remain in the full article.
+- **Macro Dice, Acknowledgment, repository link** (the author: "remova o acknowledgement", "remova o
+  macro-dice", "adicione o link do github ... em data and code availability"): the six-page article no longer
+  defines or reports the macro Dice (its definition in Methods and the sentence "The gap is larger in the
+  per-image form: 0.0101 in macro Dice" were removed; the full article keeps both). The Acknowledgment section
+  and its placeholder were removed. Data and Code Availability gives https://github.com/lnovak1/data-segmentation
+  in place of the placeholder. On 2026-12-05 that repository is private; the commits the section cites
+  (0c467bc, 271f2c4) and the tag protocol-v1 are on it, but this branch's work (from 750107e on) is not pushed.
+  The repository tracks the meta-trained weights of both quantum variants (`src/segstudy/optim/data/*.msgpack`),
+  so making it public publishes them. The author confirmed that the repository opens when the research is
+  finished and that the weights of both quantum circuits will be public; the section now names "the
+  meta-trained weights of the two quantum-layer networks" among what the repository holds. The full
+  meta-training archives (checkpoints, metrics) are not in the repository; where they go is not decided.
+- **Checks:** `paper_6p/analysis/check_numbers.py` 369 passed, 0 failed; the text ends on page 6.
+- **Article:** six-page version: Methods (data), Fig. 1 and its caption, Fig. 2, Section III-D, Table I,
+  Results (cost), Discussion, Conclusion.

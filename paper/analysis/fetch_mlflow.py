@@ -13,18 +13,19 @@ Run it from the repository root with the training PC reachable::
 
 Nothing is written to MLflow. Four small tables go to ``paper/analysis/data/``:
 
-* ``training_runs.csv`` — the 29 training runs (17 of the learning-rate screens, 12 more for the
+* ``training_runs.csv`` — the 39 training runs (23 of the learning-rate screens, 16 more for the
   cross-validations): learning rate, best validation micro Dice and its step, and the run's duration.
-* ``validation_history.csv`` — validation micro Dice after each of the 10 validations of the 15 fold runs.
+* ``validation_history.csv`` — validation micro Dice after each of the 10 validations of the 20 fold runs.
 * ``train_windows.csv`` — for the same runs, the training loss, update norm and gradient norm averaged over
   the 1,250 steps before each validation.
 * ``bench.csv`` — the cost of one optimizer update measured by ``segstudy bench``.
 
-**Which benchmark.** ``segstudy bench`` ran twice: on 2026-11-08 with the two primary arms, and on 2026-11-16
-with all three, after ELO-Celo2 was added (D39). The table takes all three arms from the newest finished run
-that measured every arm, so the three figures come from one job on one day. The first run stays in MLflow.
+**Which benchmark.** ``segstudy bench`` ran three times: on 2026-11-08 with the two primary arms, on 2026-11-16
+with three, after ELO-Celo2 was added (D39), and on 2026-11-19 with all four, after Quant-ELO-Celo2 was added
+(D43). The table takes every arm from the newest finished run that measured them all, so the figures come from
+one job on one day. The earlier runs stay in MLflow.
 
-The three ensembles' per-image test tables are downloaded to the report's own cache
+The four ensembles' per-image test tables are downloaded to the report's own cache
 (``reports/coco_person/.downloads/``, not committed) if they are not there yet.
 
 **Duration of a run.** MLflow's ``start_time`` is when the job was *queued*, so it is not used. The worker
@@ -47,7 +48,10 @@ import numpy as np
 from segstudy.tracking import RunInfo, Tracker
 
 EXPERIMENT = "coco-person"
-ARMS = ("celo2", "adamw", "elo_celo2")  # the two primary arms, then the added one (D39)
+# The two primary arms, then the added ones (D39, D43, D54). The fifth is reported by the six-page article only.
+ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2", "quant_amp_elo_celo2")
+# The arms of the update benchmark; the fifth was timed apart (docs/findings/2026-12-02-quant-amp-elo-celo2-cost.md).
+BENCH_ARMS = ARMS[:4]
 MAX_STEPS = 12_500  # configs/coco_person.cfg: [train] max_steps
 WINDOW = 1_250  # configs/coco_person.cfg: [train] eval_every
 
@@ -86,6 +90,8 @@ def training_runs(tracker: Tracker, runs: list[RunInfo]) -> list[dict]:
     for run in runs:
         tags = run.tags
         if tags.get("stage") not in ("screen", "cv") or "lr" not in tags:
+            continue
+        if tags.get("superseded_by"):  # stopped and replaced on purpose by a new run (D58: the fifth arm's fold 1)
             continue
         if run.status != "FINISHED":
             raise SystemExit(f"training run {run.run_id} is {run.status}, not FINISHED")
@@ -131,7 +137,7 @@ def bench(runs: list[RunInfo]) -> list[dict]:
         for run in runs
         if run.tags.get("job.stage") == "bench"
         and run.status == "FINISHED"
-        and all(f"bench/{arm}/ms_mean" in run.metrics for arm in ARMS)
+        and all(f"bench/{arm}/ms_mean" in run.metrics for arm in BENCH_ARMS)
     ]
     if not found:
         raise SystemExit("no finished bench run measured all the arms: run `segstudy submit bench`")
@@ -146,7 +152,7 @@ def bench(runs: list[RunInfo]) -> list[dict]:
             "opt_state_mib": repr(metrics[f"bench/{arm}/opt_state_mb"]),
             "peak_mem_mib": repr(metrics[f"bench/{arm}/peak_mem_mb"]),
         }
-        for arm in ARMS
+        for arm in BENCH_ARMS
     ]
 
 

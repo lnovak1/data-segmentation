@@ -61,3 +61,53 @@ def test_draw_writes_a_pdf_and_a_png(tmp_path):
     paths = draw(tmp_path)
     assert {p.suffix for p in paths} == {".pdf", ".png"}
     assert all(p.name.startswith("quant_elo_celo2_circuit") and p.stat().st_size > 10_000 for p in paths)
+
+
+def test_the_article_layout_shows_the_same_gates_at_print_size(tmp_path):
+    """The article's figure is the circuit and its legend alone, 7.16 in wide, with no text below 7 pt."""
+    figure = build_figure("article")
+    try:
+        assert figure.get_size_inches()[0] == pytest.approx(7.16)
+        texts = figure.axes[0].texts
+        labels = collections.Counter(t.get_text() for t in texts)
+        assert all(labels[g.label] == 1 for g in round_layout() if g.kind != "cnot")  # every rotation, once
+        assert labels["× 3"] == 1 and min(t.get_fontsize() for t in texts) >= 7.0
+        assert not any("Where the circuit sits" in t.get_text() for t in texts)  # the strip is left to the text
+    finally:
+        plt.close(figure)
+    (path,) = draw(tmp_path, "article")
+    assert path.name == "fig_circuit.pdf" and path.stat().st_size > 10_000
+
+
+READOUT = [rf"$\langle Z_{q}\rangle$" for q in range(4)] + [rf"$\langle Z_{a}Z_{b}\rangle$" for a, b in RING]
+
+
+@pytest.mark.parametrize("layout", ["document", "article", "slide"])
+def test_each_of_the_eight_read_out_values_is_labelled_once_beside_the_wires(layout):
+    """⟨Z_q⟩ and the pair ⟨Z_q Z_q+1⟩ that starts on qubit q are written on the line of wire q."""
+    figure = build_figure(layout)
+    try:
+        texts = {t.get_text(): t for t in figure.axes[0].texts}
+        assert all(label in texts for label in READOUT)
+        assert sum(t.get_text() in READOUT for t in figure.axes[0].texts) == 8
+        for q, (a, _) in enumerate(RING):
+            single, pair = texts[READOUT[q]], texts[READOUT[4 + q]]
+            assert single.get_position()[1] == pair.get_position()[1]  # same wire
+            assert a == q
+    finally:
+        plt.close(figure)
+
+
+def test_the_slide_layout_is_the_circuit_alone_in_portuguese(tmp_path):
+    """The slide's figure: every gate once, no legend (the slide explains it), captions in Portuguese."""
+    figure = build_figure("slide")
+    try:
+        texts = [t.get_text() for t in figure.axes[0].texts]
+        labels = collections.Counter(texts)
+        assert all(labels[g.label] == 1 for g in round_layout() if g.kind != "cnot")
+        assert labels["× 3"] == 1 and min(t.get_fontsize() for t in figure.axes[0].texts) >= 11.0
+        assert any("bloco A" in t for t in texts) and not any("block" in t or "rotation" in t for t in texts)
+    finally:
+        plt.close(figure)
+    (path,) = draw(tmp_path, "slide")
+    assert path.name == "quant_elo_celo2_circuit_slide.png" and path.stat().st_size > 10_000

@@ -1,7 +1,7 @@
 """The article's supplementary tables, computed from files only (no MLflow, no GPU).
 
 Inputs: the tables of ``fetch_mlflow.py`` (``paper/analysis/data/``), the report (``reports/coco_person/``),
-its cache of the three ensembles' per-image test counts, and the manifest. Outputs, in ``paper/analysis/out/``:
+its cache of the four ensembles' per-image test counts, and the manifest. Outputs, in ``paper/analysis/out/``:
 
 * ``convergence.csv`` — validation micro Dice after each validation: mean and sd over the five folds of each
   arm, and the difference paired by fold (article Table V).
@@ -13,11 +13,13 @@ its cache of the three ensembles' per-image test counts, and the manifest. Outpu
 * ``strata.csv`` and ``image_counts.csv`` — the fold ensembles on person-free images and on images with
   a small or a large person.
 
-**Three arms, three pairs.** Celo2 and AdamW are the primary arms; ELO-Celo2 was added after their result was
-known (decision D39). Every table has one column per arm. A difference is always *first − second* of a pair of
-:data:`PAIRS`. The columns of the primary pair, Celo2 − AdamW, keep the plain names they had before the third
-arm (``diff_mean``, ``folds_celo2_ahead``, ``diff``, ``lo``, ``hi``, ``ratio``); the columns of the two added
-pairs carry the pair in their name (``elo_celo2_minus_adamw_mean``, ``folds_elo_celo2_ahead_of_adamw``).
+**Four arms, five pairs.** Celo2 and AdamW are the primary arms; ELO-Celo2 was added after their result was
+known (decision D39) and Quant-ELO-Celo2 after that (D43). Every table has one column per arm. A difference is
+always *first − second* of a pair. The columns of the primary pair, Celo2 − AdamW, keep the plain names they
+had before the third arm (``diff_mean``, ``folds_celo2_ahead``, ``diff``, ``lo``, ``hi``, ``ratio``); the
+columns of the added pairs (:data:`ADDED_PAIRS`) carry the pair in their name (``elo_celo2_minus_adamw_mean``,
+``folds_elo_celo2_ahead_of_adamw``). Nothing that existed before the fourth arm was renamed or reordered: its
+columns and rows are appended. Quant-ELO-Celo2 − ELO-Celo2 is the comparison planned for the fourth arm (D44).
 
 **Protocol or post hoc.** ``cost.csv`` and the scores of ``cv_validation.csv`` are quantities the protocol
 lists as secondary ("optimizer update time and memory; wall-clock time", "the cross-validated validation
@@ -49,9 +51,15 @@ import numpy as np
 from segstudy.model import init_variables
 from segstudy.stats import BOOTSTRAP_SEED, micro_dice, paired_bootstrap, paired_fold_difference
 
-ARMS = ("celo2", "adamw", "elo_celo2")
+ARMS = ("celo2", "adamw", "elo_celo2", "quant_elo_celo2")
 PRIMARY = ("celo2", "adamw")  # the comparison fixed before training (D12)
-ADDED_PAIRS = (("elo_celo2", "adamw"), ("elo_celo2", "celo2"))  # first − second, for the added arm (D39)
+ADDED = ("elo_celo2", "quant_elo_celo2")  # the arms added after the primary result (D39, D43), in that order
+ADDED_PAIRS = (  # first − second, for the added arms; the third is the fourth arm's planned comparison (D44)
+    ("elo_celo2", "adamw"),
+    ("elo_celo2", "celo2"),
+    ("quant_elo_celo2", "elo_celo2"),
+    ("quant_elo_celo2", "adamw"),
+)
 FOLDS = range(5)
 TARGETS = (0.80, 0.83, 0.84, 0.85, 0.86)  # validation micro Dice levels for steps_to_target.csv
 
@@ -115,17 +123,20 @@ def convergence() -> None:
                 "diff_mean": f"{diff['mean']:.6f}",
                 "diff_sd": f"{diff['sd']:.6f}",
                 "folds_celo2_ahead": int(np.sum(celo2 > adamw)),
-                "elo_celo2_mean": f"{mean_sd(val['elo_celo2'][step])[0]:.6f}",
-                "elo_celo2_sd": f"{mean_sd(val['elo_celo2'][step])[1]:.6f}",
             }
         )
-        for first, second in ADDED_PAIRS:
-            pair = paired_fold_difference(val[first][step], val[second][step])
+        for arm in ADDED:  # each added arm's own columns, then its pairs: appended, in the order the arms joined
             rows[-1] |= {
-                f"{first}_minus_{second}_mean": f"{pair['mean']:.6f}",
-                f"{first}_minus_{second}_sd": f"{pair['sd']:.6f}",
-                f"folds_{first}_ahead_of_{second}": int(np.sum(val[first][step] > val[second][step])),
+                f"{arm}_mean": f"{mean_sd(val[arm][step])[0]:.6f}",
+                f"{arm}_sd": f"{mean_sd(val[arm][step])[1]:.6f}",
             }
+            for first, second in (pair for pair in ADDED_PAIRS if pair[0] == arm):
+                pair = paired_fold_difference(val[first][step], val[second][step])
+                rows[-1] |= {
+                    f"{first}_minus_{second}_mean": f"{pair['mean']:.6f}",
+                    f"{first}_minus_{second}_sd": f"{pair['sd']:.6f}",
+                    f"folds_{first}_ahead_of_{second}": int(np.sum(val[first][step] > val[second][step])),
+                }
     write_csv("convergence.csv", rows)
 
     targets = []
@@ -136,13 +147,15 @@ def convergence() -> None:
     write_csv("steps_to_target.csv", targets)
 
 
-def third_arm(elo: np.ndarray, others: dict[str, np.ndarray]) -> dict:
-    """ELO-Celo2's columns of ``training_dynamics.csv``: its mean and sd over folds, and on how many folds its
-    value is the lower one against each primary arm."""
-    return {
-        "elo_celo2_mean": f"{mean_sd(elo)[0]:.6f}",
-        "elo_celo2_sd": f"{mean_sd(elo)[1]:.6f}",
-    } | {f"folds_elo_celo2_lower_than_{arm}": int(np.sum(elo < values)) for arm, values in others.items()}
+def added_arms(values: dict[str, np.ndarray]) -> dict:
+    """The added arms' columns of ``training_dynamics.csv``: for each, its mean and sd over folds, and on how
+    many folds its value is the lower one against each arm that joined before it."""
+    out: dict[str, str | int] = {}
+    for arm in ADDED:
+        out |= {f"{arm}_mean": f"{mean_sd(values[arm])[0]:.6f}", f"{arm}_sd": f"{mean_sd(values[arm])[1]:.6f}"}
+        for earlier in ARMS[: ARMS.index(arm)]:
+            out[f"folds_{arm}_lower_than_{earlier}"] = int(np.sum(values[arm] < values[earlier]))
+    return out
 
 
 def training_dynamics() -> None:
@@ -168,12 +181,12 @@ def training_dynamics() -> None:
                     "adamw_sd": f"{mean_sd(adamw)[1]:.6f}",
                     "folds_celo2_lower": int(np.sum(celo2 < adamw)),
                 }
-                | third_arm(values["elo_celo2"][last_step], {"celo2": celo2, "adamw": adamw})
+                | added_arms({arm: values[arm][last_step] for arm in ARMS})
             )
         # All 12,500 steps: the windows have equal length, so the mean of the window means is the run's mean.
         celo2 = np.mean([values["celo2"][s] for s in values["celo2"]], axis=0)
         adamw = np.mean([values["adamw"][s] for s in values["adamw"]], axis=0)
-        elo = np.mean([values["elo_celo2"][s] for s in values["elo_celo2"]], axis=0)
+        whole_run = {arm: np.mean([values[arm][s] for s in values[arm]], axis=0) for arm in ARMS}
         rows.append(
             {
                 "quantity": column,
@@ -185,7 +198,7 @@ def training_dynamics() -> None:
                 "adamw_sd": f"{mean_sd(adamw)[1]:.6f}",
                 "folds_celo2_lower": int(np.sum(celo2 < adamw)),
             }
-            | third_arm(elo, {"celo2": celo2, "adamw": adamw})
+            | added_arms(whole_run)
         )
     write_csv("training_dynamics.csv", rows)
 
@@ -196,25 +209,36 @@ def training_dynamics() -> None:
 def cost() -> None:
     """Run durations, the isolated optimizer update, and the size of the model the optimizers act on.
 
-    ``ratio`` is Celo2 / AdamW and ``ratio_elo_celo2`` is ELO-Celo2 / AdamW.
+    ``ratio`` is Celo2 / AdamW, ``ratio_elo_celo2`` is ELO-Celo2 / AdamW and ``ratio_quant_elo_celo2`` is
+    Quant-ELO-Celo2 / AdamW.
     """
     runs = read_csv(DATA / "training_runs.csv")
     bench = {r["arm"]: r for r in read_csv(DATA / "bench.csv")}
     if len({r["run_id"] for r in bench.values()}) != 1 or set(bench) != set(ARMS):
-        raise SystemExit("bench.csv must hold the three arms measured in one benchmark run")
+        raise SystemExit("bench.csv must hold the four arms measured in one benchmark run")
     params = init_variables(jax.random.PRNGKey(0))["params"]
     leaves = jax.tree.leaves(params)
     n_params = sum(leaf.size for leaf in leaves)
     n_matrix = sum(leaf.size for leaf in leaves if leaf.ndim >= 2)  # what the learned rule updates (D13, D40)
     params_mib = n_params * 4 / 2**20  # float32
 
-    def line(quantity: str, values: dict[str, str] | str, ratio: str = "", ratio_elo: str = "") -> dict:
-        per_arm = values if isinstance(values, dict) else {"celo2": values, "adamw": "", "elo_celo2": ""}
+    def line(quantity: str, values: dict[str, str] | str, ratios: dict[str, str] | None = None) -> dict:
+        """One row. ``values`` is one value per arm, or a single value of the whole study (written in the first
+        column). ``ratios`` is each learned optimizer's value divided by AdamW's, where that means something."""
+        per_arm = values if isinstance(values, dict) else dict.fromkeys(ARMS, "") | {"celo2": values}
+        ratios = ratios or {}
         return (
             {"quantity": quantity}
-            | {arm: per_arm[arm] for arm in ARMS}
-            | {"ratio": ratio, "ratio_elo_celo2": ratio_elo}
+            | {arm: per_arm[arm] for arm in ARMS[:3]}
+            | {"ratio": ratios.get("celo2", ""), "ratio_elo_celo2": ratios.get("elo_celo2", "")}
+            | {
+                "quant_elo_celo2": per_arm["quant_elo_celo2"],
+                "ratio_quant_elo_celo2": ratios.get("quant_elo_celo2", ""),
+            }
         )
+
+    def to_adamw(value: dict[str, float], digits: int) -> dict[str, str]:
+        return {arm: f"{value[arm] / value['adamw']:.{digits}f}" for arm in ARMS if arm != "adamw"}
 
     same = lambda value: dict.fromkeys(ARMS, str(value))  # noqa: E731  (a property of the model, equal for every arm)
     tensors = f"{sum(leaf.ndim >= 2 for leaf in leaves)} / {sum(leaf.ndim < 2 for leaf in leaves)}"
@@ -232,14 +256,7 @@ def cost() -> None:
     ):
         value = {arm: float(bench[arm][column]) for arm in ARMS}
         with_ratio = column != "update_ms_sd"  # a ratio of two sds says nothing
-        rows.append(
-            line(
-                label,
-                {arm: f"{value[arm]:.3f}" for arm in ARMS},
-                f"{value['celo2'] / value['adamw']:.3f}" if with_ratio else "",
-                f"{value['elo_celo2'] / value['adamw']:.3f}" if with_ratio else "",
-            )
-        )
+        rows.append(line(label, {arm: f"{value[arm]:.3f}" for arm in ARMS}, to_adamw(value, 3) if with_ratio else None))
     rows.append(
         line(
             "optimizer state / parameters",
@@ -258,23 +275,21 @@ def cost() -> None:
         ("all runs (GPU-hours)", {arm: f"{minutes[arm].sum() / 60:.2f}" for arm in ARMS}),
     ):
         is_mean = label == "run duration mean (min)"
-        rows.append(
-            line(
-                label,
-                value,
-                f"{stats['celo2'][0] / stats['adamw'][0]:.4f}" if is_mean else "",
-                f"{stats['elo_celo2'][0] / stats['adamw'][0]:.4f}" if is_mean else "",
-            )
-        )
+        rows.append(line(label, value, to_adamw({arm: stats[arm][0] for arm in ARMS}, 4) if is_mean else None))
     extra = {arm: (stats[arm][0] - stats["adamw"][0]) * 60_000 / 12_500 for arm in ARMS}  # ms per optimizer step
     rows.append(
         line(
             "extra time per step in a run (ms)",
-            {"celo2": f"{extra['celo2']:.1f}", "adamw": "", "elo_celo2": f"{extra['elo_celo2']:.1f}"},
+            {arm: "" if arm == "adamw" else f"{extra[arm]:.1f}" for arm in ARMS},
         )
     )
-    rows.append(line("both arms (GPU-hours)", f"{(minutes['celo2'].sum() + minutes['adamw'].sum()) / 60:.2f}"))
-    rows.append(line("all three arms (GPU-hours)", f"{sum(m.sum() for m in minutes.values()) / 60:.2f}"))
+
+    def gpu_hours(arms: tuple[str, ...]) -> str:
+        return f"{sum(minutes[arm].sum() for arm in arms) / 60:.2f}"
+
+    rows.append(line("both arms (GPU-hours)", gpu_hours(ARMS[:2])))
+    rows.append(line("all three arms (GPU-hours)", gpu_hours(ARMS[:3])))
+    rows.append(line("all four arms (GPU-hours)", gpu_hours(ARMS)))
     write_csv("cost.csv", rows)
 
 
@@ -347,7 +362,7 @@ def bootstrap_mean(a: np.ndarray, b: np.ndarray, n_resamples: int = 10_000, seed
 
 
 def strata() -> None:
-    """The three ensembles on person-free images and on images with a small or a large person.
+    """The four ensembles on person-free images and on images with a small or a large person.
 
     An image is *person-free* when it has no person pixel (tp + fn = 0); otherwise *small* or *large* by its
     person fraction (tp + fn) / (all valid pixels) against the manifest's median, the threshold that
@@ -396,13 +411,14 @@ def strata() -> None:
             "diff": f"{value['celo2'] - value['adamw']:.6f}",
             "lo": "" if intervals is None else f"{intervals[PRIMARY]['lo']:.6f}",
             "hi": "" if intervals is None else f"{intervals[PRIMARY]['hi']:.6f}",
-            "elo_celo2": f"{value['elo_celo2']:.6f}",
         }
-        for first, second in ADDED_PAIRS:
-            name = f"{first}_minus_{second}"
-            row[name] = f"{value[first] - value[second]:.6f}"
-            row[f"{name}_lo"] = "" if intervals is None else f"{intervals[first, second]['lo']:.6f}"
-            row[f"{name}_hi"] = "" if intervals is None else f"{intervals[first, second]['hi']:.6f}"
+        for arm in ADDED:  # each added arm's value, then its pairs: appended, in the order the arms joined
+            row[arm] = f"{value[arm]:.6f}"
+            for first, second in (pair for pair in ADDED_PAIRS if pair[0] == arm):
+                name = f"{first}_minus_{second}"
+                row[name] = f"{value[first] - value[second]:.6f}"
+                row[f"{name}_lo"] = "" if intervals is None else f"{intervals[first, second]['lo']:.6f}"
+                row[f"{name}_hi"] = "" if intervals is None else f"{intervals[first, second]['hi']:.6f}"
         rows.append(row)
 
     def for_pairs(function, values: dict[str, np.ndarray]) -> dict:
@@ -453,6 +469,11 @@ def strata() -> None:
                     {
                         "group": group,
                         "count": "missed by all three (tp = 0)",
+                        "images": int(np.sum(np.all([sel[arm][:, 0] == 0 for arm in ARMS[:3]], axis=0))),
+                    },
+                    {
+                        "group": group,
+                        "count": "missed by all four (tp = 0)",
                         "images": int(np.sum(np.all([sel[arm][:, 0] == 0 for arm in ARMS], axis=0))),
                     },
                 ]

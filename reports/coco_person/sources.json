@@ -59,6 +59,26 @@
   "reevaluation": "false",
   "test_run": "ed3dd02a989247a4a431f2ed1eb46bc5"
  },
+ "quant_amp_elo_celo2": {
+  "children": {
+   "ensemble": "92e5faab82ad43ef8921e262fd3f1a4e",
+   "fold0": "33576669800b416dbc6f89e886fcacab",
+   "fold1": "f66bf00d1abc45f5ae7cda46a025376e",
+   "fold2": "c5e30e4080ba4f3095970c4d0571387d",
+   "fold3": "66316719a3a646cabd245f24fd164d17",
+   "fold4": "77f0bdd42cef479783ca00f1d40dc112"
+  },
+  "cv_parent": "d288875dbf214f649e06a7599a9e53b7",
+  "fold_runs": {
+   "0": "ed1e29154c3d46e5a68901833488720a",
+   "1": "c24f66631d31475dbd73f6d2130e2053",
+   "2": "6e63fb555065403192c27e49878d81b5",
+   "3": "a6e39900266641138ce88412c5a646c6",
+   "4": "51e5734cc41444299a4901f0722840d9"
+  },
+  "reevaluation": "false",
+  "test_run": "5753506e4b3c4a949a7f9bae4bcdd2d5"
+ },
  "quant_elo_celo2": {
   "children": {
    "ensemble": "4ee0e05bc6b84b9e9b17ea30a0e74445",

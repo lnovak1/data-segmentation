@@ -1,0 +1,10 @@
+# LaTeX build products. The source (main.tex, refs.bib, tables/, figures/) and the analysis are committed.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc
+*.xdv
