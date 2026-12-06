@@ -5,6 +5,7 @@ description = "Learned optimizers (Celo2, ELO-Celo2 and two quantum-layer varian
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "Leonardo Novak" }]
+license = "CC-BY-4.0"            # LICENSE; third-party parts keep theirs (THIRD_PARTY_NOTICES.md)
 dependencies = [
     # The JAX stack, pinned exactly (spec §11; the versions celo2-optax was verified with on the RTX 5070).
     "jax==0.12.0.1",

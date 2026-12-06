@@ -1,3 +1,5 @@
+# The forward pass is that of celo2_optax (github.com/amoudgl/celo2), MIT License, Copyright (c) 2026 Abhinav
+# Moudgil; the licence text and the other third-party parts are in THIRD_PARTY_NOTICES.md.
 """Celo2's update network with its second hidden layer replaced by the 4-qubit circuit.
 
 Celo2 and ELO-Celo2 compute the update of every parameter entry with one small network (347 trainable values):

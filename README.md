@@ -110,6 +110,11 @@ export SEGSTUDY_TRACKING_URI=http://<training-pc>.<tailnet>.ts.net:5000
 
 ## Data and licences
 
+The repository is licensed under **CC BY 4.0** ([`LICENSE`](LICENSE)): it may be used, shared and adapted for
+any purpose, commercial included, with credit to the author (Leonardo Novak) and a link to this repository. The
+parts taken from Celo2, ELO and segmentation_models.pytorch keep their own licences
+([`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)).
+
 COCO 2017 annotations are CC BY 4.0; images remain under their Flickr terms. The repository commits only image
 ids and hashes; the images stay on the training PC. Cite Lin et al., *Microsoft COCO: Common Objects in
 Context*, ECCV 2014, the Celo2 paper (arXiv 2602.19142) and the ELO paper (arXiv 2607.06772).
