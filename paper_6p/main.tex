@@ -41,8 +41,9 @@ With Tests of Two Quantum-Layer Variants}
 % Authors in citation order, left to right, as the IEEE conference template asks; affiliations kept succinct (the
 % template: do not differentiate among departments of the same organization).
 \author{\IEEEauthorblockN{Leonardo Novak}
-\IEEEauthorblockA{\textit{\placeholder{University}}\\
-\placeholder{City, Country}\\
+\IEEEauthorblockA{\textit{Pontif\'{\i}cia Universidade Cat\'olica}\\
+\textit{do Rio de Janeiro (PUC-Rio)}\\
+Rio de Janeiro, Brazil\\
 \placeholder{e-mail address or ORCID}}
 \and
 \IEEEauthorblockN{Karla Tereza Figueiredo Leite}
@@ -429,9 +430,8 @@ difference by itself; and the four
 angles of Quant-Amp-ELO-Celo2, which add to no encoded angle, also moved little, by at most 0.165~rad. The
 layout is therefore a hypothesis, not a demonstrated cause. These observations suggest three directions: a classical network meta-trained in the same way, to separate the layer from the run;
 trainable rotations that do not merely add to the encoded angles, in an otherwise unchanged circuit; and a comparison
-on the meta-training tasks over horizons as long as those of the segmentation runs. The result says that these two
-circuits, meta-trained in this way, did not help here; it does not say that no circuit could, and it says
-nothing about quantum hardware.
+on the meta-training tasks over horizons as long as those of the segmentation runs. These two circuits, meta-trained in this way, did not help here; the result does not say that no circuit
+could, and it says nothing about quantum hardware.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -452,8 +452,7 @@ zero.
 \emph{Quantum-layer variants.} Each variant was meta-trained once; the variation between meta-training runs
 was not measured, and ELO-Celo2 was not meta-trained again on our machine, so the comparisons with it also
 contain the difference between our runs and that of the ELO authors. The layer of Quant-Amp-ELO-Celo2 has 4
-trainable values where the others have 72, so its comparisons are not matched in parameters. Two circuits were
-tried, both on four qubits, the second with the result of the first known. The circuits are simulated; their
+trainable values where the others have 72, so its comparisons are not matched in parameters.  The circuits are simulated; their
 cost here is the cost of the simulation. The runs of Quant-Amp-ELO-Celo2 used a later GPU driver than the
 others. In every fold its first training step, which does not depend on the optimizer, gave the same loss and
 gradient norm as theirs, bit for bit; the effect of the driver on run time was not measured. The meta-training used the ELO code at commit \texttt{f6744c9}; a later

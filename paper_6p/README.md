@@ -95,7 +95,7 @@ changing each of the 208 numbers of the text in turn was reported 208 times; the
 
 ## Left for the author
 
-- The five `\placeholder{...}` fields of the author block: the first author's university and city, and the e-mail or ORCID of the three authors (D62).
+- The three `\placeholder{...}` fields of the author block: the e-mail or ORCID of each author (D62).
   About 40 of the 668 points of the last column are free for them (measured on 2026-12-01, after D53).
 - The venue's other rules: blind review, the template version. The six pages count the text only (the author,
   2026-12-05): `check_pages` reads the page of the label `text:end`, set after the last paragraph, from

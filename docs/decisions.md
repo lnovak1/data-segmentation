@@ -1487,7 +1487,8 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
 - **Co-authors:** the author block follows the IEEE conference template (`\IEEEauthorblockN` / `\IEEEauthorblockA`,
   separated by `\and`, in citation order). The affiliation of both co-authors, Universidade do Estado do Rio de
   Janeiro, is the one their public Lattes summaries give (read on 2026-12-06); the departments are left out, as
-  the template asks for succinct affiliations. The first author's affiliation and the three e-mails or ORCIDs
+  the template asks for succinct affiliations. The first author's affiliation is PUC-Rio (the author,
+  2026-12-06), written in full as Pontifícia Universidade Católica do Rio de Janeiro. The three e-mails or ORCIDs
   are placeholders for the authors. `pdfauthor` lists the three names, and the check compares it with the block.
 - **IEEE conference template** (rules read from the official template's source, saved in
   `review/artigo-6p-final/IEEE_TEMPLATE_RULES.md`): the abstract has no math and no symbol (the intervals are in
@@ -1525,7 +1526,8 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   author in common; the closing sentences of the introduction and of the quantum related work; the joint-effect
   sentence of III-B (the discussion says it); the fold-1 repeat of 1,760 steps (D58 keeps it); the description
   of the later ELO commit was shortened; the ensemble sentence of Quant-ELO-Celo2 alone (replaced by the
-  bootstrap paragraph); Fig. 2 is 1.8 in high.
+  bootstrap paragraph); Fig. 2 is 1.8 in high; with the first author's affiliation on two lines, the sentence
+  "Two circuits were tried..." of the limitations (the protocol says it) and a few words of the discussion's last sentence.
 - **Not done (left to the authors):** the placeholders; the state size of Quant-Amp-ELO-Celo2 in Table I (it
   was measured only before its runs); a limitation on the missing Muon arm; the threshold, resolution and
   padding in the definition of the micro Dice; the element-wise gradient clip of the ELO arms; two more related
