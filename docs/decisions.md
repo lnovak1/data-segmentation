@@ -1465,5 +1465,71 @@ D24 and D25 were reserved for the learning rates the screen selects for Celo2 an
   six-page article's Data and Code Availability link them. The uploads through Hugging Face's Xet storage ran at
   20 to 35 kB/s from this network (the connection itself uploads at 12 to 14 MB/s);
   `HF_HUB_DISABLE_XET=1` was suggested as the way around it.
-- **Open:** making both repositories public with the GitHub repository; the licence of the code repository.
+- **Licence of the code repository (the author, 2026-12-06: "use cc by too"):** CC BY 4.0, as the models
+  (`LICENSE`, `license = "CC-BY-4.0"` in `pyproject.toml`, a paragraph in the README). Creative Commons itself
+  advises against its licences for software (they say nothing about source code or patents); the author chose it
+  for one licence across code, weights and results that asks for credit. The parts taken from other projects
+  keep their licences and are listed with their texts in `THIRD_PARTY_NOTICES.md`: the forward pass of
+  `celo2_optax` in `src/quantlo/transformation.py` and `src/quantamp/transformation.py` (MIT, Abhinav Moudgil;
+  each file now opens with a comment saying so, its code unchanged) and `teaching/celo2_standalone.py` (MIT, its
+  own header); the ELO code (Apache-2.0), subclassed but not copied; the U-Net of segmentation_models.pytorch
+  (MIT), reimplemented in Flax.
+- **Open:** making both Hugging Face repositories public with the GitHub repository.
 - **Article:** Data and Code Availability (the link is added when the Hugging Face repository exists).
+
+## D62 · The six-page article in the IEEE conference template, with its co-authors, and its last deep review (2026-12-06)
+
+- **Date / decided by:** 2026-12-06 · the author ("invoque a skill uma ultima vez de revisao profunda no artigo
+  apos a adicao do novo conjunto quantico"; "para o paper siga o padrao dos templates da IEEE"; the co-authors,
+  Karla Tereza Figueiredo Leite second and Leonardo Alfredo Forero Mendoza third). The corrections were made by
+  Claude and are for the authors' review.
+- **Status:** accepted, pending the authors' reading
+- **Co-authors:** the author block follows the IEEE conference template (`\IEEEauthorblockN` / `\IEEEauthorblockA`,
+  separated by `\and`, in citation order). The affiliation of both co-authors, Universidade do Estado do Rio de
+  Janeiro, is the one their public Lattes summaries give (read on 2026-12-06); the departments are left out, as
+  the template asks for succinct affiliations. The first author's affiliation and the three e-mails or ORCIDs
+  are placeholders for the authors. `pdfauthor` lists the three names, and the check compares it with the block.
+- **IEEE conference template** (rules read from the official template's source, saved in
+  `review/artigo-6p-final/IEEE_TEMPLATE_RULES.md`): the abstract has no math and no symbol (the intervals are in
+  the text and in Table I; "95 percent"), and 250 words; the keywords are in alphabetical order; "Fig. 1(a)";
+  "nonfinite"; ReLU, CNOT and ViT-B/16 are spelled out at first use; the last panel of Fig. 2 has its axis
+  labelled in words. Already in place: the class with no change to margins or fonts, floats at the top with
+  captions below figures and titles above tables, equations cited as "(5)", 8 pt Times figure text, embedded
+  fonts with no Type 3, numbered references in order of citation.
+- **Review:** `review/artigo-6p-final/REVIEW.md` (re-review: 8 reviewers, 3 sceptical verifiers). Of the 25
+  problems of the review of 2026-12-05, 24 were resolved and 1 in part. No number was wrong. No Critical problem;
+  one Major one that only the authors can fix (the placeholders of the author block). Corrected in the text:
+  - the isolated update times do not add to a step of a run (63 against 88 ms for Celo2): the caveat of the full
+    article is back, and Table I calls its memory figure the peak of the benchmark process;
+  - Data and Code Availability said that the tag `protocol-v1` pins the ELO weights and code. It pins the split,
+    the encoder and the Celo2 weights and code; the ELO-Celo2 weights were pinned when that optimizer was added,
+    in commit 5508180 (2026-11-14), which the section now says;
+  - the planned secondary analysis (D12, D44, D55), the paired bootstrap of the fold ensembles, was not in the
+    six pages. It is back, in one paragraph: for Celo2 − AdamW its interval reaches zero, and for both variants
+    against AdamW it lies above zero while the fold interval includes zero; the fold interval decides;
+  - the discussion no longer says that the angles "stayed close to their random initial values" as if that were
+    special to them: an offset moves its rotation by up to π times its own change and a round has twice as many
+    scales and offsets as angles, which may account for the difference without the layout;
+  - the Hadamard gates of Quant-Amp-ELO-Celo2 are equivalent to replacing each angle θ by −θ − π/2 (checked
+    against the QNode to 1e-15), so they do not change what the layer can represent; the text says so;
+  - that two very different circuits ended within 0.0003 of each other is compatible with a shared cause, which
+    the text now says; "the longer horizon" was removed as an explanation (in meta-training, warm restarts
+    carried inner runs past the 12,500 steps of the segmentation runs, D50);
+  - the convergence sentence (Quant-ELO-Celo2 was not close to ELO-Celo2 at the first validation; the fifth
+    optimizer is now described); the statement that the ELO authors claim generalization "far beyond" their
+    tasks; "the same ordering"; "at a similar cost"; the reason for linking by Flickr identifiers; the parity of
+    the Flax model with its reference (1e-4); the search behind "the only convolutional network"; the source of
+    the checkpoint averaging; the residual near-duplicates and the unchecked ImageNet overlap (D38) in the
+    limitations.
+- **Cut to stay within six pages of text:** the conclusion no longer repeats every interval; the sentence on one
+  author in common; the closing sentences of the introduction and of the quantum related work; the joint-effect
+  sentence of III-B (the discussion says it); the fold-1 repeat of 1,760 steps (D58 keeps it); the description
+  of the later ELO commit was shortened; the ensemble sentence of Quant-ELO-Celo2 alone (replaced by the
+  bootstrap paragraph); Fig. 2 is 1.8 in high.
+- **Not done (left to the authors):** the placeholders; the state size of Quant-Amp-ELO-Celo2 in Table I (it
+  was measured only before its runs); a limitation on the missing Muon arm; the threshold, resolution and
+  padding in the definition of the micro Dice; the element-wise gradient clip of the ELO arms; two more related
+  works on quantum learned optimizers; the capitalization of two reference titles, kept as their sources give
+  them (D50); balancing the columns of the last page.
+- **Checks:** `paper_6p/analysis/check_numbers.py` passes; the text ends on page 6.
+- **Article:** six-page version: every section.

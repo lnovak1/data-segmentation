@@ -82,9 +82,9 @@ So when you edit a sentence: keep the numbers inside the wording the check knows
 `SHORTENED` (if it is a part of a sentence of the full article) or to `check_short_only` (if it is new, rebuilt
 there from the result files). The rule of item 3 is tested in `tests/unit/test_short_paper_coverage.py`.
 
-State on 2026-12-05, after the fifth optimizer was added (D58), the corrections of its deep review (D59,
-`review/artigo-6p-quant-amp/REVIEW.md`) and the two-panel Fig. 1 (D60): the text ends on page 6 and the references end on page 7; 369 checks
-passed, 0 failed. The fifth optimizer's numbers are checked by `check_fifth_arm` (in
+State on 2026-12-06, after the fifth optimizer was added (D58), two deep reviews (D59 and D62; the last report is
+`review/artigo-6p-final/REVIEW.md`), the two-panel Fig. 1 (D60), the co-authors and the IEEE conference template
+(D62): the text ends on page 6 and the references end on page 7; 372 checks passed, 0 failed. The fifth optimizer's numbers are checked by `check_fifth_arm` (in
 `check_short_only`), rebuilt from `reports/coco_person/`, `paper/analysis/data/training_runs.csv` and
 `experiments/quant_amp/runs/quant_amp_elo_celo2/record.json`; four of them were changed one at a time and each
 change was reported.
@@ -95,7 +95,7 @@ changing each of the 208 numbers of the text in turn was reported 208 times; the
 
 ## Left for the author
 
-- The four `\placeholder{...}` fields of the author block (department, university, city, e-mail); the code address and the acknowledgment were settled in D60.
+- The five `\placeholder{...}` fields of the author block: the first author's university and city, and the e-mail or ORCID of the three authors (D62).
   About 40 of the 668 points of the last column are free for them (measured on 2026-12-01, after D53).
 - The venue's other rules: blind review, the template version. The six pages count the text only (the author,
   2026-12-05): `check_pages` reads the page of the label `text:end`, set after the last paragraph, from

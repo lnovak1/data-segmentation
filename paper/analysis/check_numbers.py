@@ -2280,7 +2280,7 @@ def check_source(c: Checks, tex: str) -> None:
     # typed twice in main.tex, so the two copies are compared here.
     plain = without_comments(tex)
     title = re.search(r"\\title\{(.*?)\}\s*\\author", plain, re.S)
-    name = re.search(r"\\IEEEauthorblockN\{([^}]*)\}", plain)
+    names = re.findall(r"\\IEEEauthorblockN\{([^}]*)\}", plain)  # every author, in order
     pdf_title = re.search(r"pdftitle=\{([^}]*)\}", plain)
     pdf_author = re.search(r"pdfauthor=\{([^}]*)\}", plain)
     c.holds(
@@ -2289,8 +2289,8 @@ def check_source(c: Checks, tex: str) -> None:
         source,
     )
     c.holds(
-        bool(name and pdf_author) and collapse(pdf_author.group(1)) == collapse(name.group(1)),
-        "the author in the properties of the PDF (pdfauthor) is the author of the article",
+        bool(names and pdf_author) and collapse(pdf_author.group(1)) == collapse(", ".join(names)),
+        "the authors in the properties of the PDF (pdfauthor) are the authors of the article, in order",
         source,
     )
 

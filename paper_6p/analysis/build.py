@@ -240,7 +240,7 @@ def training_figure() -> None:
     runs = f.read_csv(f.DATA / "training_runs.csv")
     validation = f.read_csv(f.DATA / "validation_history.csv")
     with plt.rc_context(TIMES):
-        fig, (ax_lr, ax_val) = plt.subplots(1, 2, figsize=(COLUMN_WIDTH_IN, 1.95))
+        fig, (ax_lr, ax_val) = plt.subplots(1, 2, figsize=(COLUMN_WIDTH_IN, 1.8))
         for arm in FIGURE_ARMS:
             screen = sorted(
                 (float(r["lr"]), float(r["best_val_dice"])) for r in runs if r["arm"] == arm and r["stage"] == "screen"
@@ -259,7 +259,7 @@ def training_figure() -> None:
             matplotlib.ticker.FuncFormatter(lambda value, _: f"{value / 1000:g}k" if value else "0")
         )
         ax_val.set_ylim(-0.031, 0.002)
-        f.style(ax_val, "(b) Gap to ELO-Celo2", "optimizer step", "")
+        f.style(ax_val, "(b) Gap to ELO-Celo2", "optimizer step", "gap in micro Dice")
         for ax in (ax_lr, ax_val):  # every text at FIGURE_PT in print: the figure is included at its own width
             ax.title.set_fontsize(FIGURE_PT)
             ax.xaxis.label.set_fontsize(FIGURE_PT)
