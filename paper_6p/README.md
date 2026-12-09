@@ -14,17 +14,18 @@ are the same. This file says only what differs.
 
 | | Six pages | Full article |
 |---|---|---|
-| Test results | one table: a row per optimizer, with its paired difference from AdamW and from the optimizer it was derived from, each with its 95% interval and how it was fixed | Tables III-V (per fold, differences, eight metrics) |
+| Test results | one table: a row per optimizer, with its paired difference from AdamW and from the optimizer it was derived from, each with its 95% interval | Tables III-V (per fold, differences, eight metrics) |
 | Quantum layer | the whole description, its figure (Fig. 1a, beside the second layer's, Fig. 1b), its meta-training, the check on the meta-training tasks, what the meta-training changed, directions for further study | the same, plus a legend in the figure |
 | Second quantum layer (Quant-Amp-ELO-Celo2) | its circuit, its meta-training and the check on the meta-training tasks, its screen, its test result with its planned comparison (D55) and the two beside it, its run time, its limits | not included |
-| Learning-rate screen, validation curves | one single-column figure (the validation curves as each optimizer's gap to ELO-Celo2, D60), a short paragraph each | Table II, Fig. 2 (with the training loss), Table VI |
-| Cost | update time and run time in the text; run time, optimizer state and peak memory of an update in the table (D60) | Table VII, memory, the two caveats |
+| Learning-rate screen, training curves | the screen in the text; one single-column figure with the training loss and the validation micro Dice against the step (D62) | Table II, Fig. 2 (with the screen), Table VI |
+| Cost | update time and run time of AdamW, Celo2 and ELO-Celo2 in the text and in the table, with state and peak memory; none for the two simulated variants (D62) | Table VII, memory, the two caveats |
 | Person size | not included | Section IV-G, Tables VIII and IX |
 | Equations | the Celo2 update and the interval | also the loss, the schedule, AdamW, the metrics |
 | References | 26 | 51 |
 
-Every comparison of the full article is still reported, with its label: fixed before any training, fixed before
-the fourth optimizer had any run, or added.
+Every comparison of the full article is still reported. Since 2026-12-08 (D62) the six pages do not say which
+comparison was fixed before its data were seen and which was added: the article compares the tests as one study
+(the note of Table I says that the intervals are not adjusted for the number of comparisons). That history is in `docs/decisions.md`.
 
 ## What is here
 
@@ -34,7 +35,7 @@ the fourth optimizer had any run, or added.
 | `refs.bib` | the entries of `../paper/refs.bib` that `main.tex` cites, copied unchanged | **no**, written by `analysis/build.py` |
 | `tables/summary.tex` | the body of Table I (five optimizers) | **no**, written by `analysis/build.py` |
 | `figures/fig_circuit.pdf` | Fig. 1: (a) one round of Quant-ELO-Celo2's layer, (b) Quant-Amp-ELO-Celo2's layer, at print size (8 pt text) | **no**, drawn by `analysis/build.py`: (a) from `quantlo.layer.gate_sequence()`, (b) from the tape PennyLane builds from `quantamp.layer.circuit` |
-| `figures/fig_training.pdf` | Fig. 2, the screen and the validation curves | **no**, drawn by `analysis/build.py` |
+| `figures/fig_training.pdf` | Fig. 2, the training loss and the validation micro Dice along training | **no**, drawn by `analysis/build.py` |
 | `analysis/build.py` | writes the four generated files from the result files of the study | |
 | `analysis/coverage.py` | the rule "every number of the text stands inside a checked fragment" | |
 | `analysis/check_numbers.py` | checks the text, the generated files, the source and the page limit | |
@@ -84,7 +85,7 @@ there from the result files). The rule of item 3 is tested in `tests/unit/test_s
 
 State on 2026-12-06, after the fifth optimizer was added (D58), two deep reviews (D59 and D62; the last report is
 `review/artigo-6p-final/REVIEW.md`), the two-panel Fig. 1 (D60), the co-authors and the IEEE conference template
-(D62): the text ends on page 6 and the references end on page 7; 372 checks passed, 0 failed. The fifth optimizer's numbers are checked by `check_fifth_arm` (in
+(D62): the article ends on page 6, references included (2026-12-08); 367 checks passed, 0 failed. The fifth optimizer's numbers are checked by `check_fifth_arm` (in
 `check_short_only`), rebuilt from `reports/coco_person/`, `paper/analysis/data/training_runs.csv` and
 `experiments/quant_amp/runs/quant_amp_elo_celo2/record.json`; four of them were changed one at a time and each
 change was reported.
@@ -95,7 +96,7 @@ changing each of the 208 numbers of the text in turn was reported 208 times; the
 
 ## Left for the author
 
-- The three `\placeholder{...}` fields of the author block: the e-mail or ORCID of each author (D62).
+- The e-mail or ORCID of each author: the line was taken out of the author block for now (the author, 2026-12-08); the IEEE template has it as the last line of each block (D62).
   About 40 of the 668 points of the last column are free for them (measured on 2026-12-01, after D53).
 - The venue's other rules: blind review, the template version. The six pages count the text only (the author,
   2026-12-05): `check_pages` reads the page of the label `text:end`, set after the last paragraph, from

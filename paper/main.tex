@@ -48,7 +48,8 @@ With a Test of a Quantum-Layer Variant}
 \maketitle
 
 \begin{abstract}
-Learned optimizers replace a hand-designed update rule with a small neural network that is trained on a set of
+Learned optimizers replace the fixed update formula of optimizers such as AdamW with a small neural network
+that is trained on a set of
 tasks. Celo2 and ELO-Celo2 are two recent learned optimizers that share the architecture of their update network, meta-trained on four
 small image-classification tasks; the papers that introduce them report no experiment on fine-tuning a
 pretrained network or on dense prediction. We report a comparison of AdamW, Celo2 and ELO-Celo2 for fine-tuning a
@@ -81,7 +82,7 @@ circuits, reproducibility
 % ======================================================================================================
 \section{Introduction}
 
-Adam~\cite{kingma2015adam} and its variant with decoupled weight decay, AdamW~\cite{loshchilov2019adamw}, are update rules designed by hand, and AdamW is the baseline of this study. Learned optimizers take another route: the update rule is itself a small neural
+Adam~\cite{kingma2015adam} and its variant with decoupled weight decay, AdamW~\cite{loshchilov2019adamw}, update the parameters by a fixed formula, and AdamW is the baseline of this study. Learned optimizers take another route: the update rule is itself a small neural
 network whose weights are found by meta-training on a set of
 tasks~\cite{andrychowicz2016learning}. Two obstacles to their adoption named in this literature are the cost of meta-training and failures to generalize beyond the tasks of meta-training~\cite{moudgil2026celo2}. VeLO, for example, was meta-trained with about four thousand TPU-months of compute~\cite{metz2022velo}.
 
@@ -135,7 +136,7 @@ observations can be read.
 
 \subsection{Learned Optimizers}
 Andrychowicz \emph{et al.}~\cite{andrychowicz2016learning} trained a recurrent network to output parameter
-updates and reported that it outperformed hand-designed rules on the tasks it was trained for. Later work
+updates and reported that it outperformed fixed-formula rules on the tasks it was trained for. Later work
 scaled the idea up: VeLO~\cite{metz2022velo} was meta-trained on a wide variety of tasks at a very large
 compute cost, and persistent evolution strategies~\cite{vicol2021pes} gave an unbiased estimate of the
 meta-gradient from truncated training runs. The authors of Celo~\cite{moudgil2025celo} report that a carefully designed learned optimizer can be meta-trained on a small compute budget and still generalize. Celo2~\cite{moudgil2026celo2}
@@ -144,12 +145,12 @@ classifiers of $8 \times 8$ images, and it was evaluated by its authors on GPT-s
 ViT-Base on ImageNet and a reinforcement-learning agent on Atari. Its authors report a time and memory overhead
 for the update, and they leave the learning-rate schedule to the user. Kristiansen
 \emph{et al.}~\cite{kristiansen2024narrowing} took another route for pretrained models: a learned optimizer
-specialized to one training setting, which combines the update directions of hand-designed optimizers layer by
+specialized to one training setting, which combines the update directions of fixed-formula optimizers layer by
 layer.
 
 ELO~\cite{huang2026elo} changes how such an optimizer is meta-trained and leaves its architecture alone. It
 stores states of the training runs used for meta-training and resumes from them, so that more of the
-meta-training budget is spent late in long runs, and it supervises the learned rule with a hand-designed
+meta-training budget is spent late in long runs, and it supervises the learned rule with a fixed-formula
 optimizer early in meta-training. For the Celo2 architecture that optimizer is Muon~\cite{jordan2024muon}; the
 result is ELO-Celo2. Its authors train a ResNet-50 and a ViT-B/16 on ImageNet from scratch and report top-1
 accuracies of 75.81\%, 75.76\% and 76.11\% for AdamW, Celo2 and ELO-Celo2 with the ResNet-50, and of 74.03\%,
@@ -158,7 +159,7 @@ meta-trained themselves, not the weights released with Celo2, and the learning r
 data augmentation were chosen for each optimizer. That ResNet-50 is the only convolutional network on which we
 found Celo2 or ELO-Celo2 evaluated.
 
-\subsection{Hand-Designed Optimizers and Orthogonalized Updates}
+\subsection{Fixed-Formula Optimizers and Orthogonalized Updates}
 Adam~\cite{kingma2015adam} divides a running mean of each gradient entry by the square root of a running
 estimate of its second moment, and AdamW~\cite{loshchilov2019adamw} decouples the weight decay from that scaling. A linear
 warm-up~\cite{goyal2017warmup} followed by a
@@ -266,7 +267,8 @@ feature map of that resolution (the last block has none) and applies two $3 \tim
 followed by batch normalization~\cite{ioffe2015batchnorm} and a ReLU. A $3 \times 3$ convolution maps the 16
 channels to one logit per pixel. The model has 14,328,209 trainable parameters: 11,176,512 in the pretrained
 encoder and 3,151,697 in the decoder and the head, which are initialized at random as in that library (Kaiming
-uniform for the decoder, Xavier uniform for the head). All of them are trained. Every batch-normalization
+uniform for the decoder, Xavier uniform for the head). Training is transfer learning by fine-tuning: the
+encoder starts from its ImageNet weights and no layer is frozen, so all of them are trained. Every batch-normalization
 layer, in the encoder as well, uses the statistics of the batch of 8 during training and its running averages
 at evaluation.
 
@@ -867,7 +869,7 @@ authors that these optimizers generalize far beyond their meta-training tasks. W
 update, the learned network together with the fixed orthogonalization and normalization
 of~\eqref{eq:celo2-ns} and~\eqref{eq:celo2-rms}, which the study does not separate
 (Section~\ref{sec:limitations}). With the weights of Celo2 the
-learned rule did not, in this setting, score above the hand-designed baseline; with those of ELO-Celo2 and its
+learned rule did not, in this setting, score above the AdamW baseline; with those of ELO-Celo2 and its
 settings it did.
 
 \emph{Learning-rate scale.} The best learning rate of Celo2 was ten times smaller than that of AdamW. The two
@@ -998,7 +1000,7 @@ meta-trained once, gave no gain here. The three time figures hold under the dete
 this study, which lengthen every step. Taken together, the observations suggest that these learned updates,
 meta-trained on small
 classification tasks, can transfer to a convolutional segmentation model, and that with the later weights and
-settings one of them scored above a hand-designed baseline with a screened learning rate. That last observation
+settings one of them scored above an AdamW baseline with a screened learning rate. That last observation
 comes from a
 comparison added after the first was known, and it does not separate the new
 weights from the new settings. For the quantum layer, the one meta-training run changed mainly the encoding of the inputs as rotation angles and hardly the free angles, so circuits whose trainable rotations do not merely add to the

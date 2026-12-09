@@ -148,11 +148,10 @@ SHORTENED = (
     # convergence
     "step 8,750 on it was behind on all five folds, by 0.004 to 0.005",
     # cost
-    r"One update of the 14.3~million parameters took $90.0 \pm 5.9$~ms with Celo2, $91.0 \pm 5.9$~ms with "
-    r"ELO-Celo2, $245.4 \pm 2.9$~ms with Quant-ELO-Celo2 and $2.4 \pm 0.4$~ms with AdamW",
-    r"a Celo2 run took $183.7 \pm 0.2$~min, an ELO-Celo2 run $184.6 \pm 0.6$~min, a Quant-ELO-Celo2 run "
-    r"$216.2 \pm 0.5$~min and an AdamW run $170.6 \pm 1.0$~min, that is 7.7\%, 8.2\% and 26.7\% more, or 63, 67 "
-    "and 219~ms per step",
+    r"One update of the 14.3~million parameters took $90.0 \pm 5.9$~ms with Celo2, $91.0 \pm 5.9$~ms with ELO-Celo2",
+    r"and $2.4 \pm 0.4$~ms with AdamW",
+    r"a Celo2 run took $183.7 \pm 0.2$~min, an ELO-Celo2 run $184.6 \pm 0.6$~min",
+    r"and an AdamW run $170.6 \pm 1.0$~min, that is 7.7\%",
 )
 
 
@@ -204,14 +203,7 @@ def check_fifth_arm(c: ShortChecks) -> None:
         mean, sd = full.mean_sd(dice[arm])
         return f"${f(mean)} \\pm {f(sd)}$" if inline else f"{f(mean)} $\\pm$ {f(sd)}"
 
-    # --- the abstract (no math in it: the IEEE conference template, D62)
-    mean = {arm: full.mean_sd(dice[arm])[0] for arm in ("adamw", "celo2", ELO, QUANT, FIFTH)}
-    c.says_here(
-        f"The mean test micro Dice of five models was {f(mean['adamw'])} for AdamW, {f(mean['celo2'])} for Celo2, "
-        f"{f(mean[ELO])} for ELO-Celo2, {f(mean[QUANT])} for Quant-ELO-Celo2 and {f(mean[FIFTH])} for "
-        "Quant-Amp-ELO-Celo2",
-        source,
-    )
+    # --- the abstract (the IEEE conference template, D62: no math, and the findings without their numbers)
     d = {
         pair: paired_fold_difference(dice[pair[0]], dice[pair[1]])
         for pair in ((QUANT, ELO), (QUANT, "adamw"), (FIFTH, ELO), (FIFTH, "adamw"), (FIFTH, QUANT))
@@ -230,16 +222,18 @@ def check_fifth_arm(c: ShortChecks) -> None:
             )
     qe, ae, aa, aq = d[QUANT, ELO], d[FIFTH, ELO], d[FIFTH, "adamw"], d[FIFTH, QUANT]
     source = full.rel(full.REPORT / "added_arms.csv")
-    c.says_here(
-        f"In the comparison planned for each, Quant-ELO-Celo2 was {f(-qe['mean'])} and Quant-Amp-ELO-Celo2 "
-        f"{f(-ae['mean'])} below ELO-Celo2, both intervals below zero",
-        source,
-    )
     ca = paired_fold_difference(dice["celo2"], dice["adamw"])
     ea = paired_fold_difference(dice[ELO], dice["adamw"])
+    means = {arm: full.mean_sd(dice[arm])[0] for arm in dice}
+    c.holds(
+        max(means, key=means.get) == ELO and ea["lo"] > 0 and ca["hi"] < 0,
+        "ELO-Celo2 has the highest mean test micro Dice and is ahead of AdamW; Celo2 is behind AdamW",
+        full.rel(full.REPORT / "per_fold.csv"),
+    )
     c.says_here(
-        f"Paired by fold, Celo2 was {f(-ca['mean'])} below AdamW and ELO-Celo2 was {f(ea['mean'])} above it, and "
-        "both 95 percent confidence intervals excluded zero",
+        "ELO-Celo2 reached the highest test score and was ahead of AdamW; Celo2 was slightly behind AdamW; and "
+        "neither quantum-layer variant, each meta-trained once for this study from a random initialization, "
+        "improved on the published ELO-Celo2",
         full.rel(full.REPORT / "per_fold.csv"),
     )
     c.holds(
@@ -290,13 +284,6 @@ def check_fifth_arm(c: ShortChecks) -> None:
         f"{evaluation['untrained']['test_accuracy']:.3f} before meta-training",
         f"{source}; metatrain/runs/{QUANT}/record.json",
     )
-    moved = record["weights"]["largest_change_of_a_value_between_steps_2_and_100000"]["q_theta"]
-    c.says_here(f"by at most {moved:.3f}~rad", source)
-    c.says_here(
-        f"The layer of Quant-Amp-ELO-Celo2 has {values['quantum_layer']} trainable values where the others have "
-        f"{values['layer_replaced']}",
-        source,
-    )
     c.says_here(f"the number of trainable values, {values['layer_replaced']} and {values['quantum_layer']}", source)
 
     # --- the learning-rate screen
@@ -330,10 +317,19 @@ def check_fifth_arm(c: ShortChecks) -> None:
     behind = dice[ELO] - dice[FIFTH]
     c.holds(bool((behind > 0).all()), "Quant-Amp-ELO-Celo2 was behind ELO-Celo2 on all five folds", source)
     c.says_here(
-        f"Quant-Amp-ELO-Celo2 reached a test micro Dice of {ms(FIFTH, inline=True)}. In the comparison planned for "
-        f"it, it was behind ELO-Celo2 on all five folds, by {f(behind.min())} to {f(behind.max())}, with a mean "
+        f"Quant-Amp-ELO-Celo2 reached a test micro Dice of {ms(FIFTH, inline=True)}. It was behind ELO-Celo2 on "
+        f"all five folds, by {f(behind.min())} to {f(behind.max())}, with a mean "
         f"paired difference of ${s(ae['mean'])}$, $s_d = {f(ae['sd'])}$ and a 95\\% interval of "
         f"$[{s(ae['lo'])}, {s(ae['hi'])}]$",
+        source,
+    )
+    # The same sentence for Quant-ELO-Celo2, without "in the comparison planned for it" (D62).
+    behind_q = dice[ELO] - dice[QUANT]
+    c.holds(bool((behind_q > 0).all()), "Quant-ELO-Celo2 was behind ELO-Celo2 on all five folds", source)
+    c.says_here(
+        f"{ms(QUANT, inline=True)}. It was behind ELO-Celo2 on all five folds, by {f(behind_q.min())} to "
+        f"{f(behind_q.max())}, with a mean paired difference of ${s(qe['mean'])}$, $s_d = {f(qe['sd'])}$ and a "
+        f"95\\% interval of $[{s(qe['lo'])}, {s(qe['hi'])}]$",
         source,
     )
     above = int((dice[FIFTH] > dice[QUANT]).sum())
@@ -361,35 +357,33 @@ def check_fifth_arm(c: ShortChecks) -> None:
     below_quant = -record["evaluation"]["paired_by_seed"]["mean_quant_amp_minus_quant_elo_celo2"]
     c.says_here(
         f"the number of trainable values, {values['layer_replaced']} and {values['quantum_layer']}; their "
-        f"difference, not planned, was ${s(aq['mean'])}$ ($[{s(aq['lo'])}, {s(aq['hi'])}]$), with no margin of "
+        f"difference was ${s(aq['mean'])}$ ($[{s(aq['lo'])}, {s(aq['hi'])}]$), with no margin of "
         f"equivalence set, and on the meta-training tasks Quant-Amp-ELO-Celo2 had scored {below_quant:.3f} below "
         "Quant-ELO-Celo2",
         f"{source}; {full.rel(record_path)}",
     )
 
     # --- cost (a run, from the same table as the others)
-    minutes = {arm: np.array([float(r["minutes"]) for r in runs if r["arm"] == arm]) for arm in ("adamw", FIFTH)}
-    mean, sd = full.mean_sd(minutes[FIFTH])
-    more = mean / minutes["adamw"].mean() - 1
-    per_step = (mean - minutes["adamw"].mean()) * 60_000 / full.config()["train"]["max_steps"]
-    source = full.rel(full.DATA / "training_runs.csv")
+    cost_rows = {r["quantity"]: r for r in full.read_csv(full.OUT / "cost.csv")}
+    source = full.rel(full.OUT / "cost.csv")
+    # The simulated variants' run time is not compared (D62); that of the two learned optimizers is.
+    duration, extra = cost_rows["run duration mean (min)"], cost_rows["extra time per step in a run (ms)"]
     c.says_here(
-        f"a Quant-Amp-ELO-Celo2 run took ${mean:.1f} \\pm {sd:.1f}$~min, {100 * more:.1f}\\% or {per_step:.0f}~ms per "
-        "step more than AdamW",
-        source,
+        f"and {100 * (float(duration[ELO]) / float(duration['adamw']) - 1):.1f}\\% more, or "
+        f"{float(extra['celo2']):.0f} and {float(extra[ELO]):.0f}~ms per step",
+        full.rel(full.OUT / "cost.csv"),
     )
     # --- the conclusion (shortened in D62: the intervals of the abstract's comparisons, the cost of each)
     cost = {r["quantity"]: r for r in full.read_csv(full.OUT / "cost.csv")}["run duration mean (min)"]
     over = {arm: 100 * (float(cost[arm]) / float(cost["adamw"]) - 1) for arm in (ELO, QUANT)}
     c.says_here(
-        f"AdamW was ahead of Celo2 by {f(-ca['mean'])} test micro Dice in the comparison fixed in advance "
-        f"($[{s(ca['lo'])}, {s(ca['hi'])}]$), and ELO-Celo2, added later, was ahead of AdamW by {f(ea['mean'])} "
+        f"AdamW was ahead of Celo2 by {f(-ca['mean'])} test micro Dice ($[{s(ca['lo'])}, {s(ca['hi'])}]$), and "
+        f"ELO-Celo2 was ahead of AdamW by {f(ea['mean'])} "
         f"($[{s(ea['lo'])}, {s(ea['hi'])}]$), at {over[ELO]:.1f}\\% more time per run",
         f"{full.rel(full.REPORT / 'per_fold.csv')}; {full.rel(full.OUT / 'cost.csv')}",
     )
     c.says_here(
-        f"they were {f(-qe['mean'])} and {f(-ae['mean'])} behind it, at {over[QUANT]:.1f}\\% and "
-        f"{100 * more:.1f}\\% more time per run than AdamW",
+        f"they were {f(-qe['mean'])} and {f(-ae['mean'])} behind it",
         f"{full.rel(full.REPORT / 'added_arms.csv')}; {source}",
     )
 
@@ -456,18 +450,11 @@ def check_fifth_arm(c: ShortChecks) -> None:
         "with a Bonferroni adjustment for eight comparisons only the two intervals of ELO-Celo2 exclude zero",
         full.rel(full.REPORT / "added_arms.csv"),
     )
-    c.says_here(
-        "Eight comparisons are reported on one test set where one was planned at the start and one before the runs "
-        "of each variant, without adjustment. With a Bonferroni adjustment for eight comparisons, only the two "
-        "intervals of ELO-Celo2 would exclude zero",
-        full.rel(full.REPORT / "added_arms.csv"),
-    )
     check_revised_sentences(c)
 
 
 def check_revised_sentences(c: ShortChecks) -> None:
     """Sentences of the full article that the review of 2026-12-05 rewrote in the short version (D59)."""
-    f = full.f
     c.section = "sentences revised after the review of 2026-12-05"
     # the layer that the circuit replaces: ELO-Celo2's second hidden layer, 8 to 8 with a bias
     c.says_here(
@@ -482,32 +469,28 @@ def check_revised_sentences(c: ShortChecks) -> None:
         "the tests compare the simulator with dense matrices and with PennyLane to within 1e-5",
         full.rel(tests),
     )
-    c.says_here("and explicit gate matrices to within $10^{-5}$", full.rel(tests))
     record_path = full.REPO / "metatrain" / "runs" / QUANT / "record.json"
     record = full.json.loads(record_path.read_text())
     source = full.rel(record_path)
     floor = record["evaluation"]["untrained_step2"]
+    # The check on the meta-training tasks is a sanity check, not a claim of an advantage (D62).
+    c.says_here(
+        "each trained for 2,000 steps with three seeds, to confirm that the meta-training had produced a working "
+        f"optimizer: its mean test accuracy was {record['evaluation']['averaged']['test_accuracy']:.3f}, at the "
+        "level of the published ELO-Celo2 weights on the same tasks "
+        f"({record['evaluation']['elo_celo2_published']['test_accuracy']:.3f})",
+        source,
+    )
+    c.holds("2000 st" in record["evaluation"]["what"], "the check trains each task for 2,000 steps", source)
     c.holds("CIFAR-10 diverges" in floor["note"], "the network before meta-training diverged on CIFAR-10", source)
     c.says_here(
         f"gave {floor['test_accuracy']:.3f} for the same network before meta-training, where uniform guessing gives "
         "0.10; on CIFAR-10 it diverged",
         source,
     )
-    changed = record["what_the_meta_training_changed"]
-    largest, reset = changed["largest_change"], changed["output_change_when_reset_to_initial"]
-    c.says_here(f"The largest change of a trainable angle over meta-training was {f(largest['angles'], 2)}~rad", source)
-    c.says_here(
-        f"The offsets and the scales moved more, by up to {f(largest['offsets'], 2)} and {f(largest['scales'], 2)}, "
-        "and through the encoding the rotation of a qubit at $h = 0$ changed by up to "
-        f"{f(largest['rotation_at_h0'], 2)}~rad",
-        source,
-    )
-    c.says_here(
-        f"changed the outputs of the layer by {f(reset['angles only'], 2)} on average, and putting back the scales and "
-        f"offsets changed them by {f(reset['scales and offsets'], 2)}, as much as putting back the whole layer "
-        f"({f(reset['everything'], 2)})",
-        source,
-    )
+    # The date of the later ELO commit (Limitations): recorded in D50, read from the ELO repository.
+    c.recorded(full.DECISIONS, "received commit 5af631c on 2026-11-15")
+    c.says_here(r"commit (\texttt{5af631c}, of 15 November 2026)", full.rel(full.DECISIONS))
     # The Hadamard gates of the amplitude layer are a change of angles (Section III-D, D62): the layer equals
     # the same circuit without them at the angles -theta - pi/2.
     import jax.numpy as jnp
@@ -538,9 +521,6 @@ def check_revised_sentences(c: ShortChecks) -> None:
     c.says_here(
         r"the layer equals one without Hadamard gates at the angles $-\theta_j - \pi/2$", "src/quantamp/layer.py"
     )
-    # The ELO-Celo2 weights were pinned after the tag protocol-v1 (Data and Code Availability, D62).
-    c.recorded(full.DECISIONS, "5508180")
-    c.says_here(r"optimizer was added (commit \texttt{5508180})", full.rel(full.DECISIONS))
 
 
 def check_coverage(c: ShortChecks, tex: str) -> None:

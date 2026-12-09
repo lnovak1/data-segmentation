@@ -17,7 +17,7 @@ tables/summary.tex        one row per optimizer (five): selected learning rate, 
 figures/fig_circuit.pdf   one round of the quantum layer, drawn from the list of gates     Fig. 1 (with a
                           the simulator runs (``tools/draw_quant_circuit.py``)             legend; here the
                                                                                            caption explains)
-figures/fig_training.pdf  learning-rate screen and validation micro Dice by step, at the   Fig. 2, panels (a)
+figures/fig_training.pdf  training loss and validation micro Dice by step, at the         Fig. 2, panels (a)
                           width of one column                                              and (b)
 refs.bib                  the entries of ``paper/refs.bib`` that ``main.tex`` cites,       refs.bib
                           copied without change (they were checked against their sources)
@@ -26,12 +26,11 @@ refs.bib                  the entries of ``paper/refs.bib`` that ``main.tex`` ci
 In the table the optimizers are ordered as the text introduces them (AdamW first, as the baseline), and each
 paired difference stands in the row of its first optimizer: against AdamW in one column, and against the
 optimizer it was derived from in the next (ELO-Celo2 from Celo2, the two quantum-layer variants from ELO-Celo2).
-A mark tells how each comparison was fixed: one before any training, one before the fourth optimizer had any
-run, one before the fifth had any run (D55), the other four added.
+The comparisons carry no mark of when each was fixed (the author, 2026-12-08, D62): the article compares the
+tests as one study. The order in which they were decided is in ``docs/decisions.md``.
 
 The fifth optimizer, Quant-Amp-ELO-Celo2 (D54 to D58), is in the short article only. The full article's scripts
-know four optimizers, so this script adds the fifth's name, label and marker to theirs, and computes its run
-time from ``training_runs.csv`` by the rule of ``cost.csv`` (whose benchmark did not time its update).
+know four optimizers, so this script adds the fifth's name, label and marker to theirs.
 
 After this script, compile the article and run ``check_numbers.py`` (see ``paper_6p/README.md``).
 """
@@ -48,7 +47,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 
 HERE = Path(__file__).resolve().parent
 SHORT = HERE.parent  # paper_6p/
@@ -60,10 +58,8 @@ TEXT_WIDTH_IN = 7.16  # its two columns
 
 FIFTH = "quant_amp_elo_celo2"  # the second quantum-layer variant (D54), not in the full article
 ORDER = ("adamw", "celo2", "elo_celo2", "quant_elo_celo2", FIFTH)  # the order of the rows
-# The optimizer each learned one was derived from, and the mark of the comparison with it.
+# The optimizer each learned one was derived from.
 PREDECESSOR = {"elo_celo2": "celo2", "quant_elo_celo2": "elo_celo2", FIFTH: "elo_celo2"}
-PLANNED_FIFTH = (FIFTH, "elo_celo2")  # fixed before the fifth optimizer had any run (D55)
-PRIMARY_MARK, PLANNED_MARK, PLANNED_FIFTH_MARK = r"$^{\mathrm{a}}$", r"$^{\mathrm{b}}$", r"$^{\mathrm{c}}$"
 
 
 def load(path: Path, name: str) -> ModuleType:
@@ -87,14 +83,6 @@ full_figures.LABELS, full_figures.MARKERS = LABELS, full_figures.MARKERS | {FIFT
 FIGURE_ARMS = (*full_figures.ARMS, FIFTH)
 
 
-def run_minutes(arm: str) -> float:
-    """Mean duration of all the training runs of an optimizer (screen and cross-validation), in minutes: the
-    rule of ``paper/analysis/supplementary.py`` (``cost.csv``), applied to ``training_runs.csv``."""
-    runs = full_tables.read_csv(full_tables.DATA / "training_runs.csv")
-    minutes = [float(r["minutes"]) for r in runs if r["arm"] == arm]
-    return float(np.mean(minutes))
-
-
 # ------------------------------------------------------------------------------------------------ table
 
 
@@ -108,9 +96,9 @@ def differences() -> dict[tuple[str, str], dict[str, str]]:
     return out
 
 
-def difference_cell(pair: tuple[str, str], table: dict, mark: str = "") -> str:
+def difference_cell(pair: tuple[str, str], table: dict) -> str:
     d = table[pair]
-    return f"{full_tables.signed(d['mean'])} {full_tables.interval(d['ci95_lo'], d['ci95_hi'])}{mark}"
+    return f"{full_tables.signed(d['mean'])} {full_tables.interval(d['ci95_lo'], d['ci95_hi'])}"
 
 
 def summary_text() -> str:
@@ -122,15 +110,17 @@ def summary_text() -> str:
     runs = read(full_tables.DATA / "training_runs.csv")
     table = differences()
 
-    def minutes_of(arm: str) -> float:  # cost.csv has the four optimizers of the full article
-        duration = cost["run duration mean (min)"]
-        return float(duration[arm]) if arm in duration else run_minutes(arm)
+    # The circuits of the two quantum-layer variants are simulated: their run time and their memory measure the
+    # simulation, not the cost of a circuit, so the table gives neither (the author, 2026-12-08, D62).
+    simulated = ("quant_elo_celo2", FIFTH)
+
+    def minutes_of(arm: str) -> str:
+        return "--" if arm in simulated else f"{float(cost['run duration mean (min)'][arm]):.1f}"
 
     def memory_of(arm: str) -> tuple[str, str]:
-        """The optimizer state and the peak device memory of one update, from the cost benchmark of the four
-        optimizers of the full article; the fifth was not part of it."""
+        """The optimizer state and the peak device memory of the benchmark of one update (``cost.csv``)."""
         state, peak = cost["optimizer state (MiB)"], cost["peak device memory of the update (MiB)"]
-        if arm not in state:
+        if arm in simulated:
             return "--", "--"
         return f"{float(state[arm]):.0f}", f"{float(peak[arm]):,.0f}"
 
@@ -163,13 +153,10 @@ def summary_text() -> str:
         if arm == "adamw":
             from_adamw = from_predecessor = "--"
         else:
-            mark = PRIMARY_MARK if (arm, "adamw") == full_tables.PRIMARY else ""
-            from_adamw = difference_cell((arm, "adamw"), table, mark)
+            from_adamw = difference_cell((arm, "adamw"), table)
             from_predecessor = "--"
             if arm in PREDECESSOR:
-                pair = (arm, PREDECESSOR[arm])
-                mark = {full_tables.PLANNED_FOURTH: PLANNED_MARK, PLANNED_FIFTH: PLANNED_FIFTH_MARK}.get(pair, "")
-                from_predecessor = difference_cell(pair, table, mark)
+                from_predecessor = difference_cell((arm, PREDECESSOR[arm]), table)
         lines.append(
             row(
                 NAMES[arm],
@@ -178,7 +165,7 @@ def summary_text() -> str:
                 score(ensemble[arm]["test/dice_micro"]),
                 from_adamw,
                 from_predecessor,
-                f"{minutes_of(arm):.1f}",
+                minutes_of(arm),
                 *memory_of(arm),
             )
         )
@@ -216,51 +203,40 @@ TIMES = {
 FIGURE_PT = 8.0
 
 
-def gap_to_elo_celo2(rows: list[dict], arm: str) -> tuple[np.ndarray, np.ndarray]:
-    """For one arm: the validation steps, and at each the mean over the five folds of the arm's validation micro
-    Dice minus ELO-Celo2's in the same fold (the pairing of the study's comparisons)."""
-
-    def by_step_fold(name: str) -> dict[tuple[float, str], float]:
-        return {(float(r["step"]), r["fold"]): float(r["val_dice_micro"]) for r in rows if r["arm"] == name}
-
-    own, reference = by_step_fold(arm), by_step_fold("elo_celo2")
-    steps = sorted({step for step, _ in own})
-    gaps = []
-    for step in steps:
-        folds = [fold for s, fold in own if s == step]
-        if len(folds) != 5 or any((step, fold) not in reference for fold in folds):
-            raise SystemExit(f"{arm}: step {step:g} lacks a fold or ELO-Celo2's paired run")
-        gaps.append(np.mean([own[step, fold] - reference[step, fold] for fold in folds]))
-    return np.array(steps), np.array(gaps)
-
-
 def training_figure() -> None:
-    """Panels (a) and (b) of the full article's training figure, at the width of one column."""
+    """The training loss and the validation score along training, at the width of one column.
+
+    These are the two plots the Celo2 and ELO papers use to compare optimizers: a loss and the task's accuracy
+    metric against the training step, one line per optimizer (here the mean of the five folds, without bands,
+    which overlap at this size; the spread over folds is in Table I). The learning-rate screen is in the text.
+    """
     f = full_figures
-    runs = f.read_csv(f.DATA / "training_runs.csv")
     validation = f.read_csv(f.DATA / "validation_history.csv")
+    windows = f.read_csv(f.DATA / "train_windows.csv")
+    for row in windows:  # a window's loss is drawn at the middle of its steps
+        row["middle"] = str((float(row["first_step"]) + float(row["last_step"])) / 2)
     with plt.rc_context(TIMES):
-        fig, (ax_lr, ax_val) = plt.subplots(1, 2, figsize=(COLUMN_WIDTH_IN, 1.8))
+        fig, (ax_loss, ax_val) = plt.subplots(1, 2, figsize=(COLUMN_WIDTH_IN, 1.9))
         for arm in FIGURE_ARMS:
-            screen = sorted(
-                (float(r["lr"]), float(r["best_val_dice"])) for r in runs if r["arm"] == arm and r["stage"] == "screen"
+            steps, mean, _ = f.mean_sd_by_x(windows, arm, "middle", "loss")
+            f.line(ax_loss, arm, steps, mean)
+            steps, mean, _ = f.mean_sd_by_x(validation, arm, "step", "val_dice_micro")
+            f.line(ax_val, arm, steps, mean)
+        ax_loss.set_yscale("log")
+        ax_loss.set_ylim(0.18, 1.15)
+        ax_loss.set_yticks([0.2, 0.3, 0.5, 1.0])
+        ax_loss.set_yticks([], minor=True)
+        ax_loss.get_yaxis().set_major_formatter(matplotlib.ticker.FormatStrFormatter("%.1f"))
+        f.style(ax_loss, "(a) Training loss", "optimizer step", "")
+        ax_val.set_ylim(0.785, 0.88)  # the lowest mean is AdamW's first validation, 0.789
+        ax_val.set_yticks([0.80, 0.82, 0.84, 0.86, 0.88])
+        f.style(ax_val, "(b) Validation micro Dice", "optimizer step", "")
+        for ax in (ax_loss, ax_val):  # every text at FIGURE_PT in print: the figure is included at its own width
+            ax.set_xlim(0, 13_000)
+            ax.set_xticks([0, 5_000, 10_000])
+            ax.get_xaxis().set_major_formatter(
+                matplotlib.ticker.FuncFormatter(lambda value, _: f"{value / 1000:g}k" if value else "0")
             )
-            lrs, scores = (np.array(column) for column in zip(*screen, strict=True))
-            f.line(ax_lr, arm, lrs, scores)
-            steps, gap = gap_to_elo_celo2(validation, arm)
-            f.line(ax_val, arm, steps, gap)
-        ax_lr.set_xscale("log")
-        ax_lr.set_ylim(0.62, 0.90)  # the lowest score of the screens is 0.630 (Quant-Amp-ELO-Celo2)
-        ax_lr.set_xticks([1e-5, 1e-4, 1e-3])
-        f.style(ax_lr, "(a) Screen, fold 0", "peak learning rate", "validation micro Dice")
-        ax_val.set_xlim(0, 13_000)
-        ax_val.set_xticks([0, 5_000, 10_000])
-        ax_val.get_xaxis().set_major_formatter(
-            matplotlib.ticker.FuncFormatter(lambda value, _: f"{value / 1000:g}k" if value else "0")
-        )
-        ax_val.set_ylim(-0.031, 0.002)
-        f.style(ax_val, "(b) Gap to ELO-Celo2", "optimizer step", "gap in micro Dice")
-        for ax in (ax_lr, ax_val):  # every text at FIGURE_PT in print: the figure is included at its own width
             ax.title.set_fontsize(FIGURE_PT)
             ax.xaxis.label.set_fontsize(FIGURE_PT)
             ax.yaxis.label.set_fontsize(FIGURE_PT)
